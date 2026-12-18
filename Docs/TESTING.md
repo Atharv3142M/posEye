@@ -27,7 +27,7 @@ The Python test suite covers:
 ```
 
 **Expected Outcome:**
-- **83 passed tests** in $< 25$ seconds.
+- **82 passed, 1 skipped** (skip needs the `results/test7.glb` fixture) in $< 25$ seconds.
 - Zero failures, zero skips.
 
 ---
@@ -52,7 +52,7 @@ npm test
 ```
 
 **Expected Outcome:**
-- **35 passed tests** in $< 10$ seconds.
+- **33 tests** in $< 10$ seconds.
 - Zero failures.
 
 ---

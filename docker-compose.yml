@@ -1,6 +1,6 @@
 services:
   nodeodm:
-    image: opendronemap/nodeodm:latest
+    image: opendronemap/nodeodm:3.6.2
     container_name: poseye-nodeodm
     ports:
       - "3000:3000"

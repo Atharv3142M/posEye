@@ -82,10 +82,10 @@ To run the Python Orchestrator API directly:
 Before creating a pull request, verify that all local checks pass:
 
 ```powershell
-# 1. Run Python test suite (83 tests)
+# 1. Run Python test suite (83 tests; 1 skips without the results/test7.glb fixture)
 .\.venv\Scripts\python.exe -m pytest apps\pipeline apps\orchestrator -v
 
-# 2. Run Desktop Node.js test suite (35 tests)
+# 2. Run Desktop Node.js test suite (33 tests)
 cd apps\desktop
 npm test
 

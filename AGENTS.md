@@ -83,7 +83,7 @@ Orchestrator (FastAPI on :8765)
 # Provision static FFmpeg binary (copies from local environment to third_party/ffmpeg.exe)
 .\scripts\fetch-ffmpeg.ps1
 
-# Run Python unit and integration tests (83 passed)
+# Run Python unit and integration tests (82 passed, 1 skipped without the results/test7.glb fixture)
 .\.venv\Scripts\python.exe -m pytest apps\pipeline apps\orchestrator -v
 
 # Build standalone posEye.Orchestrator.exe (PyInstaller)
@@ -117,7 +117,7 @@ npm run dev:electron
 - [x] Error handling for missing files, unreadable video, port conflicts, cancellation
 - [x] Project state persisted to `job.json` and reloadable
 - [x] Exports available for GLB, LAZ point clouds, and GeoTIFF orthophotos
-- [x] All 83 Python and 35 Desktop test cases pass cleanly
+- [x] Python suite: 82 passed, 1 fixture skip; Desktop suite: 33 tests (see Docs/BASELINE_AUDIT_v0.1.9.md)
 - [x] Production build and NSIS installer generation succeed
 
 

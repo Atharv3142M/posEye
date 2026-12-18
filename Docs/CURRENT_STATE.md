@@ -20,6 +20,7 @@
    - **Origin Centering with Retained Offsets:** Computes the model's exact axis-aligned bounding box (`Box3`), translates the geometry to the origin $(0, 0, 0)$ to prevent 32-bit floating-point camera jitter, and retains the geographic offset vector for accurate coordinate readouts and metric measurements.
 
 3. **Hardware-Aware NodeODM Execution Planning (`nodeodm_plan.cjs`):**
+   > **Correction (2026-12-18):** the concurrency bound, container memory limits and `--feature-extract-gpu` described below are not in the code. `nodeodm_plan.cjs` selects the CPU/GPU image and manages the container; `presets.py` notes that `feature-extract-gpu` does not exist in ODM 3.6.2. See [BASELINE_AUDIT_v0.1.9.md](BASELINE_AUDIT_v0.1.9.md).
    - **Dynamic Resource Sizing:** Evaluates host topology (CPU physical core count, available memory, swap file size, and NVIDIA GPU capability) before dispatching reconstruction tasks to Docker.
    - **Safe Concurrency & Memory Boundaries:**
      - Bounds CPU worker threads: `max-concurrency = Math.max(1, Math.min(cpuCores - 1, 8))`.

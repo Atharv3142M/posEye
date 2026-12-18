@@ -1,5 +1,7 @@
 # posEye — MVP Gap Analysis & Verification Report
 
+> **Superseded.** This report describes v0.1.0 (2026-10-29). For the current reconciled status see [BASELINE_AUDIT_v0.1.9.md](BASELINE_AUDIT_v0.1.9.md) and [IMPLEMENTATION_STATUS.md](IMPLEMENTATION_STATUS.md).
+
 **Date:** 2026-10-29  
 **Auditor:** posEye Lead Engineer  
 **Source of truth:** [MVP_Spec.md](MVP_Spec.md)  
