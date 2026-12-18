@@ -4,6 +4,7 @@ import { apiBaseSync, downloadAsset, formatDuration } from "../api";
 import BrandLogo from "../components/BrandLogo";
 import { toast } from "../components/Toast";
 import Button from "../components/Button";
+import GcpAlignmentWarning from "../components/GcpAlignmentWarning";
 import MeasurementTools from "../components/MeasurementTools";
 import ThreeViewer, { type MeasureResult, type ModelStats, type ModelLoadPhase, type ThreeViewerHandle } from "../components/ThreeViewer";
 import { useProject } from "../hooks/useProject";
@@ -324,6 +325,7 @@ export default function Viewer() {
                   color: "var(--text-primary)",
                 }}
               >
+                <GcpAlignmentWarning job={job} />
                 {isGeoreferenced && job?.georeferencing?.metricScaleStatus === "gcp_control" ? (
                   <>
                     <strong style={{ color: "var(--text-primary)" }}>[METRIC SCALE] Ground control (GCP)</strong>
@@ -338,11 +340,6 @@ export default function Viewer() {
                   </>
                 ) : isGeoreferenced ? (
                   <>
-                    {job?.gcp?.engineResiduals === "missing" && (
-                      <div style={{ marginBottom: 4, color: "var(--text-danger)" }}>
-                        A GCP file was submitted, but the engine reported no GCP residuals. Do not assume GCP alignment.
-                      </div>
-                    )}
                     <strong style={{ color: "var(--text-primary)" }}>[METRIC SCALE] Consumer GNSS</strong>
                     <div style={{ marginTop: 4, color: "var(--text-secondary)" }}>
                       Reconstructed with {job?.geotagged} geotagged frames. Subject to standalone drone GNSS variance (±2–5m horizontal).
