@@ -233,7 +233,9 @@ export default function Viewer() {
                 info={{
                   verts: stats ? stats.vertices.toLocaleString() : modelStatus === "loading" ? "Loading…" : "—",
                   faces: stats ? stats.triangles.toLocaleString() : modelStatus === "loading" ? "Loading…" : "—",
-                  georef: isGeoreferenced
+                  georef: isGeoreferenced && job?.georeferencing?.metricScaleStatus === "gcp_control"
+                    ? `Metric (GCP control) · ${job.accuracy?.controlPoints?.count ?? "?"} control pts, no checkpoints`
+                    : isGeoreferenced
                     ? `Metric (Consumer GNSS) · ${job?.geotagged ?? 0} geotags`
                     : hasGpsTelemetry
                     ? `Relative · ${job?.geotagged ?? 0} GPS frames`
