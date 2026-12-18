@@ -3,6 +3,7 @@ import { useNavigate, useParams } from "react-router-dom";
 import { ApiError, fetchJson, formatLocalTime } from "../api";
 import Button from "../components/Button";
 import Card from "../components/Card";
+import GcpTagger from "../components/GcpTagger";
 import ProgressBar from "../components/ProgressBar";
 import { useProject } from "../hooks/useProject";
 import { useJobEvents } from "../hooks/useWebSocket";
@@ -37,6 +38,14 @@ function GcpPanel({ jobId, onSubmitted }: { jobId: string; onSubmitted: () => vo
   const [busy, setBusy] = useState(false);
   const [errors, setErrors] = useState<string[]>([]);
   const [warnings, setWarnings] = useState<string[]>([]);
+  const [tagging, setTagging] = useState(false);
+  const [exported, setExported] = useState<string | null>(null);
+
+  function onExported(p: string | null) {
+    // A tagger edit only clears the selection when it still points at the tagger's own (now stale) export.
+    setGcpPath((cur) => p ?? (cur === exported ? "" : cur));
+    setExported(p);
+  }
 
   useEffect(() => {
     fetchJson<StagedFrames>(`/jobs/${jobId}/frames`).then(setStaged).catch((e) => setErrors([String(e)]));
@@ -76,6 +85,9 @@ function GcpPanel({ jobId, onSubmitted }: { jobId: string; onSubmitted: () => vo
       </ol>
       {staged && <div className="muted" style={{ fontSize: 11, marginBottom: 8, wordBreak: "break-all" }}>{staged.framesDir}</div>}
       <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
+        {staged && staged.frames.length > 0 && (
+          <Button onClick={() => setTagging(!tagging)}>{tagging ? "Close frame tagger" : "Open frame tagger"}</Button>
+        )}
         {window.dt?.openJobFrames && <Button onClick={() => void window.dt?.openJobFrames?.(jobId)}>Open frames folder</Button>}
         {window.dt?.pickGcp ? (
           <Button onClick={async () => { const p = await window.dt?.pickGcp?.(); if (p) setGcpPath(p); }}>Choose gcp_list.txt</Button>
@@ -86,6 +98,7 @@ function GcpPanel({ jobId, onSubmitted }: { jobId: string; onSubmitted: () => vo
           {busy ? "Validating…" : "Validate and continue"}
         </Button>
       </div>
+      {tagging && staged && <GcpTagger jobId={jobId} frames={staged.frames} onExported={onExported} />}
       {gcpPath && <div style={{ fontSize: 11, marginTop: 6, wordBreak: "break-all" }}>{gcpPath}</div>}
       {errors.length > 0 && (
         <ul role="alert" style={{ color: "var(--text-danger)", fontSize: 12, marginTop: 8 }}>

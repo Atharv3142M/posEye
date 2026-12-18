@@ -36,7 +36,7 @@ from pydantic import BaseModel
 
 
 
-from orchestrator.gcp import MANIFEST_NAME, read_manifest
+from orchestrator.gcp import GCP_FILE_NAME, MANIFEST_NAME, build_gcp_text, read_manifest, validate_gcp_file
 
 from orchestrator.jobs import GcpSubmissionConflict, JobStore
 
@@ -263,6 +263,28 @@ class CreateJob(BaseModel):
 class SubmitGcp(BaseModel):
 
     gcpPath: str
+
+
+
+
+class TaggedPoint(BaseModel):
+    id: str
+    x: float
+    y: float
+    z: float
+
+
+class TaggedObservation(BaseModel):
+    pointId: str
+    frame: str
+    px: float
+    py: float
+
+
+class ExportGcpTags(BaseModel):
+    crsHeader: str
+    points: list[TaggedPoint]
+    observations: list[TaggedObservation]
 
 
 
@@ -810,6 +832,52 @@ def job_frames(job_id: str) -> dict:
 
 
 
+
+
+def _paused_manifest(job_id: str):
+    """Job and manifest for the in-app tagger; only a job paused for GCPs exposes its staged frames."""
+    job = store.get(job_id)
+    if not job:
+        raise HTTPException(404, "Unknown job")
+    if job.stage != "awaiting_gcp":
+        raise HTTPException(409, "The frame tagger is only available while the job waits for GCPs")
+    manifest, problem = read_manifest(job.work_dir / "extract" / MANIFEST_NAME)
+    if manifest is None:
+        raise HTTPException(409, f"No usable staged frames: {problem}")
+    return job, manifest
+
+
+@app.get("/jobs/{job_id}/frames/{name}", dependencies=[Depends(verify_api_token)])
+def job_frame(job_id: str, name: str) -> FileResponse:
+    """One staged frame for the tagger. Only exact manifest frame names are served: no masks, no paths."""
+    job, manifest = _paused_manifest(job_id)
+    if not any(f["role"] == "frame" and f["name"] == name for f in manifest["files"]):
+        raise HTTPException(404, "Not a staged frame of this job")
+    path = job.work_dir / "extract" / "frames" / name
+    if not path.is_file():
+        raise HTTPException(404, "Staged frame is missing")
+    return FileResponse(path)
+
+
+@app.post("/jobs/{job_id}/gcp/export", dependencies=[Depends(verify_api_token)])
+def export_gcp_tags(job_id: str, body: ExportGcpTags) -> dict:
+    """Write in-app tags as gcp_list.txt and run the same validator as the external-file import. Submits nothing."""
+    job, manifest = _paused_manifest(job_id)
+    out_dir = job.work_dir / "gcp_tagger"
+    out = out_dir / GCP_FILE_NAME
+    out.unlink(missing_ok=True)  # A failed export must not leave an older file to import by mistake.
+    text, errors = build_gcp_text(body.crsHeader, [p.model_dump() for p in body.points], [o.model_dump() for o in body.observations])
+    if errors:
+        return {"ok": False, "errors": errors, "warnings": [], "summary": {}, "path": None}
+    out_dir.mkdir(exist_ok=True)
+    tmp = out_dir / "gcp_list.tmp.txt"
+    tmp.write_text(text, encoding="utf-8")
+    result = validate_gcp_file(tmp, manifest)
+    if not result.ok:
+        tmp.unlink(missing_ok=True)
+        return {"ok": False, "errors": result.errors, "warnings": result.warnings, "summary": {}, "path": None}
+    os.replace(tmp, out)
+    return {"ok": True, "errors": [], "warnings": result.warnings, "summary": result.summary, "path": str(out)}
 
 
 @app.post("/jobs/{job_id}/gcp", response_model=JobOut, dependencies=[Depends(verify_api_token)])
