@@ -585,5 +585,38 @@ def test_tagger_export_shows_validator_errors_and_warnings(env, monkeypatch):
     bad = _tags()
     bad["points"][1]["id"] = "gcp 2"
     assert not client.post(f"/jobs/{job.id}/gcp/export", json=bad).json()["ok"]
-    # A failed export removes the previous one, so a stale file cannot be imported by mistake.
-    assert not (job.work_dir / "gcp_tagger" / "gcp_list.txt").exists()
+    assert sorted(p.name for p in (job.work_dir / "gcp_tagger").iterdir()) == ["gcp_list.txt"]  # no temp files left
+
+
+def test_tagger_failed_reexport_keeps_last_valid_file(env, monkeypatch):
+    store, job, client = _tagger_client(env, monkeypatch)
+    out = job.work_dir / "gcp_tagger" / "gcp_list.txt"
+
+    a = client.post(f"/jobs/{job.id}/gcp/export", json=_tags()).json()
+    assert a["ok"] and Path(a["path"]) == out
+    a_bytes = out.read_bytes()
+
+    # Invalid re-export (validator error) and builder error: A stays byte-for-byte, no selectable path, no temp files.
+    bad = _tags()
+    bad["observations"][0]["px"] = 9999
+    for body in (bad, {**_tags(), "crsHeader": ""}):
+        res = client.post(f"/jobs/{job.id}/gcp/export", json=body).json()
+        assert not res["ok"] and res["path"] is None and res["errors"]
+        assert out.read_bytes() == a_bytes
+        assert sorted(p.name for p in out.parent.iterdir()) == ["gcp_list.txt"]
+
+    # Valid export B replaces A, and B is what the unchanged import submits.
+    b_tags = _tags()
+    for o in b_tags["observations"]:
+        o["px"] += 7.5
+    b = client.post(f"/jobs/{job.id}/gcp/export", json=b_tags).json()
+    assert b["ok"] and Path(b["path"]) == out
+    b_bytes = out.read_bytes()
+    assert b_bytes != a_bytes
+    expected = [f"{o['px']!r} {o['py']!r} {o['frame']} {o['pointId']}" for o in b_tags["observations"]]
+    assert [" ".join(ln.split()[3:]) for ln in b_bytes.decode().splitlines()[1:]] == expected
+
+    monkeypatch.setattr(store, "resume_with_gcp", lambda j: None)
+    sub = client.post(f"/jobs/{job.id}/gcp", json={"gcpPath": b["path"]})
+    assert sub.status_code == 200 and sub.json()["gcp"]["sha256"] == b["summary"]["sha256"]
+    assert (job.work_dir / "gcp_list.txt").read_bytes() == b_bytes
