@@ -492,3 +492,131 @@ def test_submit_with_malformed_manifest_is_rejected_not_crashed(env):
     _rewrite_manifest(job, lambda d: json.dumps({**d, "files": [{"name": 5}]}))
     v = store.submit_gcp(job, env.gcp)
     assert not v.ok and "malformed" in v.errors[0] and job.stage == "awaiting_gcp"
+
+
+# --- in-app frame tagger (export only) -------------------------------------
+
+def _tagger_client(env, monkeypatch):
+    store, job = _paused_job(env)
+    monkeypatch.setattr("orchestrator.main.store", store)
+    return store, job, TestClient(app)
+
+
+def test_tagger_serves_only_manifest_frames(env, monkeypatch):
+    _, job, client = _tagger_client(env, monkeypatch)
+    res = client.get(f"/jobs/{job.id}/frames/image_000002.jpg")
+    assert res.status_code == 200
+    assert res.content == (job.work_dir / "extract" / "frames" / "image_000002.jpg").read_bytes()
+    # Masks are staged and in the manifest, but are not photos the operator can tag.
+    assert (job.work_dir / "extract" / "frames" / "image_000001_mask.jpg").is_file()
+    assert client.get(f"/jobs/{job.id}/frames/image_000001_mask.jpg").status_code == 404
+    # Names must match exactly: wrong case, traversal and unknown files are refused.
+    for name in ("IMAGE_000002.jpg", "image_000002.JPG", "..%2Fjob.json", "frames_manifest.json"):
+        assert client.get(f"/jobs/{job.id}/frames/{name}").status_code == 404, name
+    listed = [f["name"] for f in client.get(f"/jobs/{job.id}/frames").json()["frames"]]
+    assert "image_000001_mask.jpg" not in listed
+
+
+def test_tagger_refuses_jobs_not_waiting_for_gcp(env, monkeypatch):
+    store, job, client = _tagger_client(env, monkeypatch)
+    auto = store.create(env.tmp / "v.mp4")
+    assert client.get(f"/jobs/{auto.id}/frames/image_000001.jpg").status_code == 409
+    assert client.post(f"/jobs/{auto.id}/gcp/export", json={"crsHeader": "EPSG:32615", "points": [], "observations": []}).status_code == 409
+    assert client.get("/jobs/nope/frames/image_000001.jpg").status_code == 404
+
+
+def _tags(frames_per_point=3):
+    points = [
+        {"id": "gcp1", "x": 544256.7, "y": 5320919.9, "z": 5.0},
+        {"id": "gcp2", "x": 544300.0, "y": 5320950.0, "z": 6.0},
+        {"id": "gcp3", "x": 544350.0, "y": 5320990.0, "z": 7.25},
+    ]
+    obs = [
+        {"pointId": p["id"], "frame": f"image_{(i + k) % 4 + 1:06d}.jpg", "px": 10.5 + k, "py": 12.25 + i}
+        for i, p in enumerate(points) for k in range(frames_per_point)
+    ]
+    return {"crsHeader": "EPSG:32615", "points": points, "observations": obs}
+
+
+def test_tagger_export_passes_p1b_validator_and_imports(env, monkeypatch):
+    store, job, client = _tagger_client(env, monkeypatch)
+    res = client.post(f"/jobs/{job.id}/gcp/export", json=_tags()).json()
+    assert res["ok"], res
+    assert res["warnings"] == []
+    assert res["summary"]["pointCount"] == 3 and res["summary"]["observationCount"] == 9
+    assert res["summary"]["framesReferenced"] == 4
+    out = Path(res["path"])
+    assert out.parent == job.work_dir / "gcp_tagger" and out.name == "gcp_list.txt"
+    lines = out.read_text(encoding="utf-8").splitlines()
+    assert lines[0] == "EPSG:32615"
+    assert lines[1] == "544256.7 5320919.9 5.0 10.5 12.25 image_000001.jpg gcp1"
+    assert job.stage == "awaiting_gcp" and not (job.work_dir / "gcp_list.txt").exists()  # export never submits
+
+    # The exported file goes back through the unchanged P1b import + submit path.
+    started = []
+    monkeypatch.setattr(store, "resume_with_gcp", lambda j: started.append(j.id))
+    sub = client.post(f"/jobs/{job.id}/gcp", json={"gcpPath": str(out)})
+    assert sub.status_code == 200 and sub.json()["gcp"]["pointCount"] == 3 and started == [job.id]
+    assert (job.work_dir / "gcp_list.txt").read_text(encoding="utf-8") == out.read_text(encoding="utf-8")
+
+
+def test_tagger_export_shows_validator_errors_and_warnings(env, monkeypatch):
+    _, job, client = _tagger_client(env, monkeypatch)
+    few = client.post(f"/jobs/{job.id}/gcp/export", json=_tags(frames_per_point=2)).json()
+    assert few["ok"] and any("at least 3" in w for w in few["warnings"])
+
+    bad = _tags()
+    bad["observations"][0]["px"] = 9999  # outside the 64x48 frame
+    res = client.post(f"/jobs/{job.id}/gcp/export", json=bad).json()
+    assert not res["ok"] and res["path"] is None and any("outside" in e for e in res["errors"])
+
+    bad = _tags()
+    bad["observations"][0]["frame"] = "image_000001_mask.jpg"
+    assert any("is a mask" in e for e in client.post(f"/jobs/{job.id}/gcp/export", json=bad).json()["errors"])
+
+    bad = _tags()
+    bad["crsHeader"] = "WGS84"
+    assert any("coordinate system header" in e for e in client.post(f"/jobs/{job.id}/gcp/export", json=bad).json()["errors"])
+
+    bad = _tags()
+    bad["observations"].append(dict(bad["observations"][0]))
+    assert any("one observation per frame" in e for e in client.post(f"/jobs/{job.id}/gcp/export", json=bad).json()["errors"])
+
+    bad = _tags()
+    bad["points"][1]["id"] = "gcp 2"
+    assert not client.post(f"/jobs/{job.id}/gcp/export", json=bad).json()["ok"]
+    assert sorted(p.name for p in (job.work_dir / "gcp_tagger").iterdir()) == ["gcp_list.txt"]  # no temp files left
+
+
+def test_tagger_failed_reexport_keeps_last_valid_file(env, monkeypatch):
+    store, job, client = _tagger_client(env, monkeypatch)
+    out = job.work_dir / "gcp_tagger" / "gcp_list.txt"
+
+    a = client.post(f"/jobs/{job.id}/gcp/export", json=_tags()).json()
+    assert a["ok"] and Path(a["path"]) == out
+    a_bytes = out.read_bytes()
+
+    # Invalid re-export (validator error) and builder error: A stays byte-for-byte, no selectable path, no temp files.
+    bad = _tags()
+    bad["observations"][0]["px"] = 9999
+    for body in (bad, {**_tags(), "crsHeader": ""}):
+        res = client.post(f"/jobs/{job.id}/gcp/export", json=body).json()
+        assert not res["ok"] and res["path"] is None and res["errors"]
+        assert out.read_bytes() == a_bytes
+        assert sorted(p.name for p in out.parent.iterdir()) == ["gcp_list.txt"]
+
+    # Valid export B replaces A, and B is what the unchanged import submits.
+    b_tags = _tags()
+    for o in b_tags["observations"]:
+        o["px"] += 7.5
+    b = client.post(f"/jobs/{job.id}/gcp/export", json=b_tags).json()
+    assert b["ok"] and Path(b["path"]) == out
+    b_bytes = out.read_bytes()
+    assert b_bytes != a_bytes
+    expected = [f"{o['px']!r} {o['py']!r} {o['frame']} {o['pointId']}" for o in b_tags["observations"]]
+    assert [" ".join(ln.split()[3:]) for ln in b_bytes.decode().splitlines()[1:]] == expected
+
+    monkeypatch.setattr(store, "resume_with_gcp", lambda j: None)
+    sub = client.post(f"/jobs/{job.id}/gcp", json={"gcpPath": b["path"]})
+    assert sub.status_code == 200 and sub.json()["gcp"]["sha256"] == b["summary"]["sha256"]
+    assert (job.work_dir / "gcp_list.txt").read_bytes() == b_bytes

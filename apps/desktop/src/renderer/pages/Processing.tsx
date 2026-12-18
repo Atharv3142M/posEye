@@ -3,6 +3,8 @@ import { useNavigate, useParams } from "react-router-dom";
 import { ApiError, fetchJson, formatLocalTime } from "../api";
 import Button from "../components/Button";
 import Card from "../components/Card";
+import GcpTagger from "../components/GcpTagger";
+import { ExportSession, type ExportResult } from "../utils/gcpTagger";
 import ProgressBar from "../components/ProgressBar";
 import { useProject } from "../hooks/useProject";
 import { useJobEvents } from "../hooks/useWebSocket";
@@ -33,10 +35,18 @@ type StagedFrames = { framesDir: string; frames: Array<{ name: string; width: nu
 /** Opt-in GCP pause: show the staged frames, take an externally prepared gcp_list.txt, report validation. */
 function GcpPanel({ jobId, onSubmitted }: { jobId: string; onSubmitted: () => void }) {
   const [staged, setStaged] = useState<StagedFrames | null>(null);
-  const [gcpPath, setGcpPath] = useState("");
   const [busy, setBusy] = useState(false);
   const [errors, setErrors] = useState<string[]>([]);
   const [warnings, setWarnings] = useState<string[]>([]);
+  const [tagging, setTagging] = useState(false);
+  const [, rerender] = useState(0);
+  // Owns the selected GCP file, so a tagger export can never replace a file the operator chose.
+  const [session] = useState(() => new ExportSession(
+    (body) => fetchJson<ExportResult>(`/jobs/${jobId}/gcp/export`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }),
+    () => rerender((n) => n + 1),
+  ));
+  const gcpPath = session.sel.gcpPath;
+  const setGcpPath = (p: string) => session.chooseFile(p);
 
   useEffect(() => {
     fetchJson<StagedFrames>(`/jobs/${jobId}/frames`).then(setStaged).catch((e) => setErrors([String(e)]));
@@ -76,6 +86,9 @@ function GcpPanel({ jobId, onSubmitted }: { jobId: string; onSubmitted: () => vo
       </ol>
       {staged && <div className="muted" style={{ fontSize: 11, marginBottom: 8, wordBreak: "break-all" }}>{staged.framesDir}</div>}
       <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
+        {staged && staged.frames.length > 0 && (
+          <Button onClick={() => setTagging(!tagging)}>{tagging ? "Close frame tagger" : "Open frame tagger"}</Button>
+        )}
         {window.dt?.openJobFrames && <Button onClick={() => void window.dt?.openJobFrames?.(jobId)}>Open frames folder</Button>}
         {window.dt?.pickGcp ? (
           <Button onClick={async () => { const p = await window.dt?.pickGcp?.(); if (p) setGcpPath(p); }}>Choose gcp_list.txt</Button>
@@ -86,6 +99,7 @@ function GcpPanel({ jobId, onSubmitted }: { jobId: string; onSubmitted: () => vo
           {busy ? "Validating…" : "Validate and continue"}
         </Button>
       </div>
+      {tagging && staged && <GcpTagger jobId={jobId} frames={staged.frames} session={session} />}
       {gcpPath && <div style={{ fontSize: 11, marginTop: 6, wordBreak: "break-all" }}>{gcpPath}</div>}
       {errors.length > 0 && (
         <ul role="alert" style={{ color: "var(--text-danger)", fontSize: 12, marginTop: 8 }}>

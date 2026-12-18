@@ -276,3 +276,41 @@ def validate_gcp_file(path: Path, manifest: dict[str, Any]) -> GcpValidation:
         ),
     }
     return v
+
+
+_POINT_ID = re.compile(r"^\S{1,64}$")
+
+
+def build_gcp_text(crs_header: str, points: list[dict[str, Any]], observations: list[dict[str, Any]]) -> tuple[str, list[str]]:
+    """Write in-app tags as an ODM 3.6.2 gcp_list.txt. Returns (text, errors); the P1b validator still checks the result.
+
+    points: {id, x, y, z}; observations: {pointId, frame, px, py} in original image pixels with the exact manifest name.
+    """
+    errors: list[str] = []
+    header = crs_header.strip()
+    if not header or "\n" in header or "\r" in header:
+        errors.append("Enter one coordinate system header line.")
+    by_id: dict[str, dict[str, Any]] = {}
+    for p in points:
+        pid = str(p.get("id", ""))
+        if not _POINT_ID.match(pid):
+            errors.append(f"Point ID '{pid}' must be 1-64 characters with no spaces.")
+        elif pid in by_id:
+            errors.append(f"Point ID '{pid}' is used twice.")
+        else:
+            by_id[pid] = p
+    lines = [header]
+    seen: set[tuple[str, str]] = set()
+    for o in observations:
+        pid, frame = str(o.get("pointId", "")), str(o.get("frame", ""))
+        p = by_id.get(pid)
+        if p is None:
+            errors.append(f"Observation in {frame} refers to unknown point '{pid}'.")
+            continue
+        if (pid, frame) in seen:
+            errors.append(f"{pid} is marked twice in {frame}; keep one observation per frame.")
+            continue
+        seen.add((pid, frame))
+        # repr() keeps full float precision; ODM parses every field with float().
+        lines.append(" ".join(repr(float(v)) for v in (p["x"], p["y"], p["z"], o["px"], o["py"])) + f" {frame} {pid}")
+    return "\n".join(lines) + "\n", errors
