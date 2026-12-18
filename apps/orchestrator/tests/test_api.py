@@ -438,3 +438,69 @@ def test_job_duration_and_timing_fields(tmp_path: Path):
     assert j.duration_seconds == 42.5
     assert j.started_at == "2026-11-07T12:00:00Z"
     assert j.completed_at == "2026-11-07T12:00:42Z"
+
+
+def _all_zip(tmp_path: Path, gcp_geojson: str | None) -> Path:
+    import zipfile
+    z = tmp_path / "all.zip"
+    with zipfile.ZipFile(z, "w") as zf:
+        zf.writestr("odm_georeferencing/proj.txt", "+proj=utm +zone=15 +datum=WGS84 +units=m +no_defs")
+        if gcp_geojson is not None:
+            zf.writestr("odm_georeferencing/ground_control_points.geojson", gcp_geojson)
+    return z
+
+
+def _run_accuracy_path(tmp_path: Path, monkeypatch, gcp_geojson: str | None) -> dict:
+    """all.zip -> safe extract -> parse -> persist -> reload -> GET /jobs/{id}, as JobStore._run does."""
+    from orchestrator.accuracy import parse_odm_accuracy
+    from orchestrator.convert import extract_all_zip
+    from orchestrator.jobs import JobStore
+
+    unpacked = extract_all_zip(_all_zip(tmp_path, gcp_geojson), tmp_path / "odm")
+    jobs_root = tmp_path / "jobs"
+    job_store = JobStore(jobs_root)
+    job = job_store.create(tmp_path / "video.mp4")
+    job.accuracy = parse_odm_accuracy(unpacked)
+    job_store.persist(job)
+
+    reloaded = JobStore(jobs_root)
+    assert reloaded.get(job.id).accuracy == job.accuracy
+    monkeypatch.setattr("orchestrator.main.store", reloaded)
+
+    res = TestClient(app).get(f"/jobs/{job.id}")
+    assert res.status_code == 200
+    return res.json()["accuracy"]
+
+
+def test_job_api_exposes_odm_gcp_control_residuals(tmp_path: Path, monkeypatch):
+    fixture = Path(__file__).parent / "fixtures" / "odm_3.6.2" / "ground_control_points.geojson"
+    acc = _run_accuracy_path(tmp_path, monkeypatch, fixture.read_text(encoding="utf-8"))
+    assert acc["validationStatus"] == "valid"
+    assert acc["accuracyKind"] == "control_residuals"
+    assert acc["controlPoints"]["count"] == 4
+    assert acc["checkpoints"] is None
+    assert acc["checkpointValidation"] == "unavailable"
+
+
+def test_job_api_without_gcp_output_has_no_accuracy(tmp_path: Path, monkeypatch):
+    assert _run_accuracy_path(tmp_path, monkeypatch, None) == {}
+
+
+def test_job_api_malformed_gcp_output_reports_parse_failure(tmp_path: Path, monkeypatch):
+    acc = _run_accuracy_path(tmp_path, monkeypatch, "{ truncated")
+    assert acc["validationStatus"] == "parse_failed"
+    assert acc["controlPoints"] is None
+    assert acc["parseErrors"]
+
+
+def test_legacy_saved_job_accuracy_still_readable(tmp_path: Path):
+    from orchestrator.jobs import JobStore
+
+    legacy = {"validationStatus": "valid", "controlPoints": {"count": 1, "pointType": "control", "rms3D": 0.03},
+              "checkpoints": None, "checkpointValidation": "none_provided", "residuals": [], "parseErrors": []}
+    job_dir = tmp_path / "job_legacy"
+    job_dir.mkdir()
+    (job_dir / "job.json").write_text(json.dumps({"id": "job_legacy", "videoPath": "v.mp4", "stage": "done",
+                                                  "percent": 100.0, "accuracy": legacy}), encoding="utf-8")
+    job = JobStore(tmp_path).get("job_legacy")
+    assert job is not None and job.accuracy == legacy

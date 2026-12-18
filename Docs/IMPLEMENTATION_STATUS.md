@@ -16,7 +16,7 @@
 | **Quality Filtering** | OpenCV Laplacian variance sharpness thresholding, 64-bit `dHash` deduplication | **Verified** |
 | **Telemetry Parsing** | Multi-format SRT parser (DJI parenthesized, CSV, key-value pairs) with pre-flight offset coverage rejection | **Verified** |
 | **EXIF Ingestion** | WGS 84 DMS coordinates, AMSL altitude (`GPSAltitudeRef` 0/1), verified container/cue timestamps without date fabrication | **Verified** |
-| **Accuracy Engine** | Residual math, non-finite checks, strict rejection of missing measurements, distinct control vs checkpoint evaluation. Parser expects a per-point `gcp_errors` list that ODM 3.6.2 does not write (it writes an aggregate dict; per-point residuals are in `ground_control_points.geojson`) | **Partial** |
+| **Accuracy Engine** | Residual math, non-finite checks, strict rejection of missing measurements, distinct control vs checkpoint evaluation. Reads ODM 3.6.2 `odm_georeferencing/ground_control_points.geojson` as **control residuals** (ENU metres, reconstructed minus surveyed). Independent checkpoint accuracy is reported as `unavailable`. Not yet checked against a real GCP run, and nothing in posEye submits GCPs yet. | **Partial** |
 | **Dynamic Masking** | Optional YOLOv8n object segmentation generating `_mask.JPG` obstacle masks | **Verified** (when `ultralytics` installed) |
 | **State Machine Engine** | Immutable terminal states (`ready`, `error`, `cancelled`, `interrupted`), monotonic progress | **Verified** |
 | **Local API Security** | Loopback binding (`127.0.0.1`), session bearer token (`DT_API_TOKEN`), strict origin-isolated CORS, process-verified port reclaim | **Verified** |
