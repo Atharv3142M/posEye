@@ -67,25 +67,77 @@ def write_frame_manifest(frames_dir: Path, manifest_path: Path) -> dict[str, Any
     return manifest
 
 
-def load_manifest(manifest_path: Path) -> dict[str, Any] | None:
+_SHA256_HEX = re.compile(r"^[0-9a-f]{64}$")
+
+
+def _record_error(idx: int, f: Any) -> str | None:
+    if not isinstance(f, dict):
+        return f"record {idx} is not an object"
+    name = f.get("name")
+    if not isinstance(name, str) or not name or name != Path(name).name or name in {".", ".."} or "\\" in name:
+        return f"record {idx} has an invalid file name"
+    if Path(name).suffix.lower() not in UPLOAD_SUFFIXES:
+        return f"record {idx} ({name}) is not an image file"
+    if f.get("role") not in {"frame", "mask"}:
+        return f"record {idx} ({name}) has an unknown role"
+    for key in ("bytes", "width", "height"):
+        v = f.get(key)
+        if not isinstance(v, int) or isinstance(v, bool) or v < (0 if key == "bytes" else 1):
+            return f"record {idx} ({name}) has an invalid '{key}'"
+    if not isinstance(f.get("sha256"), str) or not _SHA256_HEX.match(f["sha256"]):
+        return f"record {idx} ({name}) has an invalid sha256"
+    return None
+
+
+def read_manifest(manifest_path: Path) -> tuple[dict[str, Any] | None, str | None]:
+    """Load and validate every manifest record before any field is used. Returns (manifest, None) or (None, reason)."""
     try:
         data = json.loads(manifest_path.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return None
-    return data if isinstance(data, dict) and isinstance(data.get("files"), list) else None
+    except FileNotFoundError:
+        return None, "the staged frame manifest is missing"
+    except OSError as exc:
+        return None, f"the staged frame manifest could not be read ({exc})"
+    except ValueError:
+        return None, "the staged frame manifest is not valid JSON"
+    files = data.get("files") if isinstance(data, dict) else None
+    if not isinstance(files, list) or not files:
+        return None, "the staged frame manifest has no file records"
+    names: set[str] = set()
+    for idx, f in enumerate(files):
+        err = _record_error(idx, f)
+        if err:
+            return None, f"the staged frame manifest is malformed: {err}"
+        if f["name"] in names:
+            return None, f"the staged frame manifest lists {f['name']} twice"
+        names.add(f["name"])
+    if not any(f["role"] == "frame" for f in files):
+        return None, "the staged frame manifest lists no frames"
+    return data, None
+
+
+def load_manifest(manifest_path: Path) -> dict[str, Any] | None:
+    return read_manifest(manifest_path)[0]
 
 
 def verify_frames(frames_dir: Path, manifest: dict[str, Any], *, hashes: bool = True) -> list[str]:
-    """Errors if the staged frames on disk differ from the manifest in any way."""
+    """Errors if the staged frames on disk differ from the manifest in any way, or cannot be read."""
     if not frames_dir.is_dir():
         return [f"Staged frames folder is missing: {frames_dir}"]
     expected = {f["name"]: f for f in manifest["files"]}
-    on_disk = {p.name: p for p in _upload_files(frames_dir)}
+    try:
+        on_disk = {p.name: p for p in _upload_files(frames_dir)}
+    except OSError as exc:
+        return [f"Cannot list staged frames: {exc}"]
     errors = [f"Staged file missing: {n}" for n in sorted(expected.keys() - on_disk.keys())]
     errors += [f"Unexpected file added to staged frames: {n}" for n in sorted(on_disk.keys() - expected.keys())]
     for name in sorted(expected.keys() & on_disk.keys()):
         p, f = on_disk[name], expected[name]
-        if p.stat().st_size != f["bytes"] or (hashes and _sha256(p) != f["sha256"]):
+        try:
+            changed = p.stat().st_size != f["bytes"] or (hashes and _sha256(p) != f["sha256"])
+        except OSError as exc:
+            errors.append(f"Cannot read staged file {name}: {exc}")
+            continue
+        if changed:
             errors.append(f"Staged file changed since extraction: {name}")
     return errors
 

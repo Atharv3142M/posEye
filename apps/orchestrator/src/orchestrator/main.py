@@ -36,7 +36,7 @@ from pydantic import BaseModel
 
 
 
-from orchestrator.gcp import MANIFEST_NAME, load_manifest
+from orchestrator.gcp import MANIFEST_NAME, read_manifest
 
 from orchestrator.jobs import GcpSubmissionConflict, JobStore
 
@@ -780,11 +780,15 @@ def job_frames(job_id: str) -> dict:
 
         raise HTTPException(404, "Unknown job")
 
-    manifest = load_manifest(job.work_dir / "extract" / MANIFEST_NAME)
+    if not job.pause_for_gcp:
+
+        raise HTTPException(409, "No staged frames: this job was not paused for GCPs")
+
+    manifest, problem = read_manifest(job.work_dir / "extract" / MANIFEST_NAME)
 
     if manifest is None:
 
-        raise HTTPException(409, "No staged frames: this job was not paused for GCPs")
+        raise HTTPException(409, f"No usable staged frames: {problem}")
 
     return {
 

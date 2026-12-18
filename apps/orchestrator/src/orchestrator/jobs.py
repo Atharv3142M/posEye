@@ -19,7 +19,7 @@ from pipeline.extract import ExtractConfig, extract_frames
 
 from orchestrator.accuracy import GCP_GEOJSON_PATH, TimestampProvenance, parse_odm_accuracy
 from orchestrator.convert import ConvertError, convert_textured_model, extract_all_zip, validate_glb
-from orchestrator.gcp import GCP_FILE_NAME, MANIFEST_NAME, MAX_GCP_BYTES, GcpValidation, load_manifest, validate_gcp_file, verify_frames, write_frame_manifest
+from orchestrator.gcp import GCP_FILE_NAME, MANIFEST_NAME, MAX_GCP_BYTES, GcpValidation, read_manifest, validate_gcp_file, verify_frames, write_frame_manifest
 from orchestrator.nodeodm import NodeODMClient, NodeODMError
 from orchestrator.presets import canonical_preset, detect_preset, preset_options
 
@@ -179,6 +179,22 @@ def _inspect_georeferencing(unpacked: Path, geotagged_frames: int) -> tuple[bool
     return is_georef, meta
 
 
+def _paused_job_problem(work_dir: Path) -> str | None:
+    """Why a job saved in awaiting_gcp cannot keep waiting after a restart, or None. Never raises."""
+    try:
+        manifest, reason = read_manifest(work_dir / "extract" / MANIFEST_NAME)
+        if manifest is None:
+            return reason
+        # shortcut: hashes every staged frame at startup (about 1 s per GB); move to a background check if startup gets slow.
+        errors = verify_frames(work_dir / "extract" / "frames", manifest)
+    except Exception as exc:  # One bad job must not stop the others from loading.
+        return f"staged frames could not be verified ({exc})"
+    if errors:
+        more = f" (+{len(errors) - 3} more)" if len(errors) > 3 else ""
+        return "; ".join(errors[:3]) + more
+    return None
+
+
 class JobStore:
     def __init__(self, root: Path):
         self.root = root
@@ -213,19 +229,22 @@ class JobStore:
 
             # Startup recovery: reconcile abandoned or interrupted jobs
             if raw_stage not in TERMINAL_STAGES:
-                manifest = load_manifest(meta.parent / "extract" / MANIFEST_NAME) if raw_stage == "awaiting_gcp" else None
+                paused_problem = _paused_job_problem(meta.parent) if raw_stage == "awaiting_gcp" and not valid_model else None
                 if valid_model:
                     raw_stage = "ready"
                     percent = 100.0
                     msg = "Model ready"
-                elif manifest and not verify_frames(meta.parent / "extract" / "frames", manifest, hashes=False):
-                    # A paused job has no worker to lose; it keeps waiting. Hashes are re-checked on submit.
+                elif raw_stage == "awaiting_gcp" and paused_problem is None:
+                    # A paused job has no worker to lose; its frames were fully re-hashed, so it keeps waiting.
                     percent = float(data.get("percent") or 0)
                     msg = data.get("message") or "Waiting for a GCP file"
                 elif raw_stage == "awaiting_gcp":
                     raw_stage = "interrupted"
                     percent = float(data.get("percent") or 0)
-                    msg = "Staged frames for GCP submission are missing or changed. Start a new project."
+                    msg = (
+                        f"Paused GCP job cannot resume: {paused_problem}. The staged frames no longer match what "
+                        "was prepared, so a GCP file tagged on them may be wrong. Start a new project from the video."
+                    )
                 else:
                     raw_stage = "interrupted"
                     percent = float(data.get("percent") or 0)
@@ -594,9 +613,9 @@ class JobStore:
                 raise GcpSubmissionConflict(f"Job '{job.id}' is not waiting for a GCP file (stage '{job.stage}').")
 
             frames_dir = job.work_dir / "extract" / "frames"
-            manifest = load_manifest(job.work_dir / "extract" / MANIFEST_NAME)
+            manifest, manifest_problem = read_manifest(job.work_dir / "extract" / MANIFEST_NAME)
             if manifest is None:
-                result = GcpValidation(errors=["Staged frame manifest is missing or unreadable."])
+                result = GcpValidation(errors=[f"Cannot submit: {manifest_problem}."])
             elif gcp_path.suffix.lower() != ".txt":
                 result = GcpValidation(errors=["GCP file must be a .txt file."])
             elif not gcp_path.is_file():

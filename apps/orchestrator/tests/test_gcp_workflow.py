@@ -368,3 +368,127 @@ def test_create_task_uploads_gcp_file_in_images_field(tmp_path, monkeypatch):
     assert b'name="images"; filename="gcp_list.txt"' in joined
     assert b"EPSG:32615" in joined
     assert "gcp_list.txt" in zipfile.ZipFile(tmp_path / "upload.zip").namelist()
+
+
+# --- restart recovery ------------------------------------------------------
+
+def _two_paused_jobs(env):
+    store = JobStore(env.root)
+    jobs = []
+    for _ in range(2):
+        job = store.create(env.tmp / "video.mp4", pause_for_gcp=True)
+        store.run_job(job)
+        assert job.stage == "awaiting_gcp"
+        jobs.append(job)
+    return jobs
+
+
+def _rewrite_manifest(job, mutate):
+    path = job.work_dir / "extract" / MANIFEST_NAME
+    data = json.loads(path.read_text(encoding="utf-8"))
+    path.write_text(mutate(data), encoding="utf-8")
+
+
+def test_restart_keeps_healthy_paused_job_after_full_hash_check(env, monkeypatch):
+    _, job = _paused_job(env)
+    from orchestrator import gcp as gcp_mod
+    hashed = []
+    real = gcp_mod._sha256
+    monkeypatch.setattr(gcp_mod, "_sha256", lambda p: hashed.append(p.name) or real(p))
+    reloaded = JobStore(env.root).get(job.id)
+    assert reloaded.stage == "awaiting_gcp" and reloaded.error_code is None
+    assert len(hashed) == 5  # 4 frames + 1 mask, all re-hashed at startup
+
+
+def test_restart_detects_same_size_edit(env):
+    bad, good = _two_paused_jobs(env)
+    frame = bad.work_dir / "extract" / "frames" / "image_000002.jpg"
+    data = bytearray(frame.read_bytes())
+    data[-3] ^= 0xFF
+    frame.write_bytes(bytes(data))
+    store = JobStore(env.root)
+    assert store.get(good.id).stage == "awaiting_gcp"
+    j = store.get(bad.id)
+    assert j.stage == "interrupted" and j.error_code == "INTERRUPTED"
+    assert "image_000002.jpg" in j.message and "changed since extraction" in j.message
+    assert "Start a new project" in j.message
+
+
+@pytest.mark.parametrize("mutate, reason", [
+    (lambda d: "{not json", "not valid JSON"),
+    (lambda d: json.dumps({"files": []}), "no file records"),
+    (lambda d: json.dumps({"files": "x"}), "no file records"),
+    (lambda d: json.dumps([1, 2]), "no file records"),
+    (lambda d: json.dumps({**d, "files": [1] + d["files"]}), "record 0 is not an object"),
+    (lambda d: json.dumps({**d, "files": [{**d["files"][0], "name": "../evil.jpg"}] + d["files"][1:]}), "invalid file name"),
+    (lambda d: json.dumps({**d, "files": [{**d["files"][0], "name": "a.txt"}] + d["files"][1:]}), "not an image file"),
+    (lambda d: json.dumps({**d, "files": [{**d["files"][0], "role": "checkpoint"}] + d["files"][1:]}), "unknown role"),
+    (lambda d: json.dumps({**d, "files": [{**d["files"][0], "width": "64"}] + d["files"][1:]}), "invalid 'width'"),
+    (lambda d: json.dumps({**d, "files": [{**d["files"][0], "bytes": True}] + d["files"][1:]}), "invalid 'bytes'"),
+    (lambda d: json.dumps({**d, "files": [{**d["files"][0], "sha256": "abc"}] + d["files"][1:]}), "invalid sha256"),
+    (lambda d: json.dumps({**d, "files": [d["files"][0], d["files"][0]] + d["files"][1:]}), "twice"),
+    (lambda d: json.dumps({**d, "files": [f for f in d["files"] if f["role"] == "mask"]}), "lists no frames"),
+])
+def test_restart_malformed_manifest_interrupts_only_that_job(env, mutate, reason):
+    bad, good = _two_paused_jobs(env)
+    _rewrite_manifest(bad, mutate)
+    store = JobStore(env.root)
+    assert store.get(good.id).stage == "awaiting_gcp"
+    j = store.get(bad.id)
+    assert j.stage == "interrupted" and reason in j.message, j.message
+    # The API reports the reason instead of failing on the bad record.
+    from orchestrator import main as main_mod
+    original = main_mod.store
+    main_mod.store = store
+    try:
+        res = TestClient(app).get(f"/jobs/{bad.id}/frames")
+    finally:
+        main_mod.store = original
+    assert res.status_code == 409 and reason in res.json()["detail"]
+
+
+def test_restart_missing_manifest_interrupts(env):
+    _, job = _paused_job(env)
+    (job.work_dir / "extract" / MANIFEST_NAME).unlink()
+    j = JobStore(env.root).get(job.id)
+    assert j.stage == "interrupted" and "manifest is missing" in j.message
+
+
+def test_restart_io_failure_interrupts_only_that_job(env, monkeypatch):
+    bad, good = _two_paused_jobs(env)
+    from orchestrator import gcp as gcp_mod
+    real = gcp_mod._sha256
+
+    def flaky(p):
+        if bad.id in str(p):
+            raise PermissionError(13, "Permission denied", str(p))
+        return real(p)
+
+    monkeypatch.setattr(gcp_mod, "_sha256", flaky)
+    store = JobStore(env.root)
+    assert store.get(good.id).stage == "awaiting_gcp"
+    j = store.get(bad.id)
+    assert j.stage == "interrupted" and "Cannot read staged file" in j.message and "Permission denied" in j.message
+
+
+def test_restart_unexpected_error_interrupts_only_that_job(env, monkeypatch):
+    bad, good = _two_paused_jobs(env)
+    from orchestrator import jobs as jm
+    real = jm.verify_frames
+
+    def boom(frames_dir, manifest, **kw):
+        if bad.id in str(frames_dir):
+            raise RuntimeError("disk vanished")
+        return real(frames_dir, manifest, **kw)
+
+    monkeypatch.setattr(jm, "verify_frames", boom)
+    store = JobStore(env.root)
+    assert store.get(good.id).stage == "awaiting_gcp"
+    assert "could not be verified (disk vanished)" in store.get(bad.id).message
+
+
+def test_submit_with_malformed_manifest_is_rejected_not_crashed(env):
+    store, job = _paused_job(env)
+    _rewrite_manifest(job, lambda d: json.dumps({**d, "files": [{"name": 5}]}))
+    v = store.submit_gcp(job, env.gcp)
+    assert not v.ok and "malformed" in v.errors[0] and job.stage == "awaiting_gcp"
