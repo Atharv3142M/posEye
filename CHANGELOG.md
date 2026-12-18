@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- **Opt-in GCP pause-and-submit (P1b):** a project can pause in `awaiting_gcp` after frame preparation. posEye records a hashed manifest of the staged frames, lists them for external tagging, validates an operator `gcp_list.txt` against the ODM 3.6.2 format and those exact images, then submits it with the frames once, without re-extracting. Paused jobs survive a restart. Every point is reported as control; checkpoint accuracy stays `unavailable`. The automatic video/SRT path is unchanged. On restart, a paused job's manifest records are validated and its frames re-hashed; a bad manifest or changed frame interrupts only that job, with the reason. Checked end to end against a real NodeODM 3.6.2 run; the GCP GeoJSON fixture is now that real capture.
+
 ### Fixed
 - **Accuracy parser reads real ODM 3.6.2 GCP output:** `parse_odm_accuracy` now reads per-point residuals from `odm_georeferencing/ground_control_points.geojson` and reports them as control residuals. Units (ENU metres), sign convention, scale source and a disclosure are stated in the report. Checkpoint accuracy is reported as `unavailable`. Saved jobs with the old accuracy shape still load.
 

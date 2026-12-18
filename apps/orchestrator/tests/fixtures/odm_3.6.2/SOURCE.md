@@ -1,42 +1,40 @@
-# ground_control_points.geojson fixture
+# ODM 3.6.2 GCP fixtures (real capture)
 
-**Not captured from a real run.** The structure was written by hand to match the
-writer code at the pinned engine versions. The values are illustrative. Replace
-this file with one taken from a real `opendronemap/nodeodm:3.6.2` task that was
-given a GCP file, once posEye can submit one.
+`ground_control_points.geojson` was **captured from a real run** on 2026-12-18. It replaces
+an earlier hand-built file that was written from the upstream source code. The file is
+unedited: it contains only public survey coordinates, posEye frame names and residuals, so
+nothing had to be removed.
 
-Archive path: `odm_georeferencing/ground_control_points.geojson` inside `all.zip`.
-NodeODM v3.6.2 `libs/Task.js` (around line 452) archives the whole
-`odm_georeferencing` folder.
+## Provenance
 
-## Writer chain (verified against upstream source)
+| Item | Value |
+|---|---|
+| Engine | `opendronemap/nodeodm:3.6.2` (`sha256:fcd99eb23d8db194a7d1dc95f029f518283b3d6be32dd64422395f4e7af56720`), CPU, `/info` engineVersion 3.6.2 |
+| posEye | PR #9 branch (P1b), `JobStore` pause → submit → resume, preset `low` |
+| Data | [OpenDroneMap/odm_data_helenenschacht](https://github.com/OpenDroneMap/odm_data_helenenschacht) @ `eece33e9`, GPL-3.0. Autel Evo II Pro RTK, 5472x3648 nadir stills; GCPs surveyed with Emlid Reach RS2 (NTRIP, stated 1-2 cm). |
+| Subset | `MAX_0020.JPG`–`MAX_0062.JPG` (43 images), copied to posEye's staged-frame names `image_000001.jpg`–`image_000043.jpg` in order. |
+| GCP file | `gcp_list.txt` here: the dataset's `GCP/gcp_list.txt` (header `EPSG:4326`) reduced to the 17 observation lines that fall in the subset, image names mapped as above, point names `gcp1`–`gcp5`. SHA-256 `a099ac70…13e8b`; posEye's validator accepted it with one warning (gcp3 tagged in 2 images). |
+| Archive path | `odm_georeferencing/ground_control_points.geojson` inside `all.zip` |
 
-1. OpenSfM `c5328439465e6ace011f39077d1077d7b1cdd65d` (the commit that ODM v3.6.2
-   pins in `SuperBuild/cmake/External-OpenSfM.cmake`), `opensfm/stats.py`
-   `gcp_errors()`, lines 220-287:
-   - `e = triangulated - gcp_enu`. The sign is **reconstructed minus surveyed**.
-   - Both terms come from `reference.to_topocentric(...)`. They are local
-     **ENU metres** (x east, y north, z up) about the OpenSfM reference LLA,
-     not the output CRS.
-   - The function writes `{id, coordinates, observations, error}` per GCP to
-     `opensfm/stats/ground_control_points.json`. A GCP that cannot be
-     triangulated is skipped and is missing from the file.
-   - `observations` holds `{shot_id, annotated, reprojected}`, with image
-     coordinates normalised to 0..1.
-   - `stats.json["gcp_errors"]` gets only an aggregate dict
-     (`_gps_gcp_errors_stats`), not a per-point list.
-2. ODM v3.6.2 `opendm/osfm.py` `ground_control_points()` (around line 601) reads that file.
-   It replaces `coordinates` with projected coordinates and passes `error`
-   through unchanged.
-3. ODM v3.6.2 `stages/odm_georeferencing.py`, lines 85-109, writes the GeoJSON:
-   `properties = gcp.copy()` minus `coordinates`, so the property keys are
-   `id`, `observations` and `error` (a 3-element list). The geometry is the
-   point transformed to EPSG:4326. `error_x/error_y/error_z` and
-   `observations_count` exist only in the `.gpkg` written alongside it.
+**Not a video run.** The dataset has no video, so posEye's frame extraction was replaced by
+copying these stills. Everything after extraction was real: manifest, restart, validation,
+NodeODM upload, ODM processing, download, parsing and GLB conversion.
 
-All points in this file are **control** points: ODM's GCP file format
-has no checkpoint role, and every listed GCP is used in the bundle adjustment.
-ODM sets `bundle_use_gcp: yes` and `bundle_use_gps: no` unless `--force-gps` is
-given (`opendm/osfm.py` lines 337-341). posEye never passes `--force-gps`.
-These residuals measure how well the model fits the control points. They are
-not independent accuracy.
+## What the run confirmed
+
+- NodeODM started ODM with `--gcp .../gcp/gcp_list.txt` (the file travelled in the `images` field).
+- ODM logged `17 GCP points will be used for georeferencing`, `Generated coords file from GCP: WGS84 UTM 33N`,
+  and an OpenSfM config with `bundle_use_gcp: yes` and `bundle_use_gps: no`.
+- Output CRS `+proj=utm +zone=33 +datum=WGS84 +units=m +no_defs`.
+- GeoJSON properties are exactly `id`, `observations[{shot_id, annotated, reprojected}]` and
+  `error` (3-element list), as predicted from the source. `observations` lists only the
+  observations OpenSfM used (gcp2 has 5).
+- posEye result: `accuracyKind: control_residuals`, 5 control points, control RMS 3D 0.079 m
+  (max 0.158 m on gcp3), `metricScaleStatus: gcp_control`, `checkpointValidation: unavailable`.
+
+## Reading the numbers
+
+All points are **control**: they were used in the bundle adjustment, so these residuals show
+fit, not independent accuracy. Units are metres in local ENU about the OpenSfM reference;
+the sign is reconstructed minus surveyed (OpenSfM c532843 `opensfm/stats.py` `gcp_errors()`;
+ODM v3.6.2 `stages/odm_georeferencing.py`).

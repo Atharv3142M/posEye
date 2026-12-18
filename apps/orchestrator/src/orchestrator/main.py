@@ -36,7 +36,9 @@ from pydantic import BaseModel
 
 
 
-from orchestrator.jobs import JobStore
+from orchestrator.gcp import MANIFEST_NAME, read_manifest
+
+from orchestrator.jobs import GcpSubmissionConflict, JobStore
 
 from orchestrator.presets import detect_preset
 
@@ -252,6 +254,16 @@ class CreateJob(BaseModel):
 
     captureEnd: str | None = None
 
+    pauseForGcp: bool = False
+
+
+
+
+
+class SubmitGcp(BaseModel):
+
+    gcpPath: str
+
 
 
 
@@ -317,6 +329,10 @@ class JobOut(BaseModel):
     failedAt: str | None = None
 
     cancelledAt: str | None = None
+
+    pauseForGcp: bool = False
+
+    gcp: dict = {}
 
 
 
@@ -692,6 +708,8 @@ async def create_job(body: CreateJob) -> JobOut:
 
         capture_end=body.captureEnd,
 
+        pause_for_gcp=body.pauseForGcp,
+
     )
 
     # Track worker thread
@@ -743,6 +761,82 @@ def cancel_job(job_id: str) -> JobOut:
         raise HTTPException(404, "Unknown job")
 
     store.cancel(job)
+
+    return _out(job)
+
+
+
+
+
+@app.get("/jobs/{job_id}/frames", dependencies=[Depends(verify_api_token)])
+
+def job_frames(job_id: str) -> dict:
+
+    """Staged frame list for preparing gcp_list.txt outside posEye; names are exactly what the engine receives."""
+
+    job = store.get(job_id)
+
+    if not job:
+
+        raise HTTPException(404, "Unknown job")
+
+    if not job.pause_for_gcp:
+
+        raise HTTPException(409, "No staged frames: this job was not paused for GCPs")
+
+    manifest, problem = read_manifest(job.work_dir / "extract" / MANIFEST_NAME)
+
+    if manifest is None:
+
+        raise HTTPException(409, f"No usable staged frames: {problem}")
+
+    return {
+
+        "id": job.id,
+
+        "framesDir": str(job.work_dir / "extract" / "frames"),
+
+        "frames": [
+
+            {k: f[k] for k in ("name", "width", "height", "sha256")}
+
+            for f in manifest["files"]
+
+            if f.get("role") == "frame"
+
+        ],
+
+    }
+
+
+
+
+
+@app.post("/jobs/{job_id}/gcp", response_model=JobOut, dependencies=[Depends(verify_api_token)])
+
+def submit_gcp(job_id: str, body: SubmitGcp) -> JobOut:
+
+    job = store.get(job_id)
+
+    if not job:
+
+        raise HTTPException(404, "Unknown job")
+
+    try:
+
+        result = store.submit_gcp(job, Path(body.gcpPath))
+
+    except GcpSubmissionConflict as exc:
+
+        raise HTTPException(409, str(exc)) from exc
+
+    if not result.ok:
+
+        raise HTTPException(400, {"message": "GCP file rejected", "errors": result.errors, "warnings": result.warnings})
+
+    worker = threading.Thread(target=store.resume_with_gcp, args=(job,), name=f"poseye-worker-{job.id}", daemon=True)
+
+    worker.start()
 
     return _out(job)
 
@@ -1193,6 +1287,10 @@ def _out(job) -> JobOut:
         failedAt=getattr(job, "failed_at", None),
 
         cancelledAt=getattr(job, "cancelled_at", None),
+
+        pauseForGcp=job.pause_for_gcp,
+
+        gcp=job.gcp,
 
     )
 

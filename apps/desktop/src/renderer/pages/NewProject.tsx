@@ -53,6 +53,7 @@ export default function NewProject() {
   const [srtPath, setSrtPath] = useState("");
   const [preset, setPreset] = useState(localStorage.getItem("dt-preset") || "balanced");
   const [masks, setMasks] = useState(false);
+  const [pauseForGcp, setPauseForGcp] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [probe, setProbe] = useState<ProbeResult | null>(null);
@@ -137,6 +138,7 @@ export default function NewProject() {
           srtPath: srtPath || null,
           preset,
           generateMasks: masks,
+          pauseForGcp,
           fps: Number(fps),
           blurThreshold: Number(blur),
         }),
@@ -328,6 +330,15 @@ export default function NewProject() {
                 />
                 Mask moving objects (YOLOv8n)
                 <span className="muted" style={{ fontSize: 11 }}>— requires ultralytics package</span>
+              </label>
+              <label className="check">
+                <input
+                  type="checkbox"
+                  checked={pauseForGcp}
+                  onChange={(e) => setPauseForGcp(e.target.checked)}
+                />
+                Pause after frame preparation to add ground control points
+                <span className="muted" style={{ fontSize: 11 }}>— you supply gcp_list.txt for the staged frames; all points are used as control</span>
               </label>
             </div>
           </details>

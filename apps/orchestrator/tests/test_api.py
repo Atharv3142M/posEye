@@ -477,7 +477,7 @@ def test_job_api_exposes_odm_gcp_control_residuals(tmp_path: Path, monkeypatch):
     acc = _run_accuracy_path(tmp_path, monkeypatch, fixture.read_text(encoding="utf-8"))
     assert acc["validationStatus"] == "valid"
     assert acc["accuracyKind"] == "control_residuals"
-    assert acc["controlPoints"]["count"] == 4
+    assert acc["controlPoints"]["count"] == 5
     assert acc["checkpoints"] is None
     assert acc["checkpointValidation"] == "unavailable"
 

@@ -3,7 +3,7 @@ const assert = require("node:assert/strict");
 const path = require("node:path");
 const fs = require("node:fs");
 const os = require("node:os");
-const { validateSender, isPathAllowed, registerAllowedPath, allowedFilePaths } = require("../electron/main.cjs");
+const { validateSender, isPathAllowed, registerAllowedPath, allowedFilePaths, jobFramesDir } = require("../electron/main.cjs");
 
 test("validateSender - Packaged Mode", () => {
   const dummyMainFrame = { url: "poseye://app/index.html" };
@@ -236,5 +236,13 @@ test("isPathAllowed - Path Confinement, Traversal Protection & Symlink Escape Pr
     try {
       fs.rmSync(tmpBase, { recursive: true, force: true });
     } catch {}
+  }
+});
+
+test("jobFramesDir - only plain job ids map into the jobs folder", () => {
+  const jobsDir = path.join(os.tmpdir(), "jobs");
+  assert.equal(jobFramesDir(jobsDir, "0123456789ab"), path.join(jobsDir, "0123456789ab", "extract", "frames"));
+  for (const bad of ["../../etc", "0123456789AB", "0123456789a", "0123456789abc", "", null, 42, "..\\x"]) {
+    assert.equal(jobFramesDir(jobsDir, bad), null, `should reject ${String(bad)}`);
   }
 });

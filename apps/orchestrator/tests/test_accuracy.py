@@ -273,16 +273,16 @@ def test_odm_362_gcp_geojson_read_as_control_residuals(tmp_path: Path):
     assert result["checkpointValidation"] == "unavailable"
 
     res = {r["id"]: r for r in result["residuals"]}
-    assert set(res) == {"gcp_01", "gcp_02", "gcp_03", "gcp_04"}
+    assert set(res) == {"gcp1", "gcp2", "gcp3", "gcp4", "gcp5"}
     assert all(r["type"] == "control" for r in res.values())
     # Sign preserved as written by OpenSfM (triangulated - surveyed); no flipping or abs().
-    assert (res["gcp_01"]["dx"], res["gcp_01"]["dy"], res["gcp_01"]["dz"]) == (0.01843, -0.02561, 0.04127)
-    assert res["gcp_01"]["observationsCount"] == 3
-    assert res["gcp_03"]["observationsCount"] == 4
+    assert (res["gcp1"]["dx"], res["gcp1"]["dy"], res["gcp1"]["dz"]) == (0.002623, -0.022516, 0.023132)
+    assert res["gcp1"]["observationsCount"] == 3
+    assert res["gcp3"]["observationsCount"] == 2
 
     errs = [f["properties"]["error"] for f in json.loads(GCP_FIXTURE.read_text())["features"]]
     rms_z = math.sqrt(sum(e[2] ** 2 for e in errs) / len(errs))
-    assert result["controlPoints"]["count"] == 4
+    assert result["controlPoints"]["count"] == 5
     assert result["controlPoints"]["pointType"] == "control"
     assert result["controlPoints"]["rmsZ"] == pytest.approx(rms_z, abs=1e-6)
 

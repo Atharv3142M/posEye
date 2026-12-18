@@ -19,6 +19,7 @@ from pipeline.extract import ExtractConfig, extract_frames
 
 from orchestrator.accuracy import GCP_GEOJSON_PATH, TimestampProvenance, parse_odm_accuracy
 from orchestrator.convert import ConvertError, convert_textured_model, extract_all_zip, validate_glb
+from orchestrator.gcp import GCP_FILE_NAME, MANIFEST_NAME, MAX_GCP_BYTES, GcpValidation, read_manifest, validate_gcp_file, verify_frames, write_frame_manifest
 from orchestrator.nodeodm import NodeODMClient, NodeODMError
 from orchestrator.presets import canonical_preset, detect_preset, preset_options
 
@@ -33,6 +34,7 @@ ACTIVE_STAGES = {
     "filtering",
     "geotagging",
     "masking",
+    "awaiting_gcp",
     "uploading",
     "reconstructing",
     "postprocessing",
@@ -49,6 +51,7 @@ LIFECYCLE_ORDER = [
     "filtering",
     "geotagging",
     "masking",
+    "awaiting_gcp",  # Opt-in pause after final frame preparation; automatic jobs skip straight past it.
     "uploading",
     "reconstructing",
     "postprocessing",
@@ -79,6 +82,10 @@ VALID_TRANSITIONS["interrupted"] = set()
 
 class InvalidStateTransitionError(RuntimeError):
     pass
+
+
+class GcpSubmissionConflict(RuntimeError):
+    """The job is not (or no longer) waiting for a GCP file."""
 
 
 @dataclass
@@ -130,6 +137,8 @@ class Job:
     capture_end: str | None = None
     accuracy: dict[str, Any] = field(default_factory=dict)
     provenance: dict[str, Any] = field(default_factory=dict)
+    pause_for_gcp: bool = False
+    gcp: dict[str, Any] = field(default_factory=dict)
     created_at: str = field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
     updated_at: str = field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
     events: list[JobEvent] = field(default_factory=list)
@@ -170,6 +179,22 @@ def _inspect_georeferencing(unpacked: Path, geotagged_frames: int) -> tuple[bool
     return is_georef, meta
 
 
+def _paused_job_problem(work_dir: Path) -> str | None:
+    """Why a job saved in awaiting_gcp cannot keep waiting after a restart, or None. Never raises."""
+    try:
+        manifest, reason = read_manifest(work_dir / "extract" / MANIFEST_NAME)
+        if manifest is None:
+            return reason
+        # shortcut: hashes every staged frame at startup (about 1 s per GB); move to a background check if startup gets slow.
+        errors = verify_frames(work_dir / "extract" / "frames", manifest)
+    except Exception as exc:  # One bad job must not stop the others from loading.
+        return f"staged frames could not be verified ({exc})"
+    if errors:
+        more = f" (+{len(errors) - 3} more)" if len(errors) > 3 else ""
+        return "; ".join(errors[:3]) + more
+    return None
+
+
 class JobStore:
     def __init__(self, root: Path):
         self.root = root
@@ -178,6 +203,7 @@ class JobStore:
         self.lock = threading.Lock()
         self._workers: dict[str, threading.Thread] = {}
         self._deletion_lock = threading.Lock()
+        self._gcp_lock = threading.Lock()
         self._load_existing()
 
     def _load_existing(self) -> None:
@@ -203,10 +229,22 @@ class JobStore:
 
             # Startup recovery: reconcile abandoned or interrupted jobs
             if raw_stage not in TERMINAL_STAGES:
+                paused_problem = _paused_job_problem(meta.parent) if raw_stage == "awaiting_gcp" and not valid_model else None
                 if valid_model:
                     raw_stage = "ready"
                     percent = 100.0
                     msg = "Model ready"
+                elif raw_stage == "awaiting_gcp" and paused_problem is None:
+                    # A paused job has no worker to lose; its frames were fully re-hashed, so it keeps waiting.
+                    percent = float(data.get("percent") or 0)
+                    msg = data.get("message") or "Waiting for a GCP file"
+                elif raw_stage == "awaiting_gcp":
+                    raw_stage = "interrupted"
+                    percent = float(data.get("percent") or 0)
+                    msg = (
+                        f"Paused GCP job cannot resume: {paused_problem}. The staged frames no longer match what "
+                        "was prepared, so a GCP file tagged on them may be wrong. Start a new project from the video."
+                    )
                 else:
                     raw_stage = "interrupted"
                     percent = float(data.get("percent") or 0)
@@ -248,7 +286,12 @@ class JobStore:
                 provenance=data.get("provenance") or {},
                 nodeodm_uuid=data.get("nodeodmUuid"),
                 nodeodm_url=data.get("nodeodmUrl") or "http://127.0.0.1:3000",
+                extract_stats=data.get("extract") or {},
+                pause_for_gcp=bool(data.get("pauseForGcp", False)),
+                gcp=data.get("gcp") or {},
             )
+            if raw_stage == "awaiting_gcp":
+                job.frames_dir = meta.parent / "extract" / "frames"
             if valid_model:
                 job.glb_path = glb
             if raw_stage == "interrupted":
@@ -275,6 +318,7 @@ class JobStore:
         blur_threshold: float = 40.0,
         capture_start: str | None = None,
         capture_end: str | None = None,
+        pause_for_gcp: bool = False,
     ) -> Job:
         job_id = uuid.uuid4().hex[:12]
         job = Job(
@@ -291,6 +335,7 @@ class JobStore:
             blur_threshold=blur_threshold,
             capture_start=capture_start,
             capture_end=capture_end,
+            pause_for_gcp=pause_for_gcp,
         )
         job.work_dir.mkdir(parents=True, exist_ok=True)
         with self.lock:
@@ -378,6 +423,8 @@ class JobStore:
             "captureEnd": job.capture_end,
             "accuracy": job.accuracy,
             "provenance": job.provenance,
+            "pauseForGcp": job.pause_for_gcp,
+            "gcp": job.gcp,
             "nodeodmUuid": job.nodeodm_uuid,
             "nodeodmUrl": job.nodeodm_url,
             "createdAt": job.created_at,
@@ -478,6 +525,242 @@ class JobStore:
         return msg
 
     def run_job(self, job: Job) -> None:
+        self._run_worker(job, self._extract_and_continue)
+
+    def resume_with_gcp(self, job: Job) -> None:
+        """Submit the staged frames plus the accepted gcp_list.txt. Never re-extracts."""
+        self._run_worker(job, self._submit_staged_with_gcp)
+
+    def _finish_cancel(self, job: Job, start: float, message: str) -> None:
+        job.duration_s = round(time.monotonic() - start, 2)
+        job.duration_seconds = job.duration_s
+        job.cancelled_at = datetime.now(timezone.utc).isoformat()
+        self._emit(job, "cancelled", job.percent, message)
+
+    def _extract_and_continue(self, job: Job, _start: float) -> None:
+        if job.canceled:
+            self._finish_cancel(job, _start, "Canceled before processing began")
+            return
+
+        extract_dir = job.work_dir / "extract"
+        self._emit(job, "validating", 1.0, "Validating input video container")
+        self._emit(job, "extracting", 2.0, "Extracting frames")
+
+        def on_progress(stage: str, pct: float, message: str) -> None:
+            if job.canceled:
+                return
+            mapped = min(35.0, max(2.0, pct * 0.35))
+            self._emit(job, stage or "extracting", mapped, message)
+
+        result = extract_frames(
+            ExtractConfig(
+                video_path=job.video_path,
+                output_dir=extract_dir,
+                srt_path=job.srt_path,
+                generate_masks=job.generate_masks,
+                fps=job.fps,
+                blur_threshold=job.blur_threshold,
+            ),
+            progress=on_progress,
+            should_stop=lambda: job.canceled,
+        )
+
+        if job.canceled:
+            self._finish_cancel(job, _start, "Extraction canceled")
+            return
+
+        job.frames_dir = extract_dir / "frames"
+        job.geotagged = result.geotagged
+        job.frame_count = len(result.frames)
+        job.extract_stats = result.as_dict()
+        if not job.capture_start and result.capture_start:
+            job.capture_start = result.capture_start
+        if not job.capture_end and result.capture_end:
+            job.capture_end = result.capture_end
+
+        if job.pause_for_gcp:
+            write_frame_manifest(job.frames_dir, extract_dir / MANIFEST_NAME)
+            job.gcp = {"status": "awaiting", "framesDir": str(job.frames_dir), "frameCount": job.frame_count}
+            if job.canceled:
+                self._finish_cancel(job, _start, "Canceled while staging frames for GCPs")
+                return
+            self._emit(
+                job,
+                "awaiting_gcp",
+                36.0,
+                f"Paused: {job.frame_count} frames staged. Prepare gcp_list.txt against these exact frame "
+                "names, then submit it to continue.",
+            )
+            return
+
+        self._reconstruct(job, _start, [])
+
+    def _submit_staged_with_gcp(self, job: Job, _start: float) -> None:
+        if job.canceled:
+            self._finish_cancel(job, _start, "Canceled before GCP submission")
+            return
+        job.frames_dir = job.work_dir / "extract" / "frames"
+        self._reconstruct(job, _start, [job.work_dir / GCP_FILE_NAME])
+
+    def submit_gcp(self, job: Job, gcp_path: Path) -> GcpValidation:
+        """Validate an operator gcp_list.txt for a paused job and claim it for submission exactly once.
+
+        On success the job moves to "uploading" and the caller must start resume_with_gcp in a worker.
+        On validation failure the job keeps waiting and the errors are returned.
+        """
+        with self._gcp_lock:
+            if job.stage != "awaiting_gcp" or job.canceled or job.nodeodm_uuid or self.is_worker_running(job.id):
+                raise GcpSubmissionConflict(f"Job '{job.id}' is not waiting for a GCP file (stage '{job.stage}').")
+
+            frames_dir = job.work_dir / "extract" / "frames"
+            manifest, manifest_problem = read_manifest(job.work_dir / "extract" / MANIFEST_NAME)
+            if manifest is None:
+                result = GcpValidation(errors=[f"Cannot submit: {manifest_problem}."])
+            elif gcp_path.suffix.lower() != ".txt":
+                result = GcpValidation(errors=["GCP file must be a .txt file."])
+            elif not gcp_path.is_file():
+                result = GcpValidation(errors=[f"GCP file not found: {gcp_path}"])
+            elif gcp_path.stat().st_size > MAX_GCP_BYTES:
+                result = GcpValidation(errors=[f"GCP file is larger than {MAX_GCP_BYTES // 1024} KiB."])
+            else:
+                frame_errors = verify_frames(frames_dir, manifest)
+                if frame_errors:
+                    result = GcpValidation(errors=frame_errors)
+                else:
+                    # Validate a private copy so the bytes checked are the bytes uploaded.
+                    candidate = job.work_dir / "gcp_candidate.txt"
+                    try:
+                        shutil.copyfile(gcp_path, candidate)
+                    except OSError as exc:
+                        result = GcpValidation(errors=[f"Cannot read GCP file: {exc}"])
+                    else:
+                        result = validate_gcp_file(candidate, manifest)
+                        if result.ok:
+                            os.replace(candidate, job.work_dir / GCP_FILE_NAME)
+                        else:
+                            candidate.unlink(missing_ok=True)
+
+            now = datetime.now(timezone.utc).isoformat()
+            if not result.ok:
+                job.gcp["lastRejection"] = {"at": now, "errors": result.errors[:50], "warnings": result.warnings[:50]}
+                self.persist(job)
+                return result
+
+            job.gcp = {
+                **job.gcp,
+                **result.summary,
+                "status": "submitted",
+                "sourcePath": str(gcp_path),
+                "submittedAt": now,
+                "warnings": result.warnings,
+            }
+            job.gcp.pop("lastRejection", None)
+            self._emit(job, "uploading", 36.0, f"GCP file accepted ({result.summary['pointCount']} control points). Submitting staged frames")
+            if job.stage != "uploading":
+                # A concurrent cancel won; nothing was submitted.
+                raise GcpSubmissionConflict(f"Job '{job.id}' was {job.stage} before submission.")
+            return result
+
+    def _reconstruct(self, job: Job, _start: float, extra_files: list[Path]) -> None:
+        if job.nodeodm_uuid:
+            raise NodeODMError(f"Job {job.id} was already submitted to NodeODM as task {job.nodeodm_uuid}")
+        frames_dir = job.frames_dir
+        self._emit(job, "uploading", 36.0, f"Uploading {job.frame_count} frames to NodeODM")
+
+        client = NodeODMClient(job.nodeodm_url)
+        uuid_task = client.create_task(
+            frames_dir,
+            preset_options(job.preset),
+            job.work_dir / "upload.zip",
+            extra_files=extra_files,
+        )
+        job.nodeodm_uuid = uuid_task
+        self.persist(job)
+
+        if job.canceled:
+            client.cancel_task(uuid_task)
+            self._finish_cancel(job, _start, "Task canceled during upload")
+            return
+
+        self._emit(job, "reconstructing", 38.0, "NodeODM photogrammetry reconstruction started")
+        task_info = client.wait(
+            uuid_task,
+            progress=lambda s, p, m: self._emit(job, "reconstructing", min(85.0, max(38.0, 38.0 + (p * 0.47))), m),
+            should_stop=lambda: job.canceled,
+        )
+
+        if task_info and getattr(task_info, "gpu_sift_detected", False):
+            job.georeferencing["gpuSiftUsed"] = True
+            try:
+                from orchestrator.system import set_odm_gpu_confirmed
+                set_odm_gpu_confirmed(True)
+            except Exception:
+                pass
+
+        if job.canceled:
+            client.cancel_task(uuid_task)
+            self._finish_cancel(job, _start, "Task canceled during reconstruction")
+            return
+
+        self._emit(job, "postprocessing", 86.0, "Downloading reconstruction assets from NodeODM")
+        all_zip = client.download_asset(uuid_task, "all.zip", job.work_dir / "all.zip")
+
+        self._emit(job, "postprocessing", 88.0, "Unpacking NodeODM outputs safely")
+        unpacked = extract_all_zip(all_zip, job.work_dir / "odm")
+
+        self._emit(job, "converting", 90.0, "Validating and converting mesh to GLB")
+
+        # Determine genuine geospatial accuracy and CRS
+        is_geo, geo_meta = _inspect_georeferencing(unpacked, job.geotagged)
+        job.is_georeferenced = is_geo
+        job.georeferencing.update(geo_meta)
+        job.accuracy = parse_odm_accuracy(unpacked)
+        if job.accuracy.get("source") == GCP_GEOJSON_PATH and job.accuracy.get("controlPoints"):
+            # ODM aligned to GCPs, not consumer GPS; checkpointValidationStatus stays "unvalidated".
+            job.georeferencing["metricScaleStatus"] = "gcp_control"
+        if job.gcp.get("status") == "submitted":
+            found = job.accuracy.get("source") == GCP_GEOJSON_PATH
+            job.gcp["engineResiduals"] = "found" if found else "missing"
+            if not found:
+                job.gcp["engineResidualsNote"] = (
+                    f"A GCP file was submitted but the engine output has no {GCP_GEOJSON_PATH}; "
+                    "do not assume the model was aligned to the GCPs. Check the task log."
+                )
+        job.provenance = TimestampProvenance(
+            video_recording_start=job.extract_stats.get("videoCreationTime") or job.extract_stats.get("telemetryStart") or job.capture_start,
+            telemetry_coverage_start=job.extract_stats.get("telemetryStart") or job.capture_start,
+            telemetry_coverage_end=job.extract_stats.get("telemetryEnd") or job.capture_end,
+            first_extracted_frame_time=job.extract_stats.get("firstFrameTimestamp") or job.capture_start,
+            last_extracted_frame_time=job.extract_stats.get("lastFrameTimestamp") or job.capture_end,
+            video_creation_time=job.extract_stats.get("videoCreationTime"),
+            srt_telemetry_time=job.capture_start,
+            capture_start=job.capture_start,
+            capture_end=job.capture_end,
+            flight_duration_s=job.extract_stats.get("duration"),
+            reconstruction_duration_s=round(time.monotonic() - _start, 2),
+            report_generation_time=datetime.now(timezone.utc).isoformat(),
+            provenance_source="telemetry_srt" if job.srt_path else ("exif" if job.geotagged > 0 else "video_container"),
+        ).as_dict()
+
+        textured = unpacked / "odm_texturing" / "odm_textured_model_geo.obj"
+        if not textured.is_file():
+            textured = next(unpacked.rglob("*.obj"), None) or next(unpacked.rglob("*.glb"), None)
+        if textured is None:
+            raise ConvertError("NodeODM output did not include a 3D mesh")
+
+        model_transform: dict[str, Any] = {}
+        glb = convert_textured_model(textured, job.work_dir / "model.glb", transform_out=model_transform)
+        model_info = validate_glb(glb)
+        job.glb_path = glb
+        job.model_stats = model_info
+        job.georeferencing["modelTransform"] = model_transform
+
+        job.duration_s = round(time.monotonic() - _start, 2)
+        job.duration_seconds = job.duration_s
+        job.completed_at = datetime.now(timezone.utc).isoformat()
+        self._emit(job, "ready", 100.0, "Model ready")
+
+    def _run_worker(self, job: Job, body) -> None:
         with self.lock:
             if job.id in self._workers and self._workers[job.id].is_alive():
                 raise RuntimeError(f"A worker is already running for job {job.id}")
@@ -488,144 +771,7 @@ class JobStore:
             job.started_at = datetime.now(timezone.utc).isoformat()
             self.persist(job)
         try:
-            if job.canceled:
-                job.duration_s = round(time.monotonic() - _start, 2)
-                job.duration_seconds = job.duration_s
-                job.cancelled_at = datetime.now(timezone.utc).isoformat()
-                self._emit(job, "cancelled", job.percent, "Canceled before processing began")
-                return
-
-            extract_dir = job.work_dir / "extract"
-            self._emit(job, "validating", 1.0, "Validating input video container")
-            self._emit(job, "extracting", 2.0, "Extracting frames")
-
-            def on_progress(stage: str, pct: float, message: str) -> None:
-                if job.canceled:
-                    return
-                mapped = min(35.0, max(2.0, pct * 0.35))
-                self._emit(job, stage or "extracting", mapped, message)
-
-            result = extract_frames(
-                ExtractConfig(
-                    video_path=job.video_path,
-                    output_dir=extract_dir,
-                    srt_path=job.srt_path,
-                    generate_masks=job.generate_masks,
-                    fps=job.fps,
-                    blur_threshold=job.blur_threshold,
-                ),
-                progress=on_progress,
-                should_stop=lambda: job.canceled,
-            )
-
-            if job.canceled:
-                job.duration_s = round(time.monotonic() - _start, 2)
-                job.duration_seconds = job.duration_s
-                job.cancelled_at = datetime.now(timezone.utc).isoformat()
-                self._emit(job, "cancelled", job.percent, "Extraction canceled")
-                return
-
-            job.frames_dir = extract_dir / "frames"
-            job.geotagged = result.geotagged
-            job.frame_count = len(result.frames)
-            job.extract_stats = result.as_dict()
-            if not job.capture_start and result.capture_start:
-                job.capture_start = result.capture_start
-            if not job.capture_end and result.capture_end:
-                job.capture_end = result.capture_end
-
-            self._emit(job, "uploading", 36.0, f"Uploading {len(result.frames)} frames to NodeODM")
-
-            client = NodeODMClient(job.nodeodm_url)
-            uuid_task = client.create_task(
-                job.frames_dir,
-                preset_options(job.preset),
-                job.work_dir / "upload.zip",
-            )
-            job.nodeodm_uuid = uuid_task
-            self.persist(job)
-
-            if job.canceled:
-                client.cancel_task(uuid_task)
-                job.duration_s = round(time.monotonic() - _start, 2)
-                job.duration_seconds = job.duration_s
-                job.cancelled_at = datetime.now(timezone.utc).isoformat()
-                self._emit(job, "cancelled", job.percent, "Task canceled during upload")
-                return
-
-            self._emit(job, "reconstructing", 38.0, "NodeODM photogrammetry reconstruction started")
-            task_info = client.wait(
-                uuid_task,
-                progress=lambda s, p, m: self._emit(job, "reconstructing", min(85.0, max(38.0, 38.0 + (p * 0.47))), m),
-                should_stop=lambda: job.canceled,
-            )
-
-            if task_info and getattr(task_info, "gpu_sift_detected", False):
-                job.georeferencing["gpuSiftUsed"] = True
-                try:
-                    from orchestrator.system import set_odm_gpu_confirmed
-                    set_odm_gpu_confirmed(True)
-                except Exception:
-                    pass
-
-            if job.canceled:
-                client.cancel_task(uuid_task)
-                job.duration_s = round(time.monotonic() - _start, 2)
-                job.duration_seconds = job.duration_s
-                job.cancelled_at = datetime.now(timezone.utc).isoformat()
-                self._emit(job, "cancelled", job.percent, "Task canceled during reconstruction")
-                return
-
-            self._emit(job, "postprocessing", 86.0, "Downloading reconstruction assets from NodeODM")
-            all_zip = client.download_asset(uuid_task, "all.zip", job.work_dir / "all.zip")
-
-            self._emit(job, "postprocessing", 88.0, "Unpacking NodeODM outputs safely")
-            unpacked = extract_all_zip(all_zip, job.work_dir / "odm")
-
-            self._emit(job, "converting", 90.0, "Validating and converting mesh to GLB")
-
-            # Determine genuine geospatial accuracy and CRS
-            is_geo, geo_meta = _inspect_georeferencing(unpacked, job.geotagged)
-            job.is_georeferenced = is_geo
-            job.georeferencing.update(geo_meta)
-            job.accuracy = parse_odm_accuracy(unpacked)
-            if job.accuracy.get("source") == GCP_GEOJSON_PATH and job.accuracy.get("controlPoints"):
-                # ODM aligned to GCPs, not consumer GPS; checkpointValidationStatus stays "unvalidated".
-                job.georeferencing["metricScaleStatus"] = "gcp_control"
-            job.provenance = TimestampProvenance(
-                video_recording_start=job.extract_stats.get("videoCreationTime") or job.extract_stats.get("telemetryStart") or job.capture_start,
-                telemetry_coverage_start=job.extract_stats.get("telemetryStart") or job.capture_start,
-                telemetry_coverage_end=job.extract_stats.get("telemetryEnd") or job.capture_end,
-                first_extracted_frame_time=job.extract_stats.get("firstFrameTimestamp") or job.capture_start,
-                last_extracted_frame_time=job.extract_stats.get("lastFrameTimestamp") or job.capture_end,
-                video_creation_time=job.extract_stats.get("videoCreationTime"),
-                srt_telemetry_time=job.capture_start,
-                capture_start=job.capture_start,
-                capture_end=job.capture_end,
-                flight_duration_s=job.extract_stats.get("duration"),
-                reconstruction_duration_s=round(time.monotonic() - _start, 2),
-                report_generation_time=datetime.now(timezone.utc).isoformat(),
-                provenance_source="telemetry_srt" if job.srt_path else ("exif" if job.geotagged > 0 else "video_container"),
-            ).as_dict()
-
-            textured = unpacked / "odm_texturing" / "odm_textured_model_geo.obj"
-            if not textured.is_file():
-                textured = next(unpacked.rglob("*.obj"), None) or next(unpacked.rglob("*.glb"), None)
-            if textured is None:
-                raise ConvertError("NodeODM output did not include a 3D mesh")
-
-            model_transform: dict[str, Any] = {}
-            glb = convert_textured_model(textured, job.work_dir / "model.glb", transform_out=model_transform)
-            model_info = validate_glb(glb)
-            job.glb_path = glb
-            job.model_stats = model_info
-            job.georeferencing["modelTransform"] = model_transform
-
-            job.duration_s = round(time.monotonic() - _start, 2)
-            job.duration_seconds = job.duration_s
-            job.completed_at = datetime.now(timezone.utc).isoformat()
-            self._emit(job, "ready", 100.0, "Model ready")
-
+            body(job, _start)
         except (ExtractCanceledError, ) as exc:
             job.duration_s = round(time.monotonic() - _start, 2)
             job.duration_seconds = job.duration_s
