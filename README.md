@@ -283,10 +283,10 @@ cd ..\..
 The posEye test suite verifies extraction algorithms, EXIF coordinate conversion, state machine transitions, archive security, and WebGL viewer lifecycles:
 
 ```powershell
-# Execute full Python test suite (83 passed in CI)
+# Execute full Python test suite (82 passed, 1 fixture skip)
 .\.venv\Scripts\python.exe -m pytest apps\pipeline apps\orchestrator -v
 
-# Perform desktop Node.js test suite (35 passed in CI)
+# Perform desktop Node.js test suite (33 tests)
 cd apps\desktop
 npm test
 

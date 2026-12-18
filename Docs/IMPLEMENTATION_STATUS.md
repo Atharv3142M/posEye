@@ -3,7 +3,8 @@
 **Date:** 2026-11-15  
 **Product:** posEye (v0.1.9 Production Release)  
 **Spec Reference:** [MVP_Spec.md](MVP_Spec.md)  
-**Current Audit:** [CURRENT_STATE.md](CURRENT_STATE.md)
+**Current Audit:** [CURRENT_STATE.md](CURRENT_STATE.md)  
+**Baseline reconciliation (2026-12-18):** [BASELINE_AUDIT_v0.1.9.md](BASELINE_AUDIT_v0.1.9.md) supersedes the rows marked *Partial* below.
 
 ---
 
@@ -15,12 +16,12 @@
 | **Quality Filtering** | OpenCV Laplacian variance sharpness thresholding, 64-bit `dHash` deduplication | **Verified** |
 | **Telemetry Parsing** | Multi-format SRT parser (DJI parenthesized, CSV, key-value pairs) with pre-flight offset coverage rejection | **Verified** |
 | **EXIF Ingestion** | WGS 84 DMS coordinates, AMSL altitude (`GPSAltitudeRef` 0/1), verified container/cue timestamps without date fabrication | **Verified** |
-| **Accuracy Engine** | Rigorous parsing of ODM residuals, non-finite checks, strict rejection of missing measurements, distinct control vs checkpoint evaluation | **Verified** |
+| **Accuracy Engine** | Residual math, non-finite checks, strict rejection of missing measurements, distinct control vs checkpoint evaluation. Parser expects a per-point `gcp_errors` list that ODM 3.6.2 does not write (it writes an aggregate dict; per-point residuals are in `ground_control_points.geojson`) | **Partial** |
 | **Dynamic Masking** | Optional YOLOv8n object segmentation generating `_mask.JPG` obstacle masks | **Verified** (when `ultralytics` installed) |
 | **State Machine Engine** | Immutable terminal states (`ready`, `error`, `cancelled`, `interrupted`), monotonic progress | **Verified** |
 | **Local API Security** | Loopback binding (`127.0.0.1`), session bearer token (`DT_API_TOKEN`), strict origin-isolated CORS, process-verified port reclaim | **Verified** |
 | **Engine Orchestration** | Asynchronous NodeODM dispatch, incremental log streaming, photogrammetry phase parsing | **Verified** |
-| **Hardware Execution Planning** | Dynamic host resource evaluation (`nodeodm_plan.cjs`), automated concurrency bounding, safe RAM limits, swap buffers | **Verified** |
+| **Hardware Execution Planning** | `nodeodm_plan.cjs` chooses CPU vs GPU image and container lifecycle; `presets.py` picks a quality preset from RAM/cores. No container CPU/memory limits are set | **Partial** |
 | **Archive Security** | Canonical path validation against directory traversal (Zip-Slip) and decompression bombs | **Verified** |
 | **Format Conversion** | Trimesh OBJ to binary GLB (`model.glb`) with deep structural validation and bounding box checks | **Verified** |
 | **Draco Mesh Decompression** | Bundled offline WebAssembly decoders (`dist/draco/`), SPA route 404 guard, canonical deep route remapping | **Verified** |
@@ -41,10 +42,10 @@
 | Capability | Current Architectural Status | Notes |
 |---|---|---|
 | **Absolute Coordinates HUD** | Local model XYZ centered at origin; global coordinates displayed via stored offset | Full geographic CRS projection HUD planned for post-MVP. |
-| **Point Cloud & Orthophoto Viewers** | LAZ and GeoTIFF rasters are available as direct exports from dedicated export panels | In-app interactive Potree and OpenLayers viewers are planned roadmap items, not implemented in this build. |
+| **Point Cloud & Orthophoto Viewers** | LAZ and GeoTIFF are direct exports. Mesh viewer overlays a "Point preview" sampled from OBJ mesh vertices (not the LAZ) and an orthophoto image stretched to the mesh bounds (not georeferenced) | In-app interactive Potree and OpenLayers viewers are planned roadmap items, not implemented in this build. |
 | **Surface Area & Volume** | Point-to-point Euclidean distance implemented | Volumetric calculations backed by DEM/DTM are slated for v0.2.0. |
-| **Ground Control Points (GCP)** | Telemetry GPS bundle adjustment and ODM residual stats parsed with strict validation | Surveyed GCP text import file support planned for v0.2.0. |
-| **Clean-Machine Verification** | Build and test suite verified (83/83 Python tests, 35/35 Desktop tests, Vite build, packaged NSIS installer) | Clean-machine Windows VM execution without developer tools remains an active verification gate. |
+| **Ground Control Points (GCP)** | Telemetry GPS bundle adjustment and ODM residual stats parsed with strict validation | Surveyed GCP import is blocked on a frame-tagging workflow: ODM 3.6.2 GCP files need per-image pixel observations and have no checkpoint role. See BASELINE_AUDIT_v0.1.9.md §3. |
+| **Clean-Machine Verification** | Build and test suite verified (82 passed + 1 fixture skip Python, 33 Desktop tests, Vite build, packaged NSIS installer) | Clean-machine Windows VM execution without developer tools remains an active verification gate. |
 
 ---
 
