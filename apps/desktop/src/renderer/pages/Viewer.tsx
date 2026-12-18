@@ -322,8 +322,25 @@ export default function Viewer() {
                   color: "var(--text-primary)",
                 }}
               >
-                {isGeoreferenced ? (
+                {isGeoreferenced && job?.georeferencing?.metricScaleStatus === "gcp_control" ? (
                   <>
+                    <strong style={{ color: "var(--text-primary)" }}>[METRIC SCALE] Ground control (GCP)</strong>
+                    <div style={{ marginTop: 4, color: "var(--text-secondary)" }}>
+                      Aligned to {job.accuracy?.controlPoints?.count ?? "?"} control points from {job.gcp?.crsHeader ?? "the GCP file"}.
+                      {" "}Control RMS 3D {job.accuracy?.controlPoints?.rms3D != null ? `${Number(job.accuracy.controlPoints.rms3D).toFixed(3)} m` : "—"}
+                      {" "}({job.accuracy?.units ?? "meters"}, {job.accuracy?.residualFrame ?? "local ENU"}).
+                    </div>
+                    <div style={{ marginTop: 4, color: "var(--text-secondary)" }}>
+                      Control residuals only: they show fit to the points used for alignment, not independent accuracy. Checkpoints: not evaluated.
+                    </div>
+                  </>
+                ) : isGeoreferenced ? (
+                  <>
+                    {job?.gcp?.engineResiduals === "missing" && (
+                      <div style={{ marginBottom: 4, color: "var(--text-danger)" }}>
+                        A GCP file was submitted, but the engine reported no GCP residuals. Do not assume GCP alignment.
+                      </div>
+                    )}
                     <strong style={{ color: "var(--text-primary)" }}>[METRIC SCALE] Consumer GNSS</strong>
                     <div style={{ marginTop: 4, color: "var(--text-secondary)" }}>
                       Reconstructed with {job?.geotagged} geotagged frames. Subject to standalone drone GNSS variance (±2–5m horizontal).

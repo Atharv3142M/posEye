@@ -339,6 +339,12 @@ async function ensureDocker() {
 }
 
 // ─── Path & IPC Security Helpers ──────────────────────────────────────────
+/** Staged frames folder of a job, or null for anything that is not a plain orchestrator job id. */
+function jobFramesDir(jobsDir, jobId) {
+  if (typeof jobId !== "string" || !/^[a-f0-9]{12}$/.test(jobId)) return null;
+  return path.join(jobsDir, jobId, "extract", "frames");
+}
+
 function registerAllowedPath(p) {
   if (p && typeof p === "string") {
     try {
@@ -1341,6 +1347,30 @@ app.whenReady().then(async () => {
     return null;
   });
 
+  ipcMain.handle("dialog:gcp", async (e) => {
+    if (!isTrustedSender(e)) return null;
+    const res = await dialog.showOpenDialog(mainWindow, {
+      title: "Select GCP file (gcp_list.txt)",
+      filters: [{ name: "GCP list", extensions: ["txt"] }],
+      properties: ["openFile"],
+    });
+    if (!res.canceled && res.filePaths[0]) {
+      registerAllowedPath(res.filePaths[0]);
+      return res.filePaths[0];
+    }
+    return null;
+  });
+
+  // Opens a job's staged frames folder so the operator can tag GCPs in an external tool.
+  ipcMain.handle("open:job-frames", async (e, jobId) => {
+    if (!isTrustedSender(e)) return { ok: false, error: "Unauthorized" };
+    const framesDir = jobFramesDir(path.join(app.getPath("userData"), "jobs"), jobId);
+    if (!framesDir) return { ok: false, error: "Invalid job id" };
+    if (!fs.existsSync(framesDir)) return { ok: false, error: "Staged frames folder not found" };
+    const err = await shell.openPath(framesDir);
+    return err ? { ok: false, error: err } : { ok: true };
+  });
+
   ipcMain.handle("dialog:save", async (e, defaultName, ext) => {
     if (!isTrustedSender(e)) return null;
     const res = await dialog.showSaveDialog(mainWindow, {
@@ -1561,6 +1591,7 @@ module.exports = {
   validateSender,
   isPathAllowed,
   registerAllowedPath,
+  jobFramesDir,
   resolveAppAssetPath,
   verifyNodeOdmInfo,
   evaluateContainerCompatibility,

@@ -23,6 +23,8 @@ def nodeodm_url() -> str:
 
 def _mime_for(path: Path) -> str:
     s = path.suffix.lower()
+    if s == ".txt":
+        return "text/plain"
     if s == ".png":
         return "image/png"
     if s in {".tif", ".tiff"}:
@@ -98,12 +100,16 @@ class NodeODMClient:
         options: list[dict[str, str]],
         zip_path: Path | None = None,
         name: str = "",
+        extra_files: list[Path] | None = None,
     ) -> str:
         """
         Upload images to NodeODM. Uses official multi-step lifecycle (/task/new/init ->
         /task/new/upload/{uuid} -> /task/new/commit/{uuid}) with field name 'images',
         falling back to single-shot POST /task/new with multipart field name 'images'.
         Prevents NodeODM 'Unexpected field' multer errors.
+
+        extra_files (e.g. gcp_list.txt) travel in the same 'images' field; NodeODM 3.6.2 moves any
+        *.txt other than geo.txt / image_groups.txt to the task's gcp/ folder and passes it as --gcp.
         """
         images = sorted(
             p for p in images_dir.iterdir()
@@ -111,6 +117,10 @@ class NodeODMClient:
         )
         if not images:
             raise NodeODMError(f"No images in {images_dir}")
+        for extra in extra_files or []:
+            if not extra.is_file():
+                raise NodeODMError(f"Missing upload file: {extra}")
+        images = images + list(extra_files or [])
 
         if zip_path is not None:
             zip_path.parent.mkdir(parents=True, exist_ok=True)

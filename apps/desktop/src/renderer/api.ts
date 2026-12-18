@@ -25,6 +25,9 @@ export type Job = {
   captureEnd?: string | null;
   accuracy?: Record<string, any>;
   provenance?: Record<string, any>;
+  pauseForGcp?: boolean;
+  /** Opt-in GCP workflow state; every point is control (ODM 3.6.2 has no checkpoint role). */
+  gcp?: Record<string, any>;
   createdAt: string;
   updatedAt?: string;
   startedAt?: string | null;
@@ -134,6 +137,8 @@ declare global {
       pickVideo:    () => Promise<string | null>;
       pickSrt:      () => Promise<string | null>;
       pickGlb:      () => Promise<string | null>;
+      pickGcp?:     () => Promise<string | null>;
+      openJobFrames?: (jobId: string) => Promise<{ ok: boolean; error?: string }>;
       saveFile:     (defaultName: string, ext: string) => Promise<string | null>;
       // Environment
       env:          () => Promise<{ apiBase: string; apiToken?: string; packaged: boolean; version?: string }>;

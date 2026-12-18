@@ -24,6 +24,8 @@ contextBridge.exposeInMainWorld("dt", {
   pickVideo:    () => ipcRenderer.invoke("dialog:video"),
   pickSrt:      () => ipcRenderer.invoke("dialog:srt"),
   pickGlb:      () => ipcRenderer.invoke("dialog:glb"),
+  pickGcp:      () => ipcRenderer.invoke("dialog:gcp"),
+  openJobFrames: (jobId) => ipcRenderer.invoke("open:job-frames", jobId),
   saveFile:     (defaultName, ext) => ipcRenderer.invoke("dialog:save", defaultName, ext),
 
   // Environment / config - instant synchronous access with zero race conditions

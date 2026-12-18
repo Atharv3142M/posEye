@@ -53,7 +53,7 @@ The repo pins `opendronemap/nodeodm:3.6.2` but contains nothing about how that e
 
 **Recommendation for P1, in order:**
 1. ~~Fix `parse_odm_accuracy` to read `odm_georeferencing/ground_control_points.geojson` as **control residuals**, labelled as such.~~ **Done (P1a).** The fixture was built from the upstream writer source, not captured from a real run; replacing it with a real 3.6.2 capture is still owed.
-2. Decide the observation workflow: an in-app frame tagger, or accept an externally prepared `gcp_list.txt` produced after posEye exposes its extracted frames (an "extract, then pause for GCPs" job state).
+2. ~~Decide the observation workflow: an in-app frame tagger, or accept an externally prepared `gcp_list.txt` produced after posEye exposes its extracted frames (an "extract, then pause for GCPs" job state).~~ **Done (P1b): external `gcp_list.txt` after an opt-in `awaiting_gcp` pause.** Verified by fixtures only; a real GCP run is still owed.
 3. Only then add checkpoint support: keep checkpoints out of the file sent to ODM, triangulate them from tagged observations against `opensfm/reconstruction.json`, and report them separately.
 
 ---

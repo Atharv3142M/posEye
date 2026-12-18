@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
-import { fetchJson, formatLocalTime } from "../api";
+import { ApiError, fetchJson, formatLocalTime } from "../api";
 import Button from "../components/Button";
 import Card from "../components/Card";
 import ProgressBar from "../components/ProgressBar";
@@ -14,6 +14,7 @@ const PIPELINE = [
   { id: "filtering", label: "Quality & blur filtering", desc: "Removing motion-blurred and duplicate frames" },
   { id: "geotagging", label: "SRT & GPS geotagging", desc: "Interpolating camera telemetry into EXIF" },
   { id: "masking", label: "Dynamic masking", desc: "Optional AI masking of moving objects" },
+  { id: "awaiting_gcp", label: "Ground control points", desc: "Paused for your gcp_list.txt", gcpOnly: true },
   { id: "uploading", label: "NodeODM task initialization", desc: "Packaging dataset and initializing task" },
   { id: "reconstructing", label: "Photogrammetry reconstruction", desc: "SfM, Dense Point Cloud, Mesh & Texture" },
   { id: "postprocessing", label: "Output processing", desc: "Extracting OBJ, LAZ and GeoTIFF assets" },
@@ -21,12 +22,81 @@ const PIPELINE = [
   { id: "ready", label: "3D model ready", desc: "Reconstruction complete and interactive" },
 ];
 
-const ORDER = PIPELINE.map((s) => s.id);
-
-function stageIndex(stage: string): number {
+function stageIndex(order: string[], stage: string): number {
   if (stage === "error" || stage === "cancelled") return -1;
-  const i = ORDER.indexOf(stage);
+  const i = order.indexOf(stage);
   return i >= 0 ? i : 0;
+}
+
+type StagedFrames = { framesDir: string; frames: Array<{ name: string; width: number; height: number }> };
+
+/** Opt-in GCP pause: show the staged frames, take an externally prepared gcp_list.txt, report validation. */
+function GcpPanel({ jobId, onSubmitted }: { jobId: string; onSubmitted: () => void }) {
+  const [staged, setStaged] = useState<StagedFrames | null>(null);
+  const [gcpPath, setGcpPath] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [errors, setErrors] = useState<string[]>([]);
+  const [warnings, setWarnings] = useState<string[]>([]);
+
+  useEffect(() => {
+    fetchJson<StagedFrames>(`/jobs/${jobId}/frames`).then(setStaged).catch((e) => setErrors([String(e)]));
+  }, [jobId]);
+
+  async function submit() {
+    setBusy(true);
+    setErrors([]);
+    setWarnings([]);
+    try {
+      await fetchJson(`/jobs/${jobId}/gcp`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ gcpPath }),
+      });
+      onSubmitted();
+    } catch (e) {
+      let detail: any = null;
+      if (e instanceof ApiError) {
+        try { detail = JSON.parse(e.message)?.detail; } catch { /* plain text */ }
+      }
+      setErrors(detail?.errors ?? [typeof detail === "string" ? detail : String(e)]);
+      setWarnings(detail?.warnings ?? []);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const first = staged?.frames[0];
+  return (
+    <Card>
+      <h2>Add ground control points</h2>
+      <ol style={{ fontSize: 12, lineHeight: 1.6, paddingLeft: 18, margin: "0 0 10px 0" }}>
+        <li>Open the staged frames ({staged ? staged.frames.length : "…"} images{first ? `, ${first.width}x${first.height} px` : ""}). Do not rename, edit, add or remove files there.</li>
+        <li>In an external tool, mark each surveyed marker in at least 3 frames and export <code>gcp_list.txt</code> in OpenDroneMap format: a first line <code>EPSG:&lt;code&gt;</code>, <code>WGS84 UTM &lt;zone&gt;&lt;N|S&gt;</code> or a <code>+proj</code> string, then <code>geo_x geo_y geo_z im_x im_y image_name [name]</code> per observation, using these exact file names.</li>
+        <li>Every point in the file is used as <strong>control</strong>. Leave checkpoints out: the engine has no checkpoint role, and control residuals are not independent accuracy.</li>
+      </ol>
+      {staged && <div className="muted" style={{ fontSize: 11, marginBottom: 8, wordBreak: "break-all" }}>{staged.framesDir}</div>}
+      <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
+        {window.dt?.openJobFrames && <Button onClick={() => void window.dt?.openJobFrames?.(jobId)}>Open frames folder</Button>}
+        {window.dt?.pickGcp ? (
+          <Button onClick={async () => { const p = await window.dt?.pickGcp?.(); if (p) setGcpPath(p); }}>Choose gcp_list.txt</Button>
+        ) : (
+          <input type="text" value={gcpPath} onChange={(e) => setGcpPath(e.target.value)} placeholder="Path to gcp_list.txt" aria-label="Path to gcp_list.txt" />
+        )}
+        <Button variant="primary" disabled={!gcpPath || busy} onClick={() => void submit()}>
+          {busy ? "Validating…" : "Validate and continue"}
+        </Button>
+      </div>
+      {gcpPath && <div style={{ fontSize: 11, marginTop: 6, wordBreak: "break-all" }}>{gcpPath}</div>}
+      {errors.length > 0 && (
+        <ul role="alert" style={{ color: "var(--text-danger)", fontSize: 12, marginTop: 8 }}>
+          {errors.map((m, i) => <li key={i}>{m}</li>)}
+        </ul>
+      )}
+      {warnings.length > 0 && (
+        <ul style={{ color: "#eab308", fontSize: 12 }}>{warnings.map((m, i) => <li key={i}>{m}</li>)}</ul>
+      )}
+    </Card>
+  );
 }
 
 function formatDuration(seconds: number): string {
@@ -53,7 +123,8 @@ export default function Processing() {
   const percent = latest?.percent ?? job?.percent ?? 0;
   const message = latest?.message ?? job?.message ?? "Waiting";
   const extract = job?.extract;
-  const idx = stageIndex(stage);
+  const steps = useMemo(() => PIPELINE.filter((s) => !s.gcpOnly || job?.pauseForGcp), [job?.pauseForGcp]);
+  const idx = stageIndex(steps.map((s) => s.id), stage);
 
   // Track elapsed time
   useEffect(() => {
@@ -158,6 +229,13 @@ export default function Processing() {
 
           <ProgressBar percent={percent} label="" />
 
+          {job?.gcp?.status === "submitted" && (
+            <div style={{ fontSize: 12, marginTop: 10, color: "var(--text-secondary)" }}>
+              GCP file: {job.gcp.pointCount} control points, {job.gcp.observationCount} observations in {job.gcp.framesReferenced} frames, CRS <code>{job.gcp.crsHeader}</code>. Checkpoints: none (all points are control).
+              {(job.gcp.warnings ?? []).map((w: string, i: number) => <div key={i} style={{ color: "#eab308" }}>{w}</div>)}
+            </div>
+          )}
+
           {(stage === "error" || stage === "cancelled") && (
             <div style={{
               background: "rgba(231, 76, 60, 0.1)",
@@ -179,13 +257,15 @@ export default function Processing() {
           )}
         </Card>
 
+        {stage === "awaiting_gcp" && id && <GcpPanel jobId={id} onSubmitted={() => void refresh()} />}
+
         {/* 2-Column Details Layout */}
         <div className="grid-2">
           {/* Stage Timeline */}
           <Card>
             <h2>Pipeline Stages</h2>
             <ul className="timeline">
-              {PIPELINE.map((s, i) => {
+              {steps.map((s, i) => {
                 let cls = "";
                 let state: "pending" | "done" | "current" | "error" = "pending";
                 if (idx < 0) {
