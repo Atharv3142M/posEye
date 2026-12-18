@@ -1,0 +1,210 @@
+{
+    "type": "FeatureCollection",
+    "features": [
+        {
+            "type": "Feature",
+            "geometry": {
+                "type": "Point",
+                "coordinates": [
+                    -91.99412,
+                    46.84261,
+                    198.412
+                ]
+            },
+            "properties": {
+                "id": "gcp_01",
+                "observations": [
+                    {
+                        "shot_id": "frame_000112.jpg",
+                        "annotated": [
+                            0.41235,
+                            0.58812
+                        ],
+                        "reprojected": [
+                            0.41248,
+                            0.58797
+                        ]
+                    },
+                    {
+                        "shot_id": "frame_000127.jpg",
+                        "annotated": [
+                            0.38911,
+                            0.31052
+                        ],
+                        "reprojected": [
+                            0.38902,
+                            0.31071
+                        ]
+                    },
+                    {
+                        "shot_id": "frame_000141.jpg",
+                        "annotated": [
+                            0.36604,
+                            0.04419
+                        ],
+                        "reprojected": [
+                            0.36622,
+                            0.04401
+                        ]
+                    }
+                ],
+                "error": [
+                    0.01843,
+                    -0.02561,
+                    0.04127
+                ]
+            }
+        },
+        {
+            "type": "Feature",
+            "geometry": {
+                "type": "Point",
+                "coordinates": [
+                    -91.99355,
+                    46.84298,
+                    199.037
+                ]
+            },
+            "properties": {
+                "id": "gcp_02",
+                "observations": [
+                    {
+                        "shot_id": "frame_000118.jpg",
+                        "annotated": [
+                            0.72104,
+                            0.6693
+                        ],
+                        "reprojected": [
+                            0.72089,
+                            0.66951
+                        ]
+                    },
+                    {
+                        "shot_id": "frame_000133.jpg",
+                        "annotated": [
+                            0.69847,
+                            0.39275
+                        ],
+                        "reprojected": [
+                            0.69866,
+                            0.39258
+                        ]
+                    }
+                ],
+                "error": [
+                    -0.03112,
+                    0.01208,
+                    -0.02266
+                ]
+            }
+        },
+        {
+            "type": "Feature",
+            "geometry": {
+                "type": "Point",
+                "coordinates": [
+                    -91.99301,
+                    46.84236,
+                    197.884
+                ]
+            },
+            "properties": {
+                "id": "gcp_03",
+                "observations": [
+                    {
+                        "shot_id": "frame_000124.jpg",
+                        "annotated": [
+                            0.5542,
+                            0.82113
+                        ],
+                        "reprojected": [
+                            0.55437,
+                            0.82096
+                        ]
+                    },
+                    {
+                        "shot_id": "frame_000139.jpg",
+                        "annotated": [
+                            0.53108,
+                            0.54392
+                        ],
+                        "reprojected": [
+                            0.53091,
+                            0.54417
+                        ]
+                    },
+                    {
+                        "shot_id": "frame_000152.jpg",
+                        "annotated": [
+                            0.5087,
+                            0.27021
+                        ],
+                        "reprojected": [
+                            0.50885,
+                            0.27003
+                        ]
+                    },
+                    {
+                        "shot_id": "frame_000166.jpg",
+                        "annotated": [
+                            0.48715,
+                            0.00988
+                        ],
+                        "reprojected": [
+                            0.48698,
+                            0.01009
+                        ]
+                    }
+                ],
+                "error": [
+                    0.00954,
+                    0.02779,
+                    -0.06015
+                ]
+            }
+        },
+        {
+            "type": "Feature",
+            "geometry": {
+                "type": "Point",
+                "coordinates": [
+                    -91.99438,
+                    46.84211,
+                    198.76
+                ]
+            },
+            "properties": {
+                "id": "gcp_04",
+                "observations": [
+                    {
+                        "shot_id": "frame_000147.jpg",
+                        "annotated": [
+                            0.18833,
+                            0.71544
+                        ],
+                        "reprojected": [
+                            0.18851,
+                            0.71526
+                        ]
+                    },
+                    {
+                        "shot_id": "frame_000160.jpg",
+                        "annotated": [
+                            0.1657,
+                            0.44108
+                        ],
+                        "reprojected": [
+                            0.16553,
+                            0.44129
+                        ]
+                    }
+                ],
+                "error": [
+                    0.02247,
+                    -0.00863,
+                    0.01582
+                ]
+            }
+        }
+    ]
+}

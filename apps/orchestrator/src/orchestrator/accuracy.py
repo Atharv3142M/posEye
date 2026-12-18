@@ -276,6 +276,73 @@ class GeoreferenceReport:
         }
 
 
+GCP_GEOJSON_PATH = "odm_georeferencing/ground_control_points.geojson"
+
+# Facts about ODM 3.6.2 / OpenSfM c532843 output; see tests/fixtures/odm_3.6.2/SOURCE.md.
+_GCP_GEOJSON_META: dict[str, Any] = {
+    "source": GCP_GEOJSON_PATH,
+    "engine": "ODM 3.6.2 (OpenSfM c532843)",
+    "accuracyKind": "control_residuals",
+    "pointRole": "control",
+    "residualFrame": "local ENU topocentric about the OpenSfM reference (x=east, y=north, z=up)",
+    "units": "meters",
+    "signConvention": "reconstructed_minus_surveyed",
+    # ODM sets bundle_use_gps: no when a GCP file is given and --force-gps is absent; posEye never passes it.
+    "scaleSource": "gcp",
+    "disclosure": (
+        "Control residuals show how well the model fits the GCPs that were used to align it. "
+        "They are not independent accuracy; that needs checkpoints withheld from alignment."
+    ),
+    "checkpoints": None,
+    "checkpointValidation": "unavailable",
+}
+
+
+def _parse_gcp_geojson(path: Path) -> dict[str, Any]:
+    """Per-point control residuals from ODM's ground_control_points.geojson (properties: id, observations, error[3])."""
+    parse_errors: list[str] = []
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+        features = data["features"]
+        if not isinstance(features, list):
+            raise ValueError("'features' is not a list")
+    except Exception as exc:
+        err_msg = f"Failed to parse {GCP_GEOJSON_PATH}: {exc}"
+        logger.error(err_msg)
+        return {**_GCP_GEOJSON_META, "validationStatus": "parse_failed", "controlPoints": None,
+                "residuals": [], "parseErrors": [err_msg]}
+
+    points: list[dict[str, Any]] = []
+    observation_counts: dict[str, int | None] = {}
+    for idx, feat in enumerate(features):
+        props = feat.get("properties") if isinstance(feat, dict) else None
+        if not isinstance(props, dict):
+            parse_errors.append(f"GCP feature {idx}: missing properties; rejected.")
+            continue
+        g_id = str(props.get("id") or f"gcp_{idx + 1}").strip()
+        err = props.get("error")
+        if not isinstance(err, list) or len(err) != 3:
+            parse_errors.append(f"GCP '{g_id}': 'error' is not a 3-element [x, y, z] list; rejected.")
+            continue
+        obs = props.get("observations")
+        observation_counts[g_id] = len(obs) if isinstance(obs, list) else None
+        points.append({"id": g_id, "type": "control", "dx": err[0], "dy": err[1], "dz": err[2]})
+
+    residuals = compute_residuals(points, errors=parse_errors)
+    control_stats = calculate_rms(residuals, point_type="control")
+    if residuals:
+        status = "incomplete" if parse_errors else "valid"
+    else:
+        status = "invalid" if parse_errors else "empty"
+    return {
+        **_GCP_GEOJSON_META,
+        "validationStatus": status,
+        "controlPoints": control_stats.as_dict() if control_stats else None,
+        "residuals": [{**r.as_dict(), "observationsCount": observation_counts.get(r.point_id)} for r in residuals],
+        "parseErrors": parse_errors,
+    }
+
+
 def parse_odm_accuracy(unpacked_dir: Any) -> dict[str, Any]:
     """
     Parse ODM stats and residual reports if present.
@@ -285,6 +352,11 @@ def parse_odm_accuracy(unpacked_dir: Any) -> dict[str, Any]:
     unpacked = Path(unpacked_dir)
     if not unpacked.is_dir():
         return {}
+
+    # ODM 3.6.2 writes per-point GCP residuals here; its stats.json "gcp_errors" is only an aggregate dict.
+    gcp_geojson = unpacked / GCP_GEOJSON_PATH
+    if gcp_geojson.is_file():
+        return _parse_gcp_geojson(gcp_geojson)
 
     stats_file = unpacked / "odm_report" / "stats.json"
     if not stats_file.is_file():

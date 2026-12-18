@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [Unreleased]
+
+### Fixed
+- **Accuracy parser reads real ODM 3.6.2 GCP output:** `parse_odm_accuracy` now reads per-point residuals from `odm_georeferencing/ground_control_points.geojson` and reports them as control residuals. Units (ENU metres), sign convention, scale source and a disclosure are stated in the report. Checkpoint accuracy is reported as `unavailable`. Saved jobs with the old accuracy shape still load.
+
+---
+
 ## [0.1.9] - 2026-11-12
 
 ### Added

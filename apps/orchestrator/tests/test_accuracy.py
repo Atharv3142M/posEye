@@ -238,3 +238,94 @@ def test_malformed_json_stats_error_preserved(tmp_path: Path):
     assert result["validationStatus"] == "parse_failed"
     assert len(result["parseErrors"]) >= 1
     assert "Failed to parse stats.json" in result["parseErrors"][0]
+
+
+# --- ODM 3.6.2 ground_control_points.geojson (see fixtures/odm_3.6.2/SOURCE.md) ---
+
+GCP_FIXTURE = Path(__file__).parent / "fixtures" / "odm_3.6.2" / "ground_control_points.geojson"
+
+
+def _write_geojson(root: Path, text: str) -> None:
+    d = root / "odm_georeferencing"
+    d.mkdir(parents=True, exist_ok=True)
+    (d / "ground_control_points.geojson").write_text(text, encoding="utf-8")
+
+
+def test_odm_362_gcp_geojson_read_as_control_residuals(tmp_path: Path):
+    _write_geojson(tmp_path, GCP_FIXTURE.read_text(encoding="utf-8"))
+    # Real 3.6.2 stats.json carries only an aggregate dict; it must not change the result.
+    (tmp_path / "odm_report").mkdir()
+    (tmp_path / "odm_report" / "stats.json").write_text(
+        json.dumps({"gcp_errors": {"average_error": 0.05, "error": {"x": 0.02, "y": 0.02, "z": 0.04}}}), encoding="utf-8"
+    )
+
+    result = parse_odm_accuracy(tmp_path)
+    assert result["validationStatus"] == "valid"
+    assert result["source"] == "odm_georeferencing/ground_control_points.geojson"
+    assert result["accuracyKind"] == "control_residuals"
+    assert result["pointRole"] == "control"
+    assert result["units"] == "meters"
+    assert result["signConvention"] == "reconstructed_minus_surveyed"
+    assert result["scaleSource"] == "gcp"
+    assert "not independent accuracy" in result["disclosure"]
+    # Checkpoint accuracy is not available from ODM output and must never be filled from control points.
+    assert result["checkpoints"] is None
+    assert result["checkpointValidation"] == "unavailable"
+
+    res = {r["id"]: r for r in result["residuals"]}
+    assert set(res) == {"gcp_01", "gcp_02", "gcp_03", "gcp_04"}
+    assert all(r["type"] == "control" for r in res.values())
+    # Sign preserved as written by OpenSfM (triangulated - surveyed); no flipping or abs().
+    assert (res["gcp_01"]["dx"], res["gcp_01"]["dy"], res["gcp_01"]["dz"]) == (0.01843, -0.02561, 0.04127)
+    assert res["gcp_01"]["observationsCount"] == 3
+    assert res["gcp_03"]["observationsCount"] == 4
+
+    errs = [f["properties"]["error"] for f in json.loads(GCP_FIXTURE.read_text())["features"]]
+    rms_z = math.sqrt(sum(e[2] ** 2 for e in errs) / len(errs))
+    assert result["controlPoints"]["count"] == 4
+    assert result["controlPoints"]["pointType"] == "control"
+    assert result["controlPoints"]["rmsZ"] == pytest.approx(rms_z, abs=1e-6)
+
+
+def test_odm_362_aggregate_stats_without_geojson_reports_nothing(tmp_path: Path):
+    """No GCPs were used: real 3.6.2 has no geojson and no per-point list, so no accuracy is claimed."""
+    (tmp_path / "odm_report").mkdir()
+    (tmp_path / "odm_report" / "stats.json").write_text(json.dumps({"gcp_errors": {}}), encoding="utf-8")
+    assert parse_odm_accuracy(tmp_path) == {}
+
+
+def test_malformed_gcp_geojson_error_preserved(tmp_path: Path):
+    _write_geojson(tmp_path, "{ not json")
+    result = parse_odm_accuracy(tmp_path)
+    assert result["validationStatus"] == "parse_failed"
+    assert result["controlPoints"] is None
+    assert result["checkpoints"] is None
+    assert result["residuals"] == []
+    assert "ground_control_points.geojson" in result["parseErrors"][0]
+
+    _write_geojson(tmp_path, json.dumps({"type": "FeatureCollection"}))
+    assert parse_odm_accuracy(tmp_path)["validationStatus"] == "parse_failed"
+
+
+def test_gcp_geojson_bad_features_rejected_never_zeroed(tmp_path: Path):
+    def feat(props):
+        return {"type": "Feature", "geometry": None, "properties": props}
+
+    _write_geojson(tmp_path, json.dumps({"type": "FeatureCollection", "features": [
+        feat({"id": "ok", "observations": [], "error": [0.01, 0.02, -0.03]}),
+        feat({"id": "short", "error": [0.01, 0.02]}),
+        feat({"id": "missing"}),
+        feat({"id": "text", "error": ["a", 0, 0]}),
+        feat({"id": "nan", "error": [float("nan"), 0, 0]}),
+        "not-a-feature",
+    ]}))
+    result = parse_odm_accuracy(tmp_path)
+    assert result["validationStatus"] == "incomplete"
+    assert [r["id"] for r in result["residuals"]] == ["ok"]
+    assert result["controlPoints"]["count"] == 1
+    assert len(result["parseErrors"]) == 5
+
+    _write_geojson(tmp_path, json.dumps({"type": "FeatureCollection", "features": [feat({"id": "x"})]}))
+    result = parse_odm_accuracy(tmp_path)
+    assert result["validationStatus"] == "invalid"
+    assert result["controlPoints"] is None

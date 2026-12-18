@@ -17,7 +17,7 @@ from typing import Any
 from pipeline.errors import ExtractCanceledError, ExtractError, PipelineError
 from pipeline.extract import ExtractConfig, extract_frames
 
-from orchestrator.accuracy import TimestampProvenance, parse_odm_accuracy
+from orchestrator.accuracy import GCP_GEOJSON_PATH, TimestampProvenance, parse_odm_accuracy
 from orchestrator.convert import ConvertError, convert_textured_model, extract_all_zip, validate_glb
 from orchestrator.nodeodm import NodeODMClient, NodeODMError
 from orchestrator.presets import canonical_preset, detect_preset, preset_options
@@ -589,6 +589,9 @@ class JobStore:
             job.is_georeferenced = is_geo
             job.georeferencing.update(geo_meta)
             job.accuracy = parse_odm_accuracy(unpacked)
+            if job.accuracy.get("source") == GCP_GEOJSON_PATH and job.accuracy.get("controlPoints"):
+                # ODM aligned to GCPs, not consumer GPS; checkpointValidationStatus stays "unvalidated".
+                job.georeferencing["metricScaleStatus"] = "gcp_control"
             job.provenance = TimestampProvenance(
                 video_recording_start=job.extract_stats.get("videoCreationTime") or job.extract_stats.get("telemetryStart") or job.capture_start,
                 telemetry_coverage_start=job.extract_stats.get("telemetryStart") or job.capture_start,

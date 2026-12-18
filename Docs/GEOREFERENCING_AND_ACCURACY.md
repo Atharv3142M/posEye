@@ -106,6 +106,7 @@ posEye resolves this by:
 ### 5.2 Measurement Limitations & Disclaimers
 - **Not Certified for Cadastral Surveying:** posEye reconstructions generated solely from drone video and standard consumer GNSS are intended for situational awareness, asset inspection, visualization, and preliminary planning. They are **not** certified for boundary surveys or legal property demarcation.
 - **Ground Control Points (GCPs):** Achieving survey-grade sub-decimeter accuracy requires surveyed Ground Control Points (GCPs) marked on the ground with RTK base stations.
+- **GCP residuals are control residuals, not accuracy.** When ODM output contains `odm_georeferencing/ground_control_points.geojson`, the job's `accuracy` block reports them with `accuracyKind: "control_residuals"`. They are in local ENU metres (east, north, up) about the OpenSfM reference, with the sign reconstructed minus surveyed, and `scaleSource: "gcp"`. They measure how well the model fits the GCPs that were used to align it. Independent checkpoint accuracy is reported as `checkpointValidation: "unavailable"`, because ODM 3.6.2 has no checkpoint role. posEye cannot yet submit GCPs, so this path is idle until GCP tagging ships.
 - **Optical Distortions:** Rolling shutter artifacts from non-global-shutter drone cameras and motion blur can introduce localized geometric variations.
 
 ---
