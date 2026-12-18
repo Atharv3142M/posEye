@@ -188,6 +188,19 @@ test("finding 2: neither a stale nor a late response replaces an external file t
   assert.equal(s.sel.gcpPath, "C:/survey/other.txt");
 });
 
+test("an external file chosen before the export starts stays selected after a successful export", async () => {
+  const { d } = twoPoints();
+  const { post, calls } = deferredPost();
+  const s = new T.ExportSession(post);
+  s.chooseFile("C:/survey/gcp_list.txt");
+  const run = s.export(d);
+  calls[0].resolve(okResult("/job/gcp_tagger/gcp_list.txt"));
+  assert.equal(await run, "ok");
+  assert.equal(s.result.ok, true);
+  assert.equal(s.result.path, "/job/gcp_tagger/gcp_list.txt");
+  assert.deepEqual(s.sel, { gcpPath: "C:/survey/gcp_list.txt", taggerPath: null });
+});
+
 test("finding 3 (UI side): a failed re-export never leaves the earlier export selected", async () => {
   const { d } = twoPoints();
   const { post, calls } = deferredPost();

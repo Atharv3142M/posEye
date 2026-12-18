@@ -150,7 +150,7 @@ export class ExportSession {
     this.result = null;
     this.errors = errors;
     if (!body) { this.onChange(); return "invalid"; }
-    const started = { revision: draft.revision, gcpPath: this.sel.gcpPath };
+    const started = draft.revision;
     this.pending = true;
     this.onChange();
     let res: ExportResult;
@@ -158,16 +158,16 @@ export class ExportSession {
       res = await this.post(body);
     } catch (e) {
       this.pending = false;
-      if (this.revision === started.revision) this.errors = [String(e)];
+      if (this.revision === started) this.errors = [String(e)];
       this.onChange();
       return "error";
     }
     this.pending = false;
-    if (this.revision !== started.revision) { this.onChange(); return "stale"; }
+    if (this.revision !== started) { this.onChange(); return "stale"; }
     this.result = res;
     if (res.ok && res.path) {
-      // Never replace a file the operator chose while this export was running.
-      if (this.sel.gcpPath === started.gcpPath) this.sel = { gcpPath: res.path, taggerPath: res.path };
+      // Auto-select only into an empty or tagger-owned selection: a file the operator chose (before or during) stays.
+      if (this.sel.gcpPath === "" || this.sel.taggerPath !== null) this.sel = { gcpPath: res.path, taggerPath: res.path };
     } else if (this.sel.taggerPath !== null) {
       // A failed export never leaves an earlier export selected.
       this.sel = { gcpPath: this.sel.gcpPath === this.sel.taggerPath ? "" : this.sel.gcpPath, taggerPath: null };
