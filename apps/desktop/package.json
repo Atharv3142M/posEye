@@ -1,6 +1,6 @@
 {
   "name": "poseye-desktop",
-  "version": "0.1.9",
+  "version": "0.2.0",
   "private": true,
   "description": "posEye \u2014 Single-Pass Drone Video to Accurate 3D Model Generation System",
   "main": "electron/main.cjs",

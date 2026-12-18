@@ -14,7 +14,7 @@ export default function Settings() {
   const [sys, setSys] = useState<SystemStatus | null>(null);
   const [gpuOn, setGpuOn] = useState(true);
   const [showDiagnostics, setShowDiagnostics] = useState(false);
-  const appVersion = window.dt?.envSync()?.version || "0.1.9";
+  const appVersion = window.dt?.envSync()?.version || "0.2.0";
 
   useEffect(() => {
     localStorage.setItem("dt-preset", preset);
