@@ -16,7 +16,7 @@ export default function Dashboard() {
   const [sysError, setSysError] = useState<string | null>(null);
   const [appStatus, setAppStatus] = useState<{ phase: string; message: string } | null>(null);
   const [showDiagnostics, setShowDiagnostics] = useState(false);
-  const appVersion = window.dt?.envSync()?.version || "0.1.9";
+  const appVersion = window.dt?.envSync()?.version || "0.2.0";
 
   async function loadSys() {
     setSysLoading(true);

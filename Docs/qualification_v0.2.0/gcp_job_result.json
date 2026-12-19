@@ -1,0 +1,125 @@
+{
+ "georeferencing": {
+  "gpsMetadataAvailable": true,
+  "odmGeoreferencingOutputAvailable": true,
+  "crsIdentified": "+proj=utm +zone=33 +datum=WGS84 +units=m +no_defs +type=crs",
+  "horizontalUnits": "meters",
+  "verticalDatum": "WGS84_ellipsoidal",
+  "metricScaleStatus": "gcp_control",
+  "coordinateTransformAvailable": true,
+  "checkpointValidationStatus": "unvalidated",
+  "modelTransform": {
+   "origin": [
+    7.1902525,
+    -4.739963500000002,
+    471.63900750000005
+   ],
+   "axisConvention": "z_up_to_y_up",
+   "hasCesiumRtc": false
+  }
+ },
+ "accuracy": {
+  "source": "odm_georeferencing/ground_control_points.geojson",
+  "engine": "ODM 3.6.2 (OpenSfM c532843)",
+  "accuracyKind": "control_residuals",
+  "pointRole": "control",
+  "residualFrame": "local ENU topocentric about the OpenSfM reference (x=east, y=north, z=up)",
+  "units": "meters",
+  "signConvention": "reconstructed_minus_surveyed",
+  "scaleSource": "gcp",
+  "disclosure": "Control residuals show how well the model fits the GCPs that were used to align it. They are not independent accuracy; that needs checkpoints withheld from alignment.",
+  "checkpoints": null,
+  "checkpointValidation": "unavailable",
+  "validationStatus": "valid",
+  "controlPoints": {
+   "count": 5,
+   "pointType": "control",
+   "rmsX": 0.004358,
+   "rmsY": 0.00821,
+   "rmsZ": 0.085503,
+   "rmsXY": 0.009295,
+   "rms3D": 0.086006,
+   "meanX": -0.000493,
+   "meanY": -0.001383,
+   "meanZ": 0.020673,
+   "stdX": 0.00433,
+   "stdY": 0.008093,
+   "stdZ": 0.082966,
+   "max3D": 0.175481,
+   "min3D": 0.010954
+  },
+  "residuals": [
+   {
+    "id": "gcp1",
+    "type": "control",
+    "dx": 0.003742,
+    "dy": -0.0053,
+    "dz": 0.008826,
+    "error2D": 0.006488,
+    "error3D": 0.010954,
+    "observationsCount": 3
+   },
+   {
+    "id": "gcp2",
+    "type": "control",
+    "dx": 0.002328,
+    "dy": -0.007929,
+    "dz": -0.070227,
+    "error2D": 0.008264,
+    "error3D": 0.070712,
+    "observationsCount": 5
+   },
+   {
+    "id": "gcp3",
+    "type": "control",
+    "dx": -0.001492,
+    "dy": 0.014225,
+    "dz": 0.174897,
+    "error2D": 0.014304,
+    "error3D": 0.175481,
+    "observationsCount": 2
+   },
+   {
+    "id": "gcp4",
+    "type": "control",
+    "dx": 0.001404,
+    "dy": -0.001464,
+    "dz": 0.016189,
+    "error2D": 0.002029,
+    "error3D": 0.016316,
+    "observationsCount": 3
+   },
+   {
+    "id": "gcp5",
+    "type": "control",
+    "dx": -0.008447,
+    "dy": -0.006445,
+    "dz": -0.026319,
+    "error2D": 0.010625,
+    "error3D": 0.028383,
+    "observationsCount": 4
+   }
+  ],
+  "parseErrors": []
+ },
+ "gcp": {
+  "status": "submitted",
+  "frameCount": 43,
+  "fileName": "gcp_list.txt",
+  "sha256": "075205abc70f442a1d9c9f1f53be0097132145522bb1e916a35112b11276cb87",
+  "crsHeader": "EPSG:4326",
+  "crsHeaderKind": "epsg",
+  "pointCount": 5,
+  "observationCount": 17,
+  "framesReferenced": 17,
+  "pointRole": "control",
+  "checkpointCount": 0,
+  "engine": "ODM 3.6.2 (NodeODM 3.6.2)",
+  "disclosure": "Every point in this file is used as control to align the model. The engine has no checkpoint role, so withhold any checkpoints from this file.",
+  "submittedAt": "2026-12-18T21:20:17.661642+00:00",
+  "warnings": [
+   "gcp3: tagged in 2 image(s); the engine recommends at least 3."
+  ],
+  "engineResiduals": "found"
+ }
+}
