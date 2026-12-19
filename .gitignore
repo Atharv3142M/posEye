@@ -24,6 +24,9 @@ apps/pipeline/tests/fixtures/*.mp4
 .jobs/
 *.glb
 !apps/desktop/tests/fixtures/*.glb
+# Website demo models are published with the site (see website/README.md for provenance)
+!website/public/models/showcase-castle.glb
+!website/public/models/coastal-cliff.glb
 *.laz
 *.tif
 

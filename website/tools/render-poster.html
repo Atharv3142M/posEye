@@ -1,0 +1,43 @@
+<!doctype html>
+<!-- Dev-only (not a build input). Renders home-story poses for posters, stills and review:
+     npm run dev, then open /posEye/tools/render-poster.html?p=0&w=1600&h=900 and screenshot the canvas.
+     ?ps=0,0.3,0.5&cols=3 renders a contact sheet of several poses (each tile w x h). -->
+<html lang="en">
+<head><meta charset="utf-8"><title>render poster</title>
+<style>html,body{margin:0;background:#111213}canvas{display:block}</style></head>
+<body>
+<canvas id="c"></canvas>
+<script type="module">
+  import { createCastleScene } from '../src/lib/castle-scene.js';
+  const q = new URLSearchParams(location.search);
+  const w = Number(q.get('w') || 1600);
+  const h = Number(q.get('h') || 900);
+  const ps = (q.get('ps') || q.get('p') || '0').split(',').map(Number);
+  const cols = Math.min(ps.length, Number(q.get('cols') || 3));
+  const rows = Math.ceil(ps.length / cols);
+  const canvas = document.querySelector('#c');
+  canvas.style.width = `${w * cols}px`;
+  canvas.style.height = `${h * rows}px`;
+  const s = await createCastleScene(canvas, { maxPixelRatio: Number(q.get('dpr') || 1) });
+  s.setSize(w * cols, h * rows);
+  const r = s.renderer;
+  r.setScissorTest(true);
+  ps.forEach((p, i) => {
+    const x = (i % cols) * w;
+    const y = (rows - 1 - Math.floor(i / cols)) * h;
+    r.setViewport(x, y, w, h);
+    r.setScissor(x, y, w, h);
+    s.setAspect(w / h);
+    s.render(p);
+    if (q.get('cam')) {
+      // Pose override for crops that need different framing (e.g. the narrow-screen poster).
+      s.camera.position.set(...q.get('cam').split(',').map(Number));
+      s.camera.lookAt(...q.get('at').split(',').map(Number));
+      r.render(s.scene, s.camera);
+    }
+  });
+  if (q.get('pick')) { const THREE = await import('three'); s.setAspect(w / h); s.render(ps[0]); const rc = new THREE.Raycaster(); window.info = q.get('pick').split(';').map((xy) => { const [px, py] = xy.split(',').map(Number); rc.setFromCamera(new THREE.Vector2(px * 2 - 1, 1 - py * 2), s.camera); const hit = rc.intersectObjects(s.scene.children, true).find((h) => h.object.isMesh); return hit ? hit.point.toArray().map((n) => +n.toFixed(1)) : null; }); }
+  document.title = 'ready';
+</script>
+</body>
+</html>

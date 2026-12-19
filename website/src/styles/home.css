@@ -1,0 +1,518 @@
+/* Home page: a charcoal stage for the scan, then warm reading sections. Loaded only by index.html. */
+
+.home .site-header {
+  background: #111213;
+  border-bottom-color: var(--stage-line);
+  color: var(--stage-ink);
+  --ink: var(--stage-ink);
+  --muted: var(--stage-muted);
+  --line: var(--stage-line);
+  --line-strong: rgba(237, 233, 225, 0.3);
+  --surface: #1e1f21;
+  --paper-2: #242527;
+}
+
+.home .site-header .brand img {
+  mix-blend-mode: normal;
+  filter: brightness(0) invert(1);
+}
+
+.plate-caption {
+  font: 400 12px/1.5 var(--font-mono);
+  letter-spacing: 0.02em;
+  color: var(--stage-muted);
+  margin: 0;
+  max-width: 46ch;
+}
+
+/* ---------- Story: one full-bleed stage, the chapters scroll over it ---------- */
+.story {
+  --stage: #111213;
+  position: relative;
+  background: var(--stage);
+  color: var(--stage-ink);
+}
+
+.story .button.quiet {
+  color: var(--stage-ink);
+  border-color: rgba(237, 233, 225, 0.35);
+}
+
+.story .button.quiet:hover {
+  border-color: var(--stage-ink);
+}
+
+.story .button.primary {
+  background: var(--stage-accent);
+  border-color: var(--stage-accent);
+  color: #111213;
+}
+
+.story .button.primary:hover {
+  background: #ee8458;
+  border-color: #ee8458;
+}
+
+.story-stage {
+  position: relative;
+  background: var(--stage);
+  overflow: hidden;
+  view-transition-name: model-stage;
+}
+
+.story-poster {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.story-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  transition: opacity 0.7s ease;
+  pointer-events: none;
+}
+
+.story.has-scene .story-canvas {
+  opacity: 1;
+}
+
+.stage-label {
+  display: none;
+}
+
+.stage-credit {
+  margin: 0;
+  padding: 12px 6% 0;
+  font: 400 11.5px/1.55 var(--font-mono);
+  color: var(--stage-muted);
+  max-width: 78ch;
+}
+
+.stage-credit a {
+  color: var(--stage-ink);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+/* Hero: a big, tight two-line headline over the silhouette. */
+.hero {
+  padding: 36px 6% 48px;
+}
+
+.hero h1 {
+  margin: 0;
+  font-size: clamp(46px, 12vw, 120px);
+  line-height: 0.86;
+  font-weight: 800;
+  font-stretch: 125%;
+  letter-spacing: -0.035em;
+  text-transform: none;
+}
+
+.hero-line {
+  display: block;
+  transform-origin: 0 100%;
+}
+
+.hero-line + .hero-line {
+  color: var(--stage-accent);
+}
+
+.hero-foot {
+  display: grid;
+  gap: 22px;
+  margin-top: 28px;
+  max-width: 560px;
+}
+
+.hero-lede {
+  margin: 0;
+  font-size: clamp(18px, 2vw, 22px);
+  line-height: 1.4;
+  color: var(--stage-ink);
+  max-width: 30ch;
+}
+
+.hero-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.skip-story {
+  justify-self: start;
+  font: 500 13px/1.4 var(--font-mono);
+  color: var(--stage-muted);
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+
+.skip-story:hover {
+  color: var(--stage-ink);
+}
+
+.chapters {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.chapter {
+  padding: 56px 6%;
+  border-top: 1px solid var(--stage-line);
+}
+
+.chapter-interlude {
+  display: none;
+}
+
+.chapter-num {
+  margin: 0 0 16px;
+  font: 500 12px/1 var(--font-mono);
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--stage-accent);
+}
+
+.chapter h2 {
+  margin: 0 0 18px;
+  font-size: clamp(36px, 6vw, 76px);
+  line-height: 0.92;
+  font-weight: 780;
+  font-stretch: 122%;
+  letter-spacing: -0.03em;
+  max-width: 11ch;
+}
+
+.chapter p {
+  margin: 0 0 14px;
+  max-width: 42ch;
+  color: #d9d4ca;
+}
+
+.chapter .button {
+  margin-top: 10px;
+}
+
+.chapter-still {
+  margin: 28px 0 0;
+}
+
+.chapter-still img {
+  display: block;
+  width: 100%;
+  height: auto;
+  background: #1a1b1c;
+}
+
+.chapter-still figcaption {
+  margin-top: 10px;
+}
+
+/* Wide, mouse-driven: the stage pins full-bleed under the header and the text scrolls over it. */
+@media (min-width: 1024px) {
+  .story-stage {
+    position: sticky;
+    top: 72px;
+    height: calc(100vh - 72px);
+  }
+
+  .stage-credit {
+    position: absolute;
+    right: 32px;
+    bottom: 24px;
+    padding: 0;
+    max-width: 52ch;
+    text-align: right;
+    z-index: 2;
+  }
+
+  .stage-label {
+    display: block;
+    position: absolute;
+    left: auto;
+    right: 32px;
+    top: 28px;
+    margin: 0;
+    font: 500 12px/1 var(--font-mono);
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--stage-accent);
+    opacity: 0;
+    transition: opacity 0.4s ease;
+  }
+
+  .story.has-scene .stage-label {
+    opacity: 1;
+  }
+
+  .stage-label span {
+    display: none;
+  }
+
+  .story-stage[data-phase="points"] .label-points,
+  .story-stage[data-phase="sweep"] .label-sweep,
+  .story-stage[data-phase="stone"] .label-stone {
+    display: inline;
+  }
+
+  .story-flow {
+    position: relative;
+    z-index: 1;
+    margin-top: calc(72px - 100vh);
+    pointer-events: none;
+  }
+
+  .story-flow a,
+  .story-flow .button {
+    pointer-events: auto;
+  }
+
+  .hero {
+    min-height: calc(100vh - 72px);
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-end;
+    padding: 0 4.5vw 9vh;
+  }
+
+  .hero h1 {
+    font-size: clamp(72px, 8.6vw, 168px);
+    max-width: none;
+  }
+
+  .hero-foot {
+    grid-template-columns: minmax(0, 30ch) auto;
+    align-items: end;
+    column-gap: 48px;
+    max-width: none;
+  }
+
+  .hero-foot .skip-story {
+    grid-column: 1 / -1;
+  }
+
+  .chapter {
+    border-top: 0;
+    padding: 0 4.5vw;
+    display: flex;
+    align-items: center;
+  }
+
+  .chapter-body {
+    background: rgba(17, 18, 19, 0.92);
+    padding: 36px 40px 32px;
+    max-width: 520px;
+    border-left: 3px solid var(--stage-accent);
+  }
+
+  .chapter#reconstruct,
+  .chapter#inspect {
+    justify-content: flex-end;
+  }
+
+  /* Scroll lengths per chapter; home-story.js reads the real offsets, so these only set the pacing. */
+  .chapter#capture { min-height: 110vh; }
+  .chapter#reconstruct { min-height: 150vh; }
+  .chapter-interlude { display: block; min-height: 90vh; }
+  .chapter#inspect { min-height: 120vh; }
+
+  /* With the live scene the stills are redundant; the stage shows each pose. */
+  .js-scene .chapter-still {
+    display: none;
+  }
+
+  .js-scene .chapter:not(.chapter-interlude) .chapter-body {
+    position: sticky;
+    top: 20vh;
+  }
+
+  .js-scene .chapter {
+    align-items: flex-start;
+    padding-top: 20vh;
+  }
+}
+
+@media (max-width: 1023px) {
+  .story-stage {
+    aspect-ratio: 16 / 10;
+    max-height: 80vh;
+    width: 100%;
+  }
+
+  .story-stage picture {
+    display: block;
+    height: 100%;
+  }
+}
+
+@media (max-width: 760px) {
+  .story-stage {
+    aspect-ratio: 4 / 3;
+  }
+
+  .hero {
+    padding-top: 28px;
+  }
+
+  .chapter {
+    padding: 44px 6%;
+  }
+}
+
+/* ---------- Outputs ---------- */
+.outputs,
+.before {
+  background: var(--paper);
+  color: var(--ink);
+}
+
+.outputs-inner,
+.before-inner,
+.closing-inner {
+  width: min(1240px, 88%);
+  margin: 0 auto;
+}
+
+.outputs {
+  padding: 120px 0 96px;
+  scroll-margin-top: 72px;
+}
+
+.outputs h2,
+.before h2,
+.closing h2 {
+  margin: 0;
+  font-size: clamp(34px, 5vw, 64px);
+  line-height: 0.98;
+  font-weight: 720;
+  max-width: 16ch;
+}
+
+.outputs-lede {
+  margin: 20px 0 0;
+  max-width: 52ch;
+  color: var(--muted);
+  font-size: 18px;
+}
+
+.file-list {
+  list-style: none;
+  margin: 64px 0 0;
+  padding: 0;
+  border-top: 2px solid var(--ink);
+}
+
+.file-list li {
+  display: grid;
+  grid-template-columns: minmax(0, 1.3fr) minmax(0, 0.8fr) minmax(0, 1fr);
+  gap: 12px 40px;
+  align-items: baseline;
+  padding: 28px 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.file-name {
+  font-family: var(--font-display);
+  font-stretch: 125%;
+  font-weight: 800;
+  font-size: clamp(34px, 5.2vw, 80px);
+  line-height: 0.95;
+  letter-spacing: -0.03em;
+}
+
+.file-list strong {
+  font: 500 13px/1.3 var(--font-mono);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--accent);
+}
+
+.file-list li > span:last-child {
+  color: var(--muted);
+}
+
+.outputs-note {
+  margin: 28px 0 0;
+  font: 400 13px/1.5 var(--font-mono);
+  color: var(--muted);
+  max-width: 70ch;
+}
+
+/* ---------- Before your first run ---------- */
+.before {
+  padding: 96px 0 120px;
+  border-top: 1px solid var(--line);
+}
+
+.requirements {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 40px;
+  margin: 48px 0 0;
+}
+
+.requirements dt {
+  font: 500 12px/1.3 var(--font-mono);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--accent);
+  margin-bottom: 10px;
+}
+
+.requirements dd {
+  margin: 0;
+  color: var(--ink);
+}
+
+.requirements code {
+  font: 400 0.9em var(--font-mono);
+  background: var(--paper-2);
+  padding: 1px 5px;
+}
+
+.before-links {
+  display: flex;
+  gap: 28px;
+  margin: 44px 0 0;
+}
+
+/* ---------- Closing ---------- */
+.closing {
+  background: var(--stage-bg);
+  color: var(--stage-ink);
+  padding: 120px 0;
+}
+
+.closing p {
+  margin: 18px 0 0;
+  color: var(--stage-muted);
+  font-size: 18px;
+}
+
+.closing .button.quiet {
+  color: var(--stage-ink);
+  border-color: rgba(237, 233, 225, 0.35);
+}
+
+.closing .button.primary {
+  background: var(--stage-accent);
+  border-color: var(--stage-accent);
+  color: #151617;
+}
+
+@media (max-width: 900px) {
+  .requirements,
+  .file-list li {
+    grid-template-columns: 1fr;
+  }
+
+  .outputs {
+    padding: 80px 0 64px;
+  }
+}

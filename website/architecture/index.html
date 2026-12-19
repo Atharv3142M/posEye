@@ -3,13 +3,13 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#F4F3EF">
+  <meta name="theme-color" content="#F2EFE8">
   <meta name="description" content="System architecture of posEye: Electron shell, FastAPI orchestrator, Python frame pipeline, and local posEye Construction Engine.">
   <title>Architecture | posEye</title>
-  <link rel="icon" type="image/png" href="../posEye.png">
+  <link rel="icon" type="image/png" href="../posEye-logo.png">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,500..800&family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="../src/styles/base.css">
 </head>
 <body>
@@ -17,7 +17,7 @@
 
   <header class="site-header">
     <a class="brand" href="../" aria-label="posEye home">
-      <img src="../posEye.png" alt="posEye logo" width="120" height="32">
+      <img src="../posEye-logo.png" alt="posEye logo" width="120" height="32">
     </a>
 
     <nav class="navlinks" aria-label="Primary navigation">
@@ -67,13 +67,10 @@
             <dl id="layer-facts" class="stats-kv"></dl>
           </div>
 
-          <div class="stage-frame is-dark" style="min-height:380px;border:1px solid var(--line);">
-            <canvas id="arch-canvas" class="stage-canvas" aria-label="Rotating 3D inspection drone hardware model"></canvas>
-            <div id="arch-loader" class="stage-loader" aria-live="polite">
-              <span class="loader-text">Loading UAV model</span>
-              <span class="stage-bar"><i></i></span>
-            </div>
-          </div>
+          <figure class="arch-plate">
+            <img src="../media/still-inspect.webp" width="1200" height="800" loading="lazy" decoding="async" alt="A textured photogrammetry mesh of a castle round tower and gatehouse, rendered in the browser.">
+            <figcaption class="note">What the end of the chain looks like: a textured GLB mesh rendered in the browser. This model is third-party photogrammetry ("manorbier castle" by jaymie.james, CC BY 4.0), not a posEye output.</figcaption>
+          </figure>
         </div>
       </div>
     </section>
@@ -112,7 +109,7 @@
   <footer class="site-footer">
     <div class="footer-inner">
       <a class="brand" href="../" aria-label="posEye home">
-        <img src="../posEye.png" alt="posEye logo" width="105" height="28">
+        <img src="../posEye-logo.png" alt="posEye logo" width="105" height="28">
       </a>
       <nav class="footer-links" aria-label="Footer navigation">
         <a href="../">Overview</a>

@@ -3,13 +3,13 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#F4F3EF">
-  <meta name="description" content="Interactive Three.js GLB inspector for posEye photogrammetry scans, point clouds, and aerial UAV geometry.">
+  <meta name="theme-color" content="#F2EFE8">
+  <meta name="description" content="Interactive Three.js GLB inspector: orbit, switch display modes and measure photogrammetry models in the browser.">
   <title>3D Inspection Lab | posEye</title>
-  <link rel="icon" type="image/png" href="../posEye.png">
+  <link rel="icon" type="image/png" href="../posEye-logo.png">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,500..800&family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="../src/styles/base.css">
 </head>
 <body>
@@ -17,7 +17,7 @@
 
   <header class="site-header">
     <a class="brand" href="../" aria-label="posEye home">
-      <img src="../posEye.png" alt="posEye logo" width="120" height="32">
+      <img src="../posEye-logo.png" alt="posEye logo" width="120" height="32">
     </a>
 
     <nav class="navlinks" aria-label="Primary navigation">
@@ -45,7 +45,7 @@
           <p class="eyebrow">Browser WebGL / Draco GLB Inspector</p>
           <h1>Interactive 3D Lab.</h1>
         </div>
-        <p class="lead">Inspect real compressed GLB models in the browser using the same Three.js GLTFLoader, DoubleSide material normalization, and surface distance measurement behavior found in the Windows desktop app.</p>
+        <p class="lead">Orbit, switch display modes and measure photogrammetry models in the browser. The samples here were made with other software; the desktop app opens your own posEye runs.</p>
       </div>
     </section>
 
@@ -55,10 +55,8 @@
           <div class="control-group">
             <h2>01 / Select 3D Asset</h2>
             <div class="btn-stack">
-              <button class="ctrl-btn" type="button" data-model="heritage" aria-pressed="true">Indian Heritage Survey (Temple / Monument)</button>
-              <button class="ctrl-btn" type="button" data-model="scan" aria-pressed="false">posEye Aerial Scan (test7)</button>
+              <button class="ctrl-btn" type="button" data-model="castle" aria-pressed="true">Manorbier Castle (third-party demo)</button>
               <button class="ctrl-btn" type="button" data-model="cliff" aria-pressed="false">Coastal Cliff 01 (CC0)</button>
-              <button class="ctrl-btn" type="button" data-model="drone" aria-pressed="false">Enterprise Survey Quadcopter</button>
             </div>
           </div>
 
@@ -67,7 +65,7 @@
             <div class="seg-row two">
               <button class="ctrl-btn" type="button" data-mode="pbr" aria-pressed="true">Shaded PBR</button>
               <button class="ctrl-btn" type="button" data-mode="wireframe" aria-pressed="false">Wireframe</button>
-              <button class="ctrl-btn" type="button" data-mode="cloud" aria-pressed="false">Point Cloud</button>
+              <button class="ctrl-btn" type="button" data-mode="cloud" aria-pressed="false">Mesh vertices</button>
               <button class="ctrl-btn" type="button" data-mode="ortho" aria-pressed="false">Top Ortho</button>
             </div>
           </div>
@@ -97,7 +95,7 @@
 
         <div id="viewer-stage" class="viewer-stage stage-frame is-dark">
           <div class="viewer-hud">
-            <span id="hud-model-title" class="viewer-chip">posEye Aerial Scan (test7)</span>
+            <span id="hud-model-title" class="viewer-chip">Manorbier Castle (third-party photogrammetry demo)</span>
             <span id="measure-readout" class="viewer-chip" aria-live="polite">Measurement off</span>
           </div>
           <canvas id="lab-canvas" class="stage-canvas" aria-label="Interactive Three.js 3D viewport"></canvas>
@@ -109,6 +107,7 @@
       </div>
 
       <div class="section-inner" style="margin-top:20px;">
+        <p class="note asset-credit" id="credits">Model credits, licensed separately from posEye's code. <a href="https://sketchfab.com/3d-models/manorbier-castle-cd62131a26af4f19a80ece8881f0b13e" target="_blank" rel="noreferrer">"manorbier castle"</a> by jaymie.james, <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noreferrer">CC BY 4.0</a>, a third-party photogrammetry demo not made with posEye; we simplified the mesh, re-encoded the texture as WebP and Draco-compressed it. Coastal Cliff 01 from Poly Haven, CC0.</p>
         <p class="note">Calibration note: this browser preview normalizes each loaded asset to consistent viewport units for fast comparison. In the Windows desktop viewer, metric scale and coordinate provenance reflect whether frames received valid WGS 84 EPSG:4326 EXIF tags from the flight SRT file.</p>
       </div>
     </section>
@@ -117,7 +116,7 @@
   <footer class="site-footer">
     <div class="footer-inner">
       <a class="brand" href="../" aria-label="posEye home">
-        <img src="../posEye.png" alt="posEye logo" width="105" height="28">
+        <img src="../posEye-logo.png" alt="posEye logo" width="105" height="28">
       </a>
 
       <nav class="footer-links" aria-label="Footer navigation">

@@ -1,6 +1,4 @@
-import * as THREE from 'three';
-import { initChrome, reducedMotion } from '../lib/chrome.js';
-import { addStudioLighting, createRenderer, hasWebGL, loadGLB, normalizeModel, showStageFallback } from '../lib/models.js';
+import { initChrome } from '../lib/chrome.js';
 
 initChrome();
 
@@ -34,10 +32,10 @@ const LAYERS = {
   },
   engine: {
     title: 'posEye Construction Engine',
-    summary: 'Containerized local photogrammetry engine orchestrated over localhost port 3000. Receives staged geotagged imagery, automatically uses NVIDIA CUDA GPU acceleration when detected or falls back cleanly to CPU threads, and emits meshes, LAZ clouds, and GeoTIFF orthophotos.',
+    summary: 'Containerized local photogrammetry engine orchestrated over localhost port 3000. Receives staged geotagged imagery, uses GPU feature extraction when Docker can see an NVIDIA GPU and the CPU otherwise, and emits meshes, LAZ clouds, and GeoTIFF orthophotos.',
     facts: [
       ['Execution', '100% local Docker container runtime'],
-      ['Acceleration', 'CUDA GPU auto-detect + CPU fallback'],
+      ['Acceleration', 'Optional NVIDIA GPU feature extraction, CPU otherwise'],
       ['Deliverables', 'OBJ mesh, LAZ point cloud, GeoTIFF map'],
     ],
   },
@@ -63,69 +61,4 @@ function initLayers() {
   selectLayer('desktop');
 }
 
-async function initArchModel() {
-  const canvas = document.querySelector('#arch-canvas');
-  if (!canvas) return;
-  const frame = canvas.parentElement;
-
-  if (!hasWebGL()) {
-    showStageFallback(frame, 'UAV assembly model preview requires WebGL.');
-    return;
-  }
-
-  const renderer = createRenderer(canvas, { maxPixelRatio: 1.5 });
-  const scene = new THREE.Scene();
-  const camera = new THREE.PerspectiveCamera(36, 1, 0.1, 40);
-  camera.position.set(3.4, 2.0, 3.8);
-  addStudioLighting(scene);
-
-  const resize = () => {
-    const w = frame.clientWidth;
-    const h = frame.clientHeight;
-    if (!w || !h) return;
-    renderer.setSize(w, h, false);
-    camera.aspect = w / h;
-    camera.updateProjectionMatrix();
-  };
-  const ro = new ResizeObserver(resize);
-  ro.observe(frame);
-  resize();
-
-  let group = null;
-  let mixer = null;
-  try {
-    const gltf = await loadGLB('drone.glb');
-    const norm = normalizeModel(gltf.scene, 3.2);
-    group = norm.root;
-    scene.add(group);
-    if (gltf.animations?.length) {
-      mixer = new THREE.AnimationMixer(group.children[0]);
-      mixer.clipAction(gltf.animations[0]).play();
-    }
-    document.querySelector('#arch-loader')?.classList.add('done');
-  } catch {
-    showStageFallback(frame, 'Unable to load UAV model.');
-    return;
-  }
-
-  const clock = new THREE.Clock();
-  let raf = 0;
-  const tick = () => {
-    raf = requestAnimationFrame(tick);
-    const dt = Math.min(clock.getDelta(), 0.05);
-    if (mixer && !reducedMotion) mixer.update(dt);
-    if (group && !reducedMotion) group.rotation.y += dt * 0.35;
-    camera.lookAt(0, 0.35, 0);
-    renderer.render(scene, camera);
-  };
-  tick();
-
-  window.addEventListener('pagehide', () => {
-    cancelAnimationFrame(raf);
-    ro.disconnect();
-    renderer.dispose();
-  });
-}
-
 initLayers();
-initArchModel();

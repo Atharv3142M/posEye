@@ -73,16 +73,16 @@ async function fetchLatestRelease() {
   const notesContent = document.querySelector('#release-notes-content');
 
   try {
-    const res = await fetch('https://api.github.com/repos/Atharv3142M/posEye/releases/latest');
+    // /releases/latest skips pre-releases, and every posEye build so far is one.
+    const res = await fetch('https://api.github.com/repos/Atharv3142M/posEye/releases?per_page=10');
     if (!res.ok) throw new Error(`GitHub API HTTP ${res.status}`);
-    const data = await res.json();
+    const data = (await res.json()).find((r) => !r.draft);
+    if (!data) throw new Error('No published release');
 
     if (titleEl) titleEl.textContent = data.name || data.tag_name || 'posEye Release';
     if (tagEl) tagEl.textContent = data.tag_name || 'Latest';
     if (badgeEl) {
-      badgeEl.textContent = 'LIVE GITHUB RELEASE';
-      badgeEl.style.color = '#2DA44E';
-      badgeEl.style.borderColor = 'rgba(45, 164, 78, 0.4)';
+      badgeEl.textContent = data.prerelease ? 'Pre-release' : 'Release';
     }
 
     if (dateEl && data.published_at) {
@@ -98,6 +98,9 @@ async function fetchLatestRelease() {
     if (data.assets && Array.isArray(data.assets) && data.assets.length > 0) {
       const exeAsset = data.assets.find((a) => a.name.endsWith('.exe'));
       const zipAsset = data.assets.find((a) => a.name.endsWith('.zip'));
+
+      const allBtn = document.querySelector('#btn-download-all');
+      if (allBtn && data.html_url) allBtn.href = data.html_url;
 
       if (exeAsset && btnExe) {
         btnExe.href = exeAsset.browser_download_url;
@@ -125,7 +128,7 @@ async function fetchLatestRelease() {
     console.warn('[posEye Releases] GitHub API rate limit or offline fallback:', err);
     // Graceful verified local release fallback
     if (badgeEl) {
-      badgeEl.textContent = 'VERIFIED RELEASE (v0.1.9)';
+      badgeEl.textContent = 'Pre-release';
       badgeEl.style.color = 'var(--accent)';
     }
     if (titleEl) titleEl.textContent = 'posEye v0.1.9 (Windows Desktop Release)';
@@ -137,7 +140,7 @@ async function fetchLatestRelease() {
           <li><strong>Zero manual steps:</strong> Raw drone MP4/MOV in &rarr; georeferenced 3D model out.</li>
           <li><strong>Integrated toolchain:</strong> Static FFmpeg + OpenCV Laplacian filter + dHash deduplication.</li>
           <li><strong>SRT Geotagging:</strong> Extracts DJI &amp; CSV flight logs and embeds WGS 84 GPS tags into EXIF.</li>
-          <li><strong>Engine Container:</strong> Local photogrammetry engine with automatic NVIDIA CUDA acceleration.</li>
+          <li><strong>Engine Container:</strong> OpenDroneMap (NodeODM) running locally in Docker.</li>
           <li><strong>3D Viewer:</strong> Three.js WebGL orbit/pan/zoom, DoubleSide shaders, and surface distance measurement.</li>
         </ul>
       `;

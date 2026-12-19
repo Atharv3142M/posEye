@@ -30,8 +30,8 @@ const FAQ_ITEMS = [
   },
   {
     cat: 'runtime',
-    q: 'What happens on systems without an NVIDIA CUDA GPU?',
-    a: 'When local GPU probing sees an eligible NVIDIA adapter, reconstruction uses CUDA acceleration. Systems without CUDA automatically fall back to CPU execution with clear status indicators inside the app.',
+    q: 'What happens on systems without an NVIDIA GPU?',
+    a: 'Reconstruction runs on the CPU. When posEye detects an NVIDIA GPU that Docker can use, it turns on GPU feature extraction for that step.',
   },
 ];
 

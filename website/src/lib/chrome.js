@@ -1,9 +1,5 @@
-import gsap from 'gsap';
-import { ScrollTrigger } from 'gsap/ScrollTrigger';
-import Lenis from 'lenis';
-
-gsap.registerPlugin(ScrollTrigger);
-
+// Shared site chrome. Deliberately free of GSAP, Lenis and Three.js so every route renders without them;
+// pages that need motion or WebGL import those themselves.
 export const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 export function initTheme() {
@@ -28,13 +24,11 @@ export function initTheme() {
     });
   };
 
-  const initial = getPreferred();
-  applyTheme(initial);
+  applyTheme(getPreferred());
 
   document.querySelectorAll('.theme-toggle').forEach((btn) => {
     btn.addEventListener('click', () => {
-      const current = document.documentElement.getAttribute('data-theme') === 'dark' ? 'dark' : 'light';
-      const next = current === 'dark' ? 'light' : 'dark';
+      const next = document.documentElement.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
       try {
         localStorage.setItem(STORAGE_KEY, next);
       } catch {}
@@ -45,9 +39,7 @@ export function initTheme() {
 
   try {
     window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', (e) => {
-      if (!localStorage.getItem(STORAGE_KEY)) {
-        applyTheme(e.matches ? 'dark' : 'light');
-      }
+      if (!localStorage.getItem(STORAGE_KEY)) applyTheme(e.matches ? 'dark' : 'light');
     });
   } catch {}
 }
@@ -56,14 +48,6 @@ export function initChrome() {
   initTheme();
   const yearEl = document.querySelector('#year');
   if (yearEl) yearEl.textContent = String(new Date().getFullYear());
-
-  let lenis = null;
-  if (!reducedMotion) {
-    lenis = new Lenis({ duration: 1.05, smoothWheel: true });
-    lenis.on('scroll', ScrollTrigger.update);
-    gsap.ticker.add((time) => lenis.raf(time * 1000));
-    gsap.ticker.lagSmoothing(0);
-  }
 
   const menuBtn = document.querySelector('.menu-btn');
   const nav = document.querySelector('.navlinks');
@@ -87,9 +71,7 @@ export function initChrome() {
     });
 
     document.addEventListener('keydown', (e) => {
-      if (e.key === 'Escape' && nav.classList.contains('open')) {
-        closeMenu(true);
-      }
+      if (e.key === 'Escape' && nav.classList.contains('open')) closeMenu(true);
     });
 
     document.addEventListener('click', (e) => {
@@ -98,23 +80,4 @@ export function initChrome() {
       }
     });
   }
-
-  if (!reducedMotion) {
-    gsap.utils.toArray('.reveal').forEach((el) => {
-      gsap.from(el, {
-        opacity: 0,
-        y: 18,
-        duration: 0.65,
-        ease: 'power2.out',
-        clearProps: 'transform,opacity',
-        scrollTrigger: {
-          trigger: el,
-          start: 'top 88%',
-          once: true,
-        },
-      });
-    });
-  }
-
-  return { gsap, ScrollTrigger, lenis };
 }

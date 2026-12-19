@@ -3,13 +3,13 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#F4F3EF">
+  <meta name="theme-color" content="#F2EFE8">
   <meta name="description" content="Download posEye Windows desktop installer or build the local drone photogrammetry pipeline from source. Live releases fetched from GitHub.">
   <title>Releases &amp; Download | posEye</title>
-  <link rel="icon" type="image/png" href="../posEye.png">
+  <link rel="icon" type="image/png" href="../posEye-logo.png">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,500..800&family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="../src/styles/base.css">
 </head>
 <body>
@@ -17,7 +17,7 @@
 
   <header class="site-header">
     <a class="brand" href="../" aria-label="posEye home">
-      <img src="../posEye.png" alt="posEye logo" width="120" height="32">
+      <img src="../posEye-logo.png" alt="posEye logo" width="120" height="32">
     </a>
 
     <nav class="navlinks" aria-label="Primary navigation">
@@ -45,7 +45,7 @@
           <p class="eyebrow" id="release-eyebrow">Windows 10 / 11 Desktop Release</p>
           <h1 id="release-hero-title">posEye Releases.</h1>
         </div>
-        <p class="lead" id="release-hero-lead">Fetch live production builds, NSIS desktop installers, and release notes directly from GitHub releases.</p>
+        <p class="lead" id="release-hero-lead">The Windows installer and release notes come straight from GitHub Releases. Current builds are pre-releases.</p>
       </div>
     </section>
 
@@ -55,8 +55,8 @@
           <!-- Latest Release Card -->
           <article class="panel-box" id="latest-release-panel">
             <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">
-              <span class="mono" style="font-size:11px;color:var(--accent);">OPTION 01 / LATEST GITHUB RELEASE</span>
-              <span id="release-badge" class="stage-badge" style="font-size:11px;">Loading release...</span>
+              <span class="mono" style="font-size:11px;color:var(--accent);">OPTION 01 / NEWEST GITHUB RELEASE</span>
+              <span id="release-badge" class="stage-badge" style="font-size:11px;">Pre-release</span>
             </div>
 
             <h2 id="release-title" style="margin-top:14px;">posEye v0.1.9</h2>
@@ -70,18 +70,16 @@
               <dd id="release-tag">v0.1.9</dd>
               <dt>Target OS</dt>
               <dd>Windows 10 / 11 (64-bit)</dd>
-              <dt>GPU Engine</dt>
-              <dd>NVIDIA CUDA (automatic CPU fallback)</dd>
               <dt>Bundled Statically</dt>
-              <dd>FFmpeg 7.0 + Orchestrator API</dd>
+              <dd>FFmpeg + Orchestrator API</dd>
             </dl>
 
             <div id="release-downloads" style="display:flex;flex-direction:column;gap:10px;margin-bottom:20px;">
-              <a id="btn-download-exe" class="button primary" href="https://github.com/Atharv3142M/posEye/releases" target="_blank" rel="noreferrer">
-                Download Windows Installer (.exe)
+              <a id="btn-download-exe" class="button primary" href="https://github.com/Atharv3142M/posEye/releases/download/v0.1.9/posEye.Setup.0.1.9.exe">
+                Download posEye.Setup.0.1.9.exe (183.6 MB)
               </a>
-              <a id="btn-download-all" class="button quiet" href="https://github.com/Atharv3142M/posEye/releases" target="_blank" rel="noreferrer">
-                View All Release Assets on GitHub
+              <a id="btn-download-all" class="button quiet" href="https://github.com/Atharv3142M/posEye/releases/tag/v0.1.9" target="_blank" rel="noreferrer">
+                Release page, checksums and notes
               </a>
             </div>
 
@@ -115,8 +113,8 @@ npm run dist</pre>
               <ul style="margin:0;padding-left:18px;font-size:13px;color:var(--muted);line-height:1.7;">
                 <li>Windows 10 / 11 64-bit (Build 19041+)</li>
                 <li>Docker Desktop for Windows (WSL 2 backend enabled)</li>
-                <li>NVIDIA GPU with 4GB+ VRAM recommended for CUDA</li>
-                <li>16GB RAM and 20GB free disk space for reconstruction jobs</li>
+                <li>WSL2, and the opendronemap/nodeodm:3.6.2 image pulled once</li>
+                <li>16 GB RAM and 25 GB free disk space (README minimum)</li>
               </ul>
             </div>
           </article>
@@ -128,7 +126,7 @@ npm run dist</pre>
   <footer class="site-footer">
     <div class="footer-inner">
       <a class="brand" href="../" aria-label="posEye home">
-        <img src="../posEye.png" alt="posEye logo" width="105" height="28">
+        <img src="../posEye-logo.png" alt="posEye logo" width="105" height="28">
       </a>
       <nav class="footer-links" aria-label="Footer navigation">
         <a href="../">Overview</a>

@@ -3,13 +3,13 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#F4F3EF">
+  <meta name="theme-color" content="#F2EFE8">
   <meta name="description" content="Explore the 11-stage automated posEye photogrammetry pipeline from FFmpeg extraction and SRT GPS EXIF tagging to GLB conversion.">
   <title>11-Stage Pipeline | posEye</title>
-  <link rel="icon" type="image/png" href="../posEye.png">
+  <link rel="icon" type="image/png" href="../posEye-logo.png">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,500..800&family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="../src/styles/base.css">
 </head>
 <body>
@@ -17,7 +17,7 @@
 
   <header class="site-header">
     <a class="brand" href="../" aria-label="posEye home">
-      <img src="../posEye.png" alt="posEye logo" width="120" height="32">
+      <img src="../posEye-logo.png" alt="posEye logo" width="120" height="32">
     </a>
 
     <nav class="navlinks" aria-label="Primary navigation">
@@ -164,7 +164,7 @@
             <article class="pipeline-stage-card" data-stage="5" id="stage-card-5">
               <span class="mono" style="font-size:11px;color:var(--accent);">STAGE 05 / PHASE 1 : INGEST</span>
               <h2 style="margin:10px 0 12px;font-size:22px;">SRT Telemetry Parsing</h2>
-              <p>The parser ingests subtitle streams in DJI parenthesized format <code>[latitude: 27.1751] [longitude: 78.0421] [altitude: 171.2]</code>, CSV logs, or key-value subtitle cues. It normalizes GPS coordinates into WGS 84 decimal degrees and AMSL heights with sub-millisecond precision.</p>
+              <p>The parser ingests subtitle streams in DJI parenthesized format <code>[latitude: …] [longitude: …] [altitude: …]</code>, CSV logs, or key-value subtitle cues. It normalizes GPS coordinates into WGS 84 decimal degrees and AMSL heights.</p>
               <div class="tags" style="margin-top:16px;">
                 <span>DJI SRT</span>
                 <span>WGS 84</span>
@@ -215,9 +215,9 @@
             <article class="pipeline-stage-card" data-stage="9" id="stage-card-9">
               <span class="mono" style="font-size:11px;color:var(--accent);">STAGE 09 / PHASE 2 : RECONSTRUCTION</span>
               <h2 style="margin:10px 0 12px;font-size:22px;">posEye Construction Engine</h2>
-              <p>The core reconstruction container executes Structure-from-Motion (OpenSfM), dense multi-view stereo matching, Poisson mesh reconstruction, and texture projection. NVIDIA CUDA acceleration is leveraged automatically, with seamless CPU fallback on non-NVIDIA systems.</p>
+              <p>The core reconstruction container executes Structure-from-Motion (OpenSfM), dense multi-view stereo matching, Poisson mesh reconstruction, and texture projection. If Docker can see an NVIDIA GPU, posEye turns on GPU feature extraction; otherwise everything runs on the CPU.</p>
               <div class="tags" style="margin-top:16px;">
-                <span>CUDA GPU</span>
+                <span>GPU feature extraction</span>
                 <span>CPU Fallback</span>
                 <span>Dense MVS</span>
                 <span>Poisson Mesh</span>
@@ -257,7 +257,7 @@
   <footer class="site-footer">
     <div class="footer-inner">
       <a class="brand" href="../" aria-label="posEye home">
-        <img src="../posEye.png" alt="posEye logo" width="105" height="28">
+        <img src="../posEye-logo.png" alt="posEye logo" width="105" height="28">
       </a>
       <nav class="footer-links" aria-label="Footer navigation">
         <a href="../">Overview</a>

@@ -1,6 +1,9 @@
+import { gsap } from 'gsap';
+import { ScrollTrigger } from 'gsap/ScrollTrigger';
 import { initChrome, reducedMotion } from '../lib/chrome.js';
 
-const { gsap, ScrollTrigger } = initChrome();
+gsap.registerPlugin(ScrollTrigger);
+initChrome();
 
 const STAGES = [
   {
@@ -16,7 +19,7 @@ const STAGES = [
     id: 2,
     phase: 'Phase 1 : Ingest & Pre-processing',
     title: '02 / FFmpeg Frame Extraction',
-    body: 'Bundled static FFmpeg extracts stills along a configurable cadence (default 1 to 2 fps) with millisecond-accurate timestamps.',
+    body: 'Bundled static FFmpeg extracts stills along a configurable cadence (default 1 to 2 fps) with per-frame timestamps.',
     component: 'apps/pipeline/extract.py (ffmpeg.exe)',
     io: 'Video File &rarr; Raw JPEG Stills',
     fault: 'Ensures minimum 5 surviving frames for SfM baseline',
@@ -82,7 +85,7 @@ const STAGES = [
     body: 'Containerized local photogrammetry executes Structure-from-Motion, dense depth maps, Poisson meshing, and orthophoto tiles.',
     component: 'posEye Engine Container (NodeODM)',
     io: 'Task Zip &rarr; Dense Point Cloud & Mesh all.zip',
-    fault: 'NVIDIA CUDA acceleration with CPU fallback',
+    fault: 'Optional NVIDIA GPU feature extraction, CPU otherwise',
   },
   {
     id: 10,

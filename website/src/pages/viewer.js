@@ -5,7 +5,6 @@ import {
   addStudioLighting,
   buildVertexPointCloud,
   createRenderer,
-  createTajMahalHeritage,
   hasWebGL,
   loadGLB,
   normalizeModel,
@@ -15,31 +14,24 @@ import {
 initChrome();
 
 const MODELS = {
-  heritage: {
-    file: 'india-heritage.glb',
-    title: 'Indian Heritage Survey (Temple / Monument)',
-    source: 'WGS 84 Georeferenced Photogrammetric Survey (Agra, India - 27.1751° N, 78.0421° E)',
-    camera: [5.2, 3.4, 5.6],
-  },
-  scan: {
-    file: 'poseye-scan.glb',
-    title: 'posEye Aerial Scan (test7)',
-    source: 'Actual posEye photogrammetry output converted to Draco GLB',
-    camera: [4.6, 3.1, 4.9],
+  castle: {
+    file: 'showcase-castle.glb',
+    title: 'Manorbier Castle (third-party photogrammetry demo)',
+    source: '"manorbier castle" by jaymie.james, CC BY 4.0, from Sketchfab. Drone photogrammetry made with other software, not posEye. Reduced for the web (simplified, WebP texture, Draco).',
+    // Same framing as the home page's closing shot (home units x 0.052, the lab's 5.2-unit normalisation).
+    camera: [-1.3, 1.51, -3.48],
+    target: [-1.25, 0.68, -0.83],
   },
   cliff: {
     file: 'coastal-cliff.glb',
     title: 'Coastal Cliff 01 (CC0)',
-    source: 'Poly Haven photogrammetry terrain scan (1K WebP + Draco)',
+    source: 'Poly Haven photogrammetry scan, CC0. Not made with posEye; included for comparison.',
     camera: [4.9, 2.5, 5.2],
   },
-  drone: {
-    file: 'drone.glb',
-    title: 'Enterprise Survey Quadcopter',
-    source: 'Commercial Photogrammetry Drone with 4K Gimbal & RTK GPS',
-    camera: [3.4, 2.2, 4.0],
-  },
 };
+
+const requested = new URLSearchParams(window.location.search).get('model');
+const initialKey = Object.hasOwn(MODELS, requested || '') ? requested : 'castle';
 
 function setLoader(pct, done = false) {
   const el = document.querySelector('#viewer-loader');
@@ -86,7 +78,7 @@ async function initViewer() {
   const contentRoot = new THREE.Group();
   scene.add(contentRoot);
 
-  let activeKey = 'heritage';
+  let activeKey = initialKey;
   let activeMode = 'pbr';
   let darkStage = true;
   let measureMode = false;
@@ -146,7 +138,7 @@ async function initViewer() {
   const resetCamera = () => {
     const cfg = MODELS[activeKey];
     camera.position.set(...cfg.camera);
-    controls.target.set(0, 0.5, 0);
+    controls.target.set(...(cfg.target || [0, 0.5, 0]));
     controls.update();
   };
 
@@ -159,18 +151,9 @@ async function initViewer() {
     mixer = null;
 
     try {
-      let gltf = null;
-      try {
-        gltf = await loadGLB(MODELS[key].file, (pct) => setLoader(pct, false));
-      } catch (loadErr) {
-        if (key === 'heritage') {
-          console.warn('[posEye Viewer] Fallback to procedural Indian monument:', loadErr);
-          const taj = createTajMahalHeritage(5.2);
-          gltf = { scene: taj.root, animations: [] };
-        } else {
-          throw loadErr;
-        }
-      }
+      const gltf = await loadGLB(MODELS[key].file, (pct) => setLoader(pct, false));
+      // Photogrammetry output is Z-up; Three.js is Y-up.
+      gltf.scene.rotation.x = MODELS[key].zUp ? -Math.PI / 2 : 0;
       const { root, stats } = normalizeModel(gltf.scene, 5.2);
       activeMesh = root;
       activeCloud = buildVertexPointCloud(root, 32000);
@@ -274,7 +257,8 @@ async function initViewer() {
     if (e.key === 'r' || e.key === 'R') resetCamera();
   });
 
-  await loadSelectedModel('scan');
+  document.querySelectorAll('[data-model]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.model === initialKey)));
+  await loadSelectedModel(initialKey);
 
   const clock = new THREE.Clock();
   let raf = 0;
