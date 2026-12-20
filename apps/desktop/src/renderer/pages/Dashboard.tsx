@@ -15,6 +15,8 @@ export default function Dashboard() {
   const [sysLoading, setSysLoading] = useState(true);
   const [sysError, setSysError] = useState<string | null>(null);
   const [appStatus, setAppStatus] = useState<{ phase: string; message: string } | null>(null);
+  const [retryingSetup, setRetryingSetup] = useState(false);
+  const [retryError, setRetryError] = useState<string | null>(null);
   const [showDiagnostics, setShowDiagnostics] = useState(false);
   const appVersion = window.dt?.envSync()?.version || "0.2.0";
 
@@ -39,11 +41,37 @@ export default function Dashboard() {
   }, []);
 
   useEffect(() => {
-    if (window.dt?.onAppStatus) {
-      const unsub = window.dt.onAppStatus((st) => setAppStatus(st));
-      return unsub;
-    }
+    const bridge = window.dt;
+    if (!bridge) return;
+    let disposed = false;
+    let receivedUpdate = false;
+    const unsubscribe = bridge.onAppStatus?.((status) => {
+      receivedUpdate = true;
+      setAppStatus(status);
+    });
+    void bridge.getStatus?.().then((status) => {
+      if (!disposed && !receivedUpdate && status) setAppStatus(status);
+    }).catch(() => {});
+    return () => {
+      disposed = true;
+      unsubscribe?.();
+    };
   }, []);
+
+  async function retrySetup() {
+    setRetryError(null);
+    setRetryingSetup(true);
+    try {
+      await window.dt?.retryEngineSetup?.();
+    } catch {
+      setRetryError("Could not start setup. Try again from the Projects screen.");
+    } finally {
+      setRetryingSetup(false);
+      void loadSys();
+    }
+  }
+
+  const setupFailed = appStatus && ["docker_missing", "docker_stopped", "nodeodm_offline", "nodeodm_error"].includes(appStatus.phase);
 
   const recent = [...jobs].sort((a, b) => b.createdAt.localeCompare(a.createdAt)).slice(0, 8);
   const activeJobs = jobs.filter((j) => !["ready", "error", "cancelled", "interrupted"].includes(j.stage));
@@ -84,9 +112,13 @@ export default function Dashboard() {
           >
             <div>
               <div style={{ fontWeight: 600, fontSize: 13, color: "var(--text-primary)", display: "flex", alignItems: "center", gap: 8 }}>
-                <span className="status-dot checking" style={{ animation: "pulse 1.5s infinite" }} />
+                <span className={`status-dot ${setupFailed ? "err" : "checking"}`} aria-hidden="true" />
                 {appStatus.phase === "docker_missing"
-                  ? "Docker Desktop Not Detected"
+                  ? "Docker Desktop not detected"
+                  : appStatus.phase === "docker_stopped"
+                  ? "Docker needs attention"
+                  : setupFailed
+                  ? "Reconstruction engine not ready"
                   : appStatus.phase === "docker_starting"
                   ? "Starting Docker Desktop…"
                   : appStatus.phase === "nodeodm_starting"
@@ -97,20 +129,24 @@ export default function Dashboard() {
                   ? "Backend Error"
                   : "Engine Provisioning"}
               </div>
-              <div style={{ fontSize: 12, color: "var(--text-secondary)", marginTop: 2 }}>
-                {appStatus.message}
+              <div aria-live={setupFailed ? "polite" : "off"} style={{ fontSize: 12, color: "var(--text-secondary)", marginTop: 2 }}>
+                {retryError || appStatus.message}
               </div>
             </div>
-            {appStatus.phase === "docker_missing" && (
-              <Button
-                variant="secondary"
-                onClick={() => {
-                  window.dt?.openExternal?.("https://www.docker.com/products/docker-desktop");
-                }}
-              >
-                Download Docker Desktop
-              </Button>
-            )}
+            <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
+              {appStatus.phase === "docker_missing" && (
+                <Button variant="secondary" onClick={() => {
+                  void window.dt?.openExternal?.("https://www.docker.com/products/docker-desktop");
+                }}>
+                  Download Docker Desktop
+                </Button>
+              )}
+              {setupFailed && window.dt?.retryEngineSetup && (
+                <Button variant="secondary" disabled={retryingSetup} onClick={() => void retrySetup()}>
+                  {retryingSetup ? "Retrying…" : "Retry setup"}
+                </Button>
+              )}
+            </div>
           </div>
         )}
 

@@ -12,6 +12,20 @@ All contributors and participants are expected to adhere to our [Code of Conduct
 
 ## 2. Development Setup
 
+### Fast lane: no NodeODM needed
+
+For docs, renderer or startup-logic contributions, run this from the repository root:
+
+```powershell
+node --test apps/desktop/tests/docker_startup.test.cjs
+cd apps/desktop
+npm ci
+npx tsc --noEmit
+npm run build
+```
+
+The startup test uses simulated readiness and doesn't start Docker. For UI work, attach a screenshot and note the theme and window size; use synthetic or redistributable inputs. Run the packaged and real-engine checks when the pipeline, installer or release changes. See the [1.0 plan](Docs/RELEASE_PLAN_1.0.md) and [contributor roadmap](Docs/GROWTH_AND_CONTRIBUTION.md).
+
 ### Prerequisites
 - Windows 10 (Build 19041+) or Windows 11 (64-bit x64).
 - Python 3.10+ (Python 3.11 recommended).
@@ -82,10 +96,10 @@ To run the Python Orchestrator API directly:
 Before creating a pull request, verify that all local checks pass:
 
 ```powershell
-# 1. Run Python test suite (83 tests; 1 skips without the results/test7.glb fixture)
+# 1. Run Python tests; report skipped fixtures separately
 .\.venv\Scripts\python.exe -m pytest apps\pipeline apps\orchestrator -v
 
-# 2. Run Desktop Node.js test suite (33 tests)
+# 2. Run desktop tests on a graphical host with Electron installed
 cd apps\desktop
 npm test
 
@@ -125,3 +139,5 @@ fix(viewer): preserve double-sided material rendering on camera reset
 4. Open a Pull Request against the `main` branch of `Atharv3142M/posEye`.
 5. Ensure all GitHub Actions CI checks are green.
 
+
+A review-ready PR needs a reproduction or screenshot (when applicable), the expected behavior, checks actually run, and explicit gaps. Never upload unreviewed logs, private footage, coordinates, or local paths.

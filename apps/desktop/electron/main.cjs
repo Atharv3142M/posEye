@@ -30,6 +30,7 @@ const fs = require("node:fs");
 const net = require("node:net");
 const os = require("node:os");
 const crypto = require("node:crypto");
+const { waitForDocker, createEngineSetup } = require("./docker_startup.cjs");
 const { planNodeOdm, isPosEyeManaged, buildDockerRunArgs } = require("./nodeodm_plan.cjs");
 
 // ─── Configuration ────────────────────────────────────────────────────────────
@@ -50,6 +51,7 @@ const NODEODM_TIMEOUT_MS = 120000;     // NodeODM container start
 // ─── State ────────────────────────────────────────────────────────────────────
 let mainWindow = null;
 let apiProc = null;
+let apiReadyForSetup = false;
 let startupStatus = { phase: "starting", message: "Initializing…" };
 const appLog = [];   // circular log for IPC exposure
 const allowedFilePaths = new Set();
@@ -290,52 +292,47 @@ async function isDockerDaemonRunning() {
   }
 }
 
-async function tryStartDockerDesktop() {
-  log("info", "Docker daemon not running — attempting to start Docker Desktop…");
-  const possiblePaths = [
-    "C:\\Program Files\\Docker\\Docker\\Docker Desktop.exe",
-    path.join(os.homedir(), "AppData\\Local\\Programs\\Docker\\Docker Desktop.exe"),
-  ];
-  for (const p of possiblePaths) {
-    if (fs.existsSync(p)) {
-      log("info", `Starting Docker Desktop at ${p}`);
-      spawn(p, [], { detached: true, windowsHide: false });
-      // Wait up to 90s for daemon to become available
-      const start = Date.now();
-      while (Date.now() - start < 90000) {
-        await sleep(3000);
-        if (await isDockerDaemonRunning()) {
-          log("info", "Docker Desktop started successfully");
-          return true;
-        }
-        log("info", "Waiting for Docker daemon…");
-      }
-      return false;
-    }
+async function isDockerLinuxEngineReady(timeoutMs = 8000) {
+  try {
+    const out = await runWithTimeout("docker", ["info", "--format", "{{.OSType}}"], timeoutMs);
+    return out.trim() === "linux";
+  } catch {
+    return false;
   }
-  log("warn", "Docker Desktop not found in standard locations");
-  return false;
+}
+
+function tryStartDockerDesktop() {
+  const possiblePaths = [
+    path.join(process.env.ProgramFiles || "C:\\Program Files", "Docker", "Docker", "Docker Desktop.exe"),
+    path.join(process.env.LOCALAPPDATA || path.join(os.homedir(), "AppData", "Local"),
+      "Programs", "Docker", "Docker", "Docker Desktop.exe"),
+  ];
+  const executable = possiblePaths.find((candidate) => fs.existsSync(candidate));
+  if (!executable) {
+    log("warn", "Docker Desktop not found in standard locations");
+    return;
+  }
+  log("info", "Launching Docker Desktop");
+  const child = spawn(executable, [], { detached: true, stdio: "ignore" });
+  child.once("error", (err) => log("warn", `Could not launch Docker Desktop: ${err.message}`));
+  child.unref();
 }
 
 async function ensureDocker() {
   if (!(await isDockerInstalled())) {
-    throw new Error(
-      "Docker is not installed.\n\nInstall Docker Desktop from docker.com/products/docker-desktop, " +
-      "then relaunch posEye.\n\nIf you used the posEye installer, run it again to auto-install Docker."
-    );
+    throw Object.assign(new Error("Install Docker Desktop, then select Retry setup."), { phase: "docker_missing" });
   }
-  if (!(await isDockerDaemonRunning())) {
-    // Try to auto-start
-    const started = await tryStartDockerDesktop();
-    if (!started) {
-      throw new Error(
-        "Docker Desktop is installed but not running.\n\n" +
-        "Start Docker Desktop from the Start Menu, wait for it to fully start (whale icon in system tray), " +
-        "then relaunch posEye."
-      );
+  if (!(await isDockerLinuxEngineReady())) {
+    updateStatus("docker_starting", "Waiting for Docker’s Linux engine. Complete any Docker Desktop prompts.");
+    if (!(await isDockerDaemonRunning())) tryStartDockerDesktop();
+    const ready = await waitForDocker({ probe: isDockerLinuxEngineReady, sleep });
+    if (!ready) {
+      throw Object.assign(new Error(
+        "Docker’s Linux engine did not become ready. Finish any Docker or WSL setup, switch to Linux containers if needed, then select Retry setup."
+      ), { phase: "docker_stopped" });
     }
   }
-  log("info", "Docker daemon is running");
+  log("info", "Docker Linux engine is ready");
 }
 
 // ─── Path & IPC Security Helpers ──────────────────────────────────────────
@@ -609,9 +606,9 @@ async function waitForUrl(url, ms = 60000, label = "service") {
   throw new Error(`${label} did not become ready within ${Math.round(ms / 1000)}s (${url}). Last error: ${lastError}`);
 }
 
-function pullDockerImage(imageTag, onProgress, { timeoutMs = 600000 } = {}) {
+function pullDockerImage(imageTag, onProgress, { timeoutMs = 600000, spawnProcess = spawn } = {}) {
   return new Promise((resolve, reject) => {
-    const child = spawn("docker", ["pull", imageTag], { windowsHide: true });
+    const child = spawnProcess("docker", ["pull", imageTag], { windowsHide: true });
     let lastOut = "";
     let errOut = "";
     let isSettled = false;
@@ -621,9 +618,11 @@ function pullDockerImage(imageTag, onProgress, { timeoutMs = 600000 } = {}) {
       isSettled = true;
       try {
         child.kill("SIGTERM");
-        setTimeout(() => {
+        const forceStop = setTimeout(() => {
           try { child.kill("SIGKILL"); } catch {}
         }, 3000);
+        forceStop.unref();
+        child.once("close", () => clearTimeout(forceStop));
       } catch {}
       reject(new Error(`docker pull ${imageTag} timed out after ${Math.round(timeoutMs / 1000)}s`));
     }, timeoutMs);
@@ -725,6 +724,7 @@ async function _ensureNodeOdmInternal() {
   } catch { /* not running yet */ }
 
   await ensureDocker();
+  updateStatus("nodeodm_starting", "Checking the pinned NodeODM image…");
 
   let tarAttempted = false;
   const ops = {
@@ -1159,6 +1159,12 @@ function createWindow() {
 }
 
 // ─── Background Service Initialization ────────────────────────────────────────
+const setupEngine = createEngineSetup({
+  provision: ensureNodeOdm,
+  updateStatus,
+  onError: (message) => log("warn", `Engine setup: ${message}`),
+});
+
 async function initializeServices() {
   const startupStart = Date.now();
   updateStatus("api", "Starting orchestrator backend…");
@@ -1168,6 +1174,7 @@ async function initializeServices() {
     await startApi();
     await waitForApi();
     log("info", `Orchestrator ready in ${Date.now() - startupStart}ms`);
+    apiReadyForSetup = true;
     updateStatus("api_ready", "Orchestrator backend ready");
   } catch (e) {
     log("error", `Orchestrator startup failed: ${e.message}`);
@@ -1185,33 +1192,7 @@ async function initializeServices() {
     log("warn", `Virtualization check failed: ${e.message}`);
   }
 
-  // 3. Docker check
-  const dockerInstalled = await isDockerInstalled();
-  if (!dockerInstalled) {
-    log("warn", "Docker is not installed on this system");
-    updateStatus("docker_missing", "Docker Desktop is not installed");
-    return;
-  }
-
-  const dockerRunning = await isDockerDaemonRunning();
-  if (!dockerRunning) {
-    updateStatus("docker_starting", "Starting Docker Desktop…");
-    const started = await tryStartDockerDesktop();
-    if (!started) {
-      updateStatus("docker_stopped", "Docker Desktop is installed but not running");
-      return;
-    }
-  }
-
-  // 4. NodeODM container setup
-  updateStatus("nodeodm_starting", "Provisioning NodeODM container (3.6.2)…");
-  try {
-    await ensureNodeOdm();
-    updateStatus("ready", `posEye ready — all services operational (${Date.now() - startupStart}ms total)`);
-  } catch (e) {
-    log("warn", `NodeODM container provisioning notice: ${e.message}`);
-    updateStatus("nodeodm_offline", `NodeODM container not ready: ${e.message}`);
-  }
+  await setupEngine();
 }
 
 // ─── App lifecycle ────────────────────────────────────────────────────────────
@@ -1505,6 +1486,11 @@ app.whenReady().then(async () => {
   ipcMain.handle("get:status", (e) => {
     if (!isTrustedSender(e)) return null;
     return startupStatus;
+  });
+
+  ipcMain.handle("retry:engine-setup", (e) => {
+    if (!isTrustedSender(e) || !apiReadyForSetup) return { ok: false, error: "Backend not ready" };
+    return setupEngine();
   });
 
   // Restart the API process

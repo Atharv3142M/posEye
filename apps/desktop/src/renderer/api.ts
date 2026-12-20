@@ -152,6 +152,7 @@ declare global {
       // Backend control
       getLogs:      () => Promise<Array<{ ts: string; level: string; message: string }>>;
       getStatus:    () => Promise<{ phase: string; message: string }>;
+      retryEngineSetup?: () => Promise<{ ok: boolean; error?: string }>;
       restartApi:   () => Promise<{ ok: boolean }>;
       getPrefs?:    () => Promise<{ gpu: boolean }>;
       setPrefs?:    (partial: { gpu?: boolean }) => Promise<{ gpu: boolean }>;

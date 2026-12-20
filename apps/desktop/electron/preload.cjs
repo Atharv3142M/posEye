@@ -43,6 +43,7 @@ contextBridge.exposeInMainWorld("dt", {
   // Backend control
   getLogs:      () => ipcRenderer.invoke("get:logs"),
   getStatus:    () => ipcRenderer.invoke("get:status"),
+  retryEngineSetup: () => ipcRenderer.invoke("retry:engine-setup"),
   restartApi:   () => ipcRenderer.invoke("restart:api"),
   getPrefs:     () => ipcRenderer.invoke("prefs:get"),
   setPrefs:     (partial) => ipcRenderer.invoke("prefs:set", partial),

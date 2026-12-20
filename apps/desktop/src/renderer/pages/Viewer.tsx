@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { apiBaseSync, downloadAsset, formatDuration } from "../api";
-import BrandLogo from "../components/BrandLogo";
 import { toast } from "../components/Toast";
 import Button from "../components/Button";
 import GcpAlignmentWarning from "../components/GcpAlignmentWarning";
@@ -13,14 +12,13 @@ export default function Viewer() {
   const { id } = useParams();
   const nav = useNavigate();
   const { job, refresh } = useProject(id);
-  const [tool, setTool] = useState<"orbit" | "distance" | "screenshot">("orbit");
+  const [tool, setTool] = useState<"orbit" | "distance">("orbit");
   const [layers, setLayers] = useState({ mesh: true, ortho: false, cloud: false, dem: false });
   const [wireframe, setWireframe] = useState(false);
   const [coords, setCoords] = useState("—");
   const [measure, setMeasure] = useState<MeasureResult>(null);
   const [stats, setStats] = useState<ModelStats | null>(null);
   const [loadProgress, setLoadProgress] = useState<number | null>(null);
-  const [activeTab, setActiveTab] = useState<"mesh" | "pointcloud" | "orthomap">("mesh");
   const [modelPhase, setModelPhase] = useState<ModelLoadPhase>("idle");
 
   const [modelStatus, setModelStatus] = useState<"idle" | "loading" | "ready" | "error" | "no_model">("idle");
@@ -111,103 +109,58 @@ export default function Viewer() {
   const isGeoreferenced = Boolean(job?.isGeoreferenced);
   const hasGpsTelemetry = Boolean(job && job.geotagged > 0);
 
+  const assetName = job?.name || "model";
+  const exports = [
+    { label: "3D mesh · GLB", file: "model.glb", name: `${assetName}.glb`, ready: job?.hasModel },
+    { label: "Point cloud · LAZ", file: "model.laz", name: `${assetName}.laz`, ready: job?.assets?.laz },
+    { label: "Orthophoto · GeoTIFF", file: "orthophoto.tif", name: `${assetName}_orthophoto.tif`, ready: job?.assets?.orthophoto },
+    { label: "Surface elevation · DSM", file: "dsm.tif", name: `${assetName}_dsm.tif`, ready: job?.assets?.dsm },
+    { label: "Terrain elevation · DTM", file: "dtm.tif", name: `${assetName}_dtm.tif`, ready: job?.assets?.dtm },
+    { label: "Quality report · PDF", file: "report.pdf", name: `${assetName}_report.pdf`, ready: job?.assets?.report },
+  ];
+  const quality = !job ? "Scale pending" : !isGeoreferenced ? "Relative scale" :
+    job.georeferencing?.metricScaleStatus === "gcp_control" ? "Ground control · no independent checks" :
+    "Consumer GNSS · not survey-verified";
+
   return (
     <div style={{ display: "flex", flexDirection: "column", height: "100vh", overflow: "hidden" }}>
-      {/* Top Toolbar */}
-      <div className="toolbar">
-        <BrandLogo size={22} showWordmark={true} style={{ marginRight: 8 }} />
-        <div className="toolbar-sep" />
+      <div className="toolbar viewer-toolbar">
         <Button onClick={() => nav("/projects")}>Projects</Button>
-        <div className="toolbar-sep" />
-        <Button
-          variant="ghost"
-          style={{ padding: "4px 8px", fontSize: 12 }}
-          onClick={() => setIsCollapsed(!isCollapsed)}
-          title={isCollapsed ? "Expand Sidebar" : "Collapse Sidebar"}
-        >
-          {isCollapsed ? "Show Panel" : "Hide Panel"}
-        </Button>
-        <div className="toolbar-sep" />
-        <strong style={{ fontSize: 13, color: "var(--text-primary)" }}>{job?.name || id}</strong>
-        <div style={{ flex: 1 }} />
-
-        {/* WebODM-style multi-viewer tabs */}
-        <div style={{ display: "flex", background: "var(--bg-panel-header)", padding: 2, borderRadius: 6, gap: 2, marginRight: 12 }}>
-          <button
-            type="button"
-            className={`btn ${activeTab === "mesh" ? "btn-primary" : "btn-ghost"}`}
-            style={{ fontSize: 11, padding: "3px 10px", height: 26 }}
-            onClick={() => setActiveTab("mesh")}
-          >
-            3D Mesh
-          </button>
-          <button
-            type="button"
-            className={`btn ${activeTab === "pointcloud" ? "btn-primary" : "btn-ghost"}`}
-            style={{ fontSize: 11, padding: "3px 10px", height: 26 }}
-            onClick={() => setActiveTab("pointcloud")}
-          >
-            Point Cloud — Export
-          </button>
-          <button
-            type="button"
-            className={`btn ${activeTab === "orthomap" ? "btn-primary" : "btn-ghost"}`}
-            style={{ fontSize: 11, padding: "3px 10px", height: 26 }}
-            onClick={() => setActiveTab("orthomap")}
-          >
-            Orthophoto — Export
-          </button>
+        <div className="viewer-title">
+          <strong title={job?.name || id}>{job?.name || id}</strong>
+          <span>{quality}</span>
         </div>
-
-        {/* Viewer tool controls */}
-        {activeTab === "mesh" && (
-          <>
-            <Button
-              variant={wireframe ? "primary" : "ghost"}
-              style={{ padding: "4px 8px", fontSize: 12 }}
-              onClick={() => setWireframe(!wireframe)}
-              title="Toggle wireframe (W)"
-            >
-              Wireframe
-            </Button>
-            <div className="toolbar-sep" />
-            <Button onClick={resetCamera} title="Reset camera (R)">Reset View (R)</Button>
-          </>
-        )}
-
-        {id && job?.hasModel && (
-          <>
-            <Button variant="secondary" onClick={() => handleExport("model.glb", `${job?.name || "model"}.glb`)}>
-              Export GLB
-            </Button>
-            {job.assets?.laz && (
-              <Button variant="secondary" onClick={() => handleExport("model.laz", `${job?.name || "model"}.laz`)}>
-                LAZ
-              </Button>
-            )}
-            {job.assets?.orthophoto && (
-              <Button variant="secondary" onClick={() => handleExport("orthophoto.tif", `${job?.name || "model"}_orthophoto.tif`)}>
-                GeoTIFF
-              </Button>
-            )}
-            {job.assets?.dsm && (
-              <Button variant="secondary" onClick={() => handleExport("dsm.tif", `${job?.name || "model"}_dsm.tif`)}>
-                DSM
-              </Button>
-            )}
-            {job.assets?.dtm && (
-              <Button variant="secondary" onClick={() => handleExport("dtm.tif", `${job?.name || "model"}_dtm.tif`)}>
-                DTM
-              </Button>
-            )}
-            {job.assets?.report && (
-              <Button variant="secondary" onClick={() => handleExport("report.pdf", `${job?.name || "model"}_report.pdf`)}>
-                Report
-              </Button>
-            )}
-          </>
-        )}
-        <Button onClick={screenshot} title="Save screenshot">Screenshot</Button>
+        <div className="viewer-toolbar-actions">
+          <Button variant="ghost" aria-pressed={!isCollapsed} onClick={() => setIsCollapsed(!isCollapsed)}>
+            Inspector
+          </Button>
+          <Button variant="ghost" aria-pressed={wireframe} disabled={modelStatus !== "ready"} onClick={() => setWireframe(!wireframe)}>
+            Wireframe
+          </Button>
+          <Button variant="ghost" disabled={modelStatus !== "ready"} onClick={resetCamera} title="Fit model (R)">
+            Fit model
+          </Button>
+          {id && job && (
+            <details className="viewer-exports" onKeyDown={(event) => {
+              if (event.key !== "Escape" || !event.currentTarget.open) return;
+              event.currentTarget.open = false;
+              event.currentTarget.querySelector("summary")?.focus();
+              event.stopPropagation();
+            }}>
+              <summary className="btn btn-primary">Export</summary>
+              <div className="viewer-exports-panel" aria-label="Export formats">
+                {exports.map(({ label, file, name, ready }) => (
+                  <Button key={file} variant="ghost" disabled={!ready} onClick={() => handleExport(file, name)}>
+                    <span>{label}</span>{!ready && <small>Not generated</small>}
+                  </Button>
+                ))}
+                <Button variant="ghost" disabled={modelStatus !== "ready"} onClick={screenshot}>
+                  Save current view · PNG
+                </Button>
+              </div>
+            </details>
+          )}
+        </div>
       </div>
 
       {/* Main 3D Viewport Layout */}
@@ -221,10 +174,7 @@ export default function Viewer() {
             >
               <MeasurementTools
                 tool={tool}
-                onTool={(t) => {
-                  if (t === "screenshot") screenshot();
-                  else setTool(t);
-                }}
+                onTool={setTool}
                 onClearMeasure={clearMeasurements}
                 hasActiveMeasure={Boolean(measure)}
                 layers={layers}
@@ -342,7 +292,7 @@ export default function Viewer() {
                   <>
                     <strong style={{ color: "var(--text-primary)" }}>[METRIC SCALE] Consumer GNSS</strong>
                     <div style={{ marginTop: 4, color: "var(--text-secondary)" }}>
-                      Reconstructed with {job?.geotagged} geotagged frames. Subject to standalone drone GNSS variance (±2–5m horizontal).
+                      Reconstructed with {job?.geotagged} geotagged frames. Absolute accuracy has not been independently verified.
                     </div>
                   </>
                 ) : hasGpsTelemetry ? (
@@ -374,8 +324,6 @@ export default function Viewer() {
 
         {/* 3D Canvas / Specialized Viewer Area */}
         <div className="viewer-canvas-wrap">
-          {activeTab === "mesh" ? (
-            <>
               <ThreeViewer
                 ref={viewerRef}
                 modelUrl={modelUrl}
@@ -613,108 +561,6 @@ export default function Viewer() {
                   WIREFRAME
                 </div>
               )}
-            </>
-          ) : activeTab === "pointcloud" ? (
-            <div style={{ padding: 32, maxWidth: 840, margin: "0 auto", overflowY: "auto", height: "100%", color: "var(--text-primary)" }}>
-              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 20 }}>
-                <div>
-                  <h2 style={{ margin: "0 0 4px 0", fontSize: 20 }}>Point Cloud (LAZ / LAS)</h2>
-                  <div style={{ fontSize: 13, color: "var(--text-secondary)" }}>
-                    Dense point cloud data generated from aerial photogrammetry bundle adjustment
-                  </div>
-                </div>
-                {job?.assets?.laz && id && (
-                  <Button variant="primary" onClick={() => handleExport("model.laz", `${job?.name || "model"}.laz`)}>
-                    Download LAZ Point Cloud
-                  </Button>
-                )}
-              </div>
-
-              <div style={{ background: "var(--bg-panel)", border: "1px solid var(--border-strong)", borderRadius: "var(--radius)", padding: 20, marginBottom: 20 }}>
-                <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 16 }}>
-                  <div>
-                    <div style={{ fontWeight: 600, fontSize: 12, color: "var(--text-secondary)", textTransform: "uppercase", marginBottom: 6 }}>Asset Status</div>
-                    <div>{job?.assets?.laz ? "LAZ Point Cloud Generated" : "Processing / Unavailable"}</div>
-                  </div>
-                  <div>
-                    <div style={{ fontWeight: 600, fontSize: 12, color: "var(--text-secondary)", textTransform: "uppercase", marginBottom: 6 }}>Coordinate System</div>
-                    <div>{isGeoreferenced ? "Georeferenced (Projected UTM / WGS84)" : "Arbitrary / Relative"}</div>
-                  </div>
-                  <div>
-                    <div style={{ fontWeight: 600, fontSize: 12, color: "var(--text-secondary)", textTransform: "uppercase", marginBottom: 6 }}>Geotagged Aerial Frames</div>
-                    <div>{job?.geotagged ?? 0} frames with GNSS EXIF</div>
-                  </div>
-                  <div>
-                    <div style={{ fontWeight: 600, fontSize: 12, color: "var(--text-secondary)", textTransform: "uppercase", marginBottom: 6 }}>Standard Formats</div>
-                    <div>ASPRS LAS / Compressed LAZ 1.4</div>
-                  </div>
-                </div>
-              </div>
-
-              <div style={{ background: "rgba(234, 179, 8, 0.1)", border: "1px solid rgba(234, 179, 8, 0.3)", borderRadius: "var(--radius)", padding: 12, marginBottom: 16, fontSize: 12, color: "#eab308" }}>
-                <strong>Viewer Status:</strong> Full-resolution LAZ streaming is unavailable in this tab. Enable Point preview in the 3D Mesh sidebar or download the LAZ file for Potree, CloudCompare, or QGIS.
-              </div>
-
-              <div style={{ background: "var(--bg-panel-header)", border: "1px solid var(--border-light)", borderRadius: "var(--radius)", padding: 16, fontSize: 12, color: "var(--text-secondary)", lineHeight: 1.6 }}>
-                <strong>Data Preservation:</strong> Dense point clouds are exported in standard ASPRS LAS/LAZ format with 3D coordinate metadata. Mesh visualization remains available in the 3D Mesh tab.
-              </div>
-            </div>
-          ) : (
-            <div style={{ padding: 32, maxWidth: 840, margin: "0 auto", overflowY: "auto", height: "100%", color: "var(--text-primary)" }}>
-              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 20 }}>
-                <div>
-                  <h2 style={{ margin: "0 0 4px 0", fontSize: 20 }}>Orthophoto & Elevation Rasters</h2>
-                  <div style={{ fontSize: 13, color: "var(--text-secondary)" }}>
-                    True-scale georeferenced orthomosaic and digital surface elevation models
-                  </div>
-                </div>
-                {job?.assets?.orthophoto && id && (
-                  <Button variant="primary" onClick={() => handleExport("orthophoto.tif", `${job?.name || "model"}_orthophoto.tif`)}>
-                    Download GeoTIFF Orthophoto
-                  </Button>
-                )}
-              </div>
-
-              <div style={{ background: "var(--bg-panel)", border: "1px solid var(--border-strong)", borderRadius: "var(--radius)", padding: 20, marginBottom: 20 }}>
-                <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 16, marginBottom: 16 }}>
-                  <div>
-                    <div style={{ fontWeight: 600, fontSize: 12, color: "var(--text-secondary)", textTransform: "uppercase", marginBottom: 6 }}>Orthophoto GeoTIFF</div>
-                    <div>{job?.assets?.orthophoto ? "Ready for GIS import (QGIS, ArcGIS)" : "Unavailable"}</div>
-                  </div>
-                  <div>
-                    <div style={{ fontWeight: 600, fontSize: 12, color: "var(--text-secondary)", textTransform: "uppercase", marginBottom: 6 }}>Elevation Products</div>
-                    <div>{job?.assets?.dsm ? "DSM Available" : "DSM N/A"} · {job?.assets?.dtm ? "DTM Available" : "DTM N/A"}</div>
-                  </div>
-                </div>
-
-                <div style={{ display: "flex", gap: 10 }}>
-                  {job?.assets?.dsm && id && (
-                    <Button variant="secondary" onClick={() => handleExport("dsm.tif", `${job?.name || "model"}_dsm.tif`)}>
-                      Export DSM (.tif)
-                    </Button>
-                  )}
-                  {job?.assets?.dtm && id && (
-                    <Button variant="secondary" onClick={() => handleExport("dtm.tif", `${job?.name || "model"}_dtm.tif`)}>
-                      Export DTM (.tif)
-                    </Button>
-                  )}
-                  {job?.assets?.report && id && (
-                    <Button variant="secondary" onClick={() => handleExport("report.pdf", `${job?.name || "model"}_report.pdf`)}>
-                      Quality Report (PDF)
-                    </Button>
-                  )}
-                </div>
-              </div>
-
-              <div style={{ background: "rgba(234, 179, 8, 0.1)", border: "1px solid rgba(234, 179, 8, 0.3)", borderRadius: "var(--radius)", padding: 12, marginBottom: 16, fontSize: 12, color: "#eab308" }}>
-                <strong>Viewer Status:</strong> Interactive 2D map/orthophoto rendering is unavailable in this version. Download the GeoTIFF raster below for use in GIS applications (QGIS, ArcGIS).
-              </div>
-
-              <div style={{ background: "var(--bg-panel-header)", border: "1px solid var(--border-light)", borderRadius: "var(--radius)", padding: 16, fontSize: 12, color: "var(--text-secondary)", lineHeight: 1.6 }}>
-                <strong>Geospatial Products:</strong> 2D Orthophoto and Digital Surface Model (DSM/DTM) GeoTIFFs preserve embedded spatial referencing (CRS/datum and pixel ground sample distance).
-              </div>
-            </div>
-          )}
         </div>
       </div>
     </div>

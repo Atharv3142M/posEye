@@ -1,5 +1,6 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
+const { EventEmitter } = require("node:events");
 const {
   PINNED_NODEODM_VERSION,
   PINNED_IMAGE,
@@ -92,15 +93,16 @@ test("evaluateContainerCompatibility - Production Container Identity & Reuse Hel
 });
 
 test("pullDockerImage - Timeout and Termination Handling", async () => {
-  const start = Date.now();
+  const child = new EventEmitter();
+  const signals = [];
+  child.kill = (signal) => { signals.push(signal); queueMicrotask(() => child.emit("close")); };
+  const spawnProcess = (command, args) => {
+    assert.deepEqual([command, ...args], ["docker", "pull", PINNED_IMAGE]);
+    return child;
+  };
   await assert.rejects(
-    async () => {
-      // Use an unreachable IP with a 100ms timeout
-      await pullDockerImage("192.0.2.1/dummy/nodeodm:3.6.2", () => {}, { timeoutMs: 100 });
-    },
-    /timed out/i,
-    "Should reject with timeout error"
+    pullDockerImage(PINNED_IMAGE, () => {}, { timeoutMs: 20, spawnProcess }),
+    /timed out/i
   );
-  const elapsed = Date.now() - start;
-  assert.ok(elapsed < 4000, `Process should be terminated on timeout, took ${elapsed}ms`);
+  assert.deepEqual(signals, ["SIGTERM"]);
 });
