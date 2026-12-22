@@ -26,7 +26,7 @@ export type Engine = { state: "ready" | "working" | "failed"; title: string; ste
 export function describeEngine(phase: string | undefined, answering: boolean | null): Engine {
   if (phase === "ready" || phase === undefined) {
     if (answering === false) return { state: "failed", title: "The reconstruction engine is not answering", step: 2 };
-    return answering ? { state: "ready", title: "Engine ready", step: 3 } : { state: "working", title: "Checking the engine", step: 0 };
+    return answering ? { state: "ready", title: "Engine ready", step: 3 } : { state: "working", title: "Checking the engine", step: phase ? 2 : 0 };
   }
   const known = PHASES[phase];
   if (!known) return { state: "working", title: "Starting posEye", step: 0 };

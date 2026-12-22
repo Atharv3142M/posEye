@@ -37,7 +37,7 @@ export function useEngine(): Engine & Omit<EngineStatus, "phase"> & { phase?: st
   return {
     ...engine,
     phase: status?.phase,
-    message: stale ? "Select Retry setup to start it again. Finished projects still open." : status.message,
+    message: !stale ? status.message : engine.state === "failed" ? "Select Retry setup to start it again. Finished projects still open." : "",
     progress: status?.progress,
   };
 }
