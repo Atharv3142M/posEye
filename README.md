@@ -64,7 +64,7 @@ flowchart TD
 | **01** | `validating` | Probes container integrity, codec streams, resolution, framerate, and duration via static FFmpeg. |
 | **02** | `extracting` | Samples video frames at configurable target rates via managed background subprocesses. |
 | **03** | `filtering` | Evaluates OpenCV Laplacian variance to discard blurred frames and computes 64-bit difference hashes (`dHash`) to eliminate static near-duplicates. |
-| **04** | `geotagging` | Parses DJI/Autel SRT logs, performs nearest-neighbor temporal matching (1.5s window), and injects WGS 84 DMS coordinates, AMSL altitude, and ISO timestamps into JPEG EXIF. |
+| **04** | `geotagging` | Parses DJI/Autel SRT logs, performs nearest-neighbor temporal matching (1.5s window), and writes latitude, longitude and the drone's reported absolute altitude into JPEG EXIF. |
 | **05** | `masking` | *(Optional)* Evaluates YOLOv8 object segmentation to generate dynamic obstruction masks (`_mask.JPG`), eliminating transient vehicles or personnel from bundle adjustment. |
 | **06** | `uploading` | Packages geotagged frames into an in-memory archive and dispatches via multipart POST to the local NodeODM container. |
 | **07** | `reconstructing` | Monitors OpenDroneMap processing phases (OpenSfM camera alignment, OpenMVS densification, Poisson surface meshing, texturing, and orthophoto generation) via incremental log streaming. |
@@ -105,7 +105,7 @@ if ($actualHash -eq $expectedHash) {
 
 | Component | Bundled in Installer | External Prerequisite | Notes |
 |---|:---:|:---:|---|
-| **Electron Shell & UI** | Yes | No | Chromium 128 / Node 20 desktop application environment. |
+| **Electron Shell & UI** | Yes | No | Electron 45 desktop environment. |
 | **Static FFmpeg Engine** | Yes | No | Pre-compiled static binary (`third_party/ffmpeg.exe`). |
 | **posEye.Orchestrator** | Yes | No | Standalone PyInstaller binary with Windows version metadata. |
 | **Offline Draco Decoders** | Yes | No | Bundled WebAssembly decoders (`dist/draco/`) for mesh decompression. |
@@ -116,25 +116,24 @@ if ($actualHash -eq $expectedHash) {
 
 ## Key Capabilities & Core Innovations
 
-### 1. Hardware-Aware NodeODM Execution Planning (`nodeodm_plan.cjs`)
-posEye dynamically evaluates the host system topology (CPU physical core count, available memory, swap file size, and NVIDIA GPU presence) prior to container task creation. It automatically computes optimal `--max-concurrency`, RAM limits, and container resource boundaries, preventing WSL2 Out-of-Memory crashes during intensive Poisson surface meshing.
+### 1. Managed local engine
+On launch posEye starts Docker Desktop if it is installed but stopped, waits for its Linux engine, gets the pinned NodeODM image if it is missing, and starts its own container (`poseye-nodeodm`, bound to `127.0.0.1`). It does not change other containers. It picks the GPU image only when an NVIDIA GPU and container runtime are found, and does not limit engine memory: large jobs are bounded by what Docker Desktop is allowed to use.
 
 ### 2. High-Performance Three.js 3D Viewer
 - **Offline Draco Decompression:** Bundled WebAssembly decoders (`draco_decoder.wasm`, `draco_decoder.js`) ensure seamless rendering of high-density compressed aerial meshes without external network requests.
 - **Static-Asset SPA Guard & Deep Route Remapping:** Custom protocol handler (`poseye://app`) safely resolves nested decoder paths (e.g. `/viewer/:id`) and prevents HTML fallbacks on WebAssembly modules.
 - **Demand-Driven Rendering:** Replaces continuous render loops with event-triggered drawing (`requestRender()` via `requestAnimationFrame`), dropping idle CPU/GPU consumption to near zero.
-- **Reload Loop Elimination:** Rigid React memoization and model content hash tracking (`lastLoadedHashRef`) guarantee single-pass WebGL mount and prevent canvas invalidation cycles.
 - **Photogrammetric Coordinate Alignment (`utils/coords.ts`):** Converts OpenDroneMap Z-up coordinates to Three.js Y-up world space, aligning the terrain ground plane horizontally with proper altitude orientation.
 - **Throttled Raycasting & Mesh Caching:** Pointer intersection queries operate against cached mesh arrays (`cachedMeshesRef`), eliminating cursor stutter on meshes with >350,000 triangles.
 
-### 3. Metric Precision & Dual-Mode Scale Measurement
-- **Calibrated Mode (with SRT):** Extracts WGS 84 GPS coordinates and AMSL altitude; displays real-world metric distances in meters with sub-centimeter snapping.
-- **Relative Mode (without SRT):** Automatically falls back to relative uncalibrated mode, clearly labeling distances in arbitrary **model units** to prevent false geospatial assumptions.
+### 3. Measurement that states its scale source
+- **With telemetry:** distances are shown in metres and marked approximate, because scale comes from consumer GNSS.
+- **Without telemetry:** distances are shown in **model units**, never metres.
 
-### 4. Enterprise-Grade Local Security & Hardened Isolation
+### 4. Local security
 - **Loopback-Only Binding:** All HTTP API (`:8765`) and container ports (`:3000`) bind strictly to `127.0.0.1`.
 - **Session Bearer Tokens:** Dynamic cryptographic bearer tokens (`DT_API_TOKEN`) guard all REST endpoints and WebSocket channels.
-- **Sanitized Diagnostics & Crash Logging:** Crash dumps written to `%APPDATA%/posEye/logs/` automatically sanitize tokens and sensitive paths.
+- **Sanitized Diagnostics & Crash Logging:** Crash dumps written to `%APPDATA%\poseye-desktop\crash.log` with access tokens removed. Review it for file paths before sharing.
 - **Zip-Slip Protection:** Path sanitization prevents directory traversal attacks during archive extraction.
 
 ---
@@ -197,17 +196,17 @@ docker pull opendronemap/nodeodm:3.6.2
 ## User Workflow & Operational Guide
 
 ```text
-[Dashboard] ──> [New Project] ──> [Processing HUD] ──> [3D Viewer & Analysis] ──> [Export]
+[Projects] ──> [New project] ──> [Processing] ──> [3D view] ──> [Export]
 ```
 
 1. **Project Configuration:**
-   - Click **New Project** from the sidebar or dashboard.
+   - Click **New Project** on the Projects screen.
    - Select your drone video file (`.mp4`, `.mov`). The system instantly probes duration, resolution, frame rate, and estimated extractable frames.
    - Select the matching telemetry track (`.srt`). If omitted, posEye processes the footage in uncalibrated relative mode.
    - Select a reconstruction preset:
-     - **Fast / Low Quality:** 1280px downsampling, sparse feature matching. Optimized for rapid scene verification.
-     - **Balanced / Default:** 2048px downsampling, medium density point cloud. Ideal for standard site inspection.
-     - **High Precision:** Native resolution, dense Poisson meshing, 4096px texture atlas generation.
+     - **Fast:** lowest feature and point-cloud quality. A rough draft to check coverage; no elevation models or PDF report.
+     - **Balanced (default):** medium quality, adds a surface elevation model.
+     - **High:** high quality, adds surface and terrain elevation models. Slowest.
 
 2. **Automated Pipeline Execution:**
    - Click **Start Processing**.
@@ -232,24 +231,18 @@ docker pull opendronemap/nodeodm:3.6.2
 
 ## Geospatial Accuracy & Limitations
 
-posEye maintains strict mathematical honesty regarding geospatial accuracy boundaries. Reconstructions reflect the accuracy of the input telemetry and camera calibration:
+posEye has **not** been checked against independently surveyed points, so no accuracy figure is claimed for its models.
 
-```text
-┌────────────────────────────────────────────────────────────────────────┐
-│                        GEOSPATIAL ACCURACY SPECIFICATION               │
-├──────────────────────────┬───────────────────────┬─────────────────────┤
-│ Input Mode               │ Horizontal / Vertical │ Scale Attribution   │
-├──────────────────────────┼───────────────────────┼─────────────────────┤
-│ Standard Drone GNSS (SRT)│ ±2.0 m – 5.0 m        │ Metric (Meters)     │
-│ Video Only (No SRT)      │ None (Unreferenced)   │ Arbitrary (Units)   │
-│ Survey Ground Control    │ Sub-decimeter (Target)│ Ground Truth        │
-└──────────────────────────┴───────────────────────┴─────────────────────┘
-```
+| Input | Scale | What you can rely on |
+| --- | --- | --- |
+| Video + SRT, ordinary drone GPS | Metres, approximate | Position is only as good as the drone's GPS, typically off by metres. Distances are estimates. |
+| Video + SRT, RTK/PPK drone | Metres, approximate | posEye does not read RTK fix status from the SRT, so it treats this like ordinary GPS. |
+| Video only | Model units | Shape only. No real-world size or position. |
+| Ground control points (experimental) | Metres, fitted to your points | The reported error shows how well the model fits the points you gave it. It is not an accuracy check. |
 
-1. **Consumer GNSS Limitations:** Commercial camera drones (e.g., DJI Mini/Air, Autel) employ single-frequency GPS/GLONASS receivers subject to ionospheric delay and multipath interference. While relative geometry between consecutive frames is precise (~0.05 - 0.2 m), absolute global positioning carries standard consumer GPS variance (±2 - 5 m).
-2. **Relative Scale Warning:** If video is processed without an `.srt` telemetry track or EXIF geotags, monocular Structure from Motion cannot resolve metric scale. In this mode, posEye explicitly flags the model as uncalibrated and formats all measurements in **model units** rather than meters.
-3. **Vertical Datum & Altitude:** posEye extracts Absolute Mean Sea Level (AMSL) altitude whenever reported by the telemetry stream and encodes the EXIF `GPSAltitudeRef` byte flag (`0` = Above Sea Level, `1` = Below Sea Level). Relative takeoff altitude (`rel_alt`) is never promoted to absolute altitude.
-4. **Not Certified for Cadastral Surveying:** Models generated without surveyed Ground Control Points (GCPs) or RTK/PPK base station correction are intended for situational awareness, asset reconnaissance, visual inspection, and preliminary dimensioning. They are not certified for legal property boundary demarcation or civil engineering sign-off.
+- **Independent accuracy** needs surveyed checkpoints that were *not* used in the reconstruction. posEye reports checkpoint accuracy as unavailable.
+- **Altitude** is the drone's reported absolute altitude. Its vertical datum is not stated in the SRT, so do not treat heights as mean-sea-level or ellipsoidal without checking. Takeoff-relative altitude is never used as absolute.
+- **Not for surveying:** do not use the results for boundaries, engineering sign-off or anything where a wrong distance causes harm.
 
 For full technical derivation and datum transformations, refer to [Docs/GEOREFERENCING_AND_ACCURACY.md](Docs/GEOREFERENCING_AND_ACCURACY.md).
 
@@ -259,7 +252,7 @@ For full technical derivation and datum transformations, refer to [Docs/GEOREFER
 
 ### Development Environment Setup
 
-Ensure Python 3.10+, Node.js 20+, and PowerShell 7+ are available.
+Ensure Python 3.10+, Node.js 22.12+, and PowerShell 7+ are available.
 
 ```powershell
 # 1. Clone repository
@@ -283,10 +276,10 @@ cd ..\..
 The posEye test suite verifies extraction algorithms, EXIF coordinate conversion, state machine transitions, archive security, and WebGL viewer lifecycles:
 
 ```powershell
-# Execute full Python test suite (82 passed, 1 fixture skip)
+# Python tests
 .\.venv\Scripts\python.exe -m pytest apps\pipeline apps\orchestrator -v
 
-# Perform desktop Node.js test suite (33 tests)
+# Desktop tests
 cd apps\desktop
 npm test
 
@@ -323,7 +316,7 @@ posEye/
 ├── apps/
 │   ├── desktop/               Electron main process, preload bridge, and React UI
 │   │   ├── electron/          main.cjs (IPC, window lifecycle, background engine setup)
-│   │   ├── src/renderer/      React 18 components, Three.js viewport, Zustand stores
+│   │   ├── src/renderer/      React 18 components, Three.js viewport, hooks
 │   │   └── tests/             Automated security, Draco decoding, and lifecycle tests
 │   ├── orchestrator/          FastAPI backend, JobStore state machine, NodeODM client
 │   │   ├── src/orchestrator/  main.py, jobs.py, nodeodm.py, convert.py, system.py
@@ -383,8 +376,8 @@ For vulnerability disclosure procedures, refer to [SECURITY.md](SECURITY.md).
 posEye is released under the [MIT License](LICENSE).
 
 posEye incorporates open-source photogrammetry and media technologies:
-- **OpenDroneMap (ODM) / NodeODM:** GNU General Public License v3.
-- **FFmpeg:** GNU Lesser General Public License (LGPL) / GPL.
+- **OpenDroneMap (ODM) / NodeODM:** GNU Affero General Public License v3 (downloaded separately as a Docker image).
+- **FFmpeg:** the bundled build is GPL v3.
 - **Three.js:** MIT License.
 - **OpenCV:** Apache 2 License.
 

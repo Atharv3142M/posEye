@@ -11,22 +11,24 @@ function apply(theme: Theme) {
 const ThemeContext = createContext<{
   theme: Theme;
   setTheme: (t: Theme) => void;
-  toggle: () => void;
 } | null>(null);
 
 export function ThemeProvider({ children }: { children: ReactNode }) {
-  const [theme, setTheme] = useState<Theme>(() => (localStorage.getItem("pose-theme") as Theme) || "light");
+  const [theme, setTheme] = useState<Theme>(() => (localStorage.getItem("pose-theme") as Theme) || "auto");
 
   useEffect(() => {
     localStorage.setItem("pose-theme", theme);
     apply(theme);
+    const system = window.matchMedia("(prefers-color-scheme: dark)");
+    const follow = () => apply(theme);
+    system.addEventListener("change", follow);
+    return () => system.removeEventListener("change", follow);
   }, [theme]);
 
   const value = useMemo(
     () => ({
       theme,
       setTheme,
-      toggle: () => setTheme((t) => (t === "dark" ? "light" : "dark")),
     }),
     [theme],
   );

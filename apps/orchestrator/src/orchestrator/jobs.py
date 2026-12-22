@@ -4,6 +4,7 @@ import asyncio
 import json
 import logging
 import os
+import re
 import shutil
 import threading
 import time
@@ -163,7 +164,9 @@ def _inspect_georeferencing(unpacked: Path, geotagged_frames: int) -> tuple[bool
     has_geo_output = bool(geo_model or has_transform)
     is_georef = bool(has_geo_output and (crs is not None or has_transform))
 
-    horiz_units = "meters" if (crs and ("utm" in crs.lower() or "proj=utm" in crs.lower())) else ("degrees" if crs else None)
+    # Only what the output states: an EPSG code alone does not tell us its unit, and ODM never reports a vertical datum.
+    proj = (crs or "").lower()
+    horiz_units = "meters" if ("+units=m " in proj + " " or "utm" in proj) else ("degrees" if "+proj=longlat" in proj else None)
     metric_scale = "approximate_consumer_gps" if (is_georef and geotagged_frames > 0) else "unreferenced"
 
     meta = {
@@ -171,7 +174,7 @@ def _inspect_georeferencing(unpacked: Path, geotagged_frames: int) -> tuple[bool
         "odmGeoreferencingOutputAvailable": has_geo_output,
         "crsIdentified": crs,
         "horizontalUnits": horiz_units,
-        "verticalDatum": "WGS84_ellipsoidal" if crs else None,
+        "verticalDatum": None,
         "metricScaleStatus": metric_scale,
         "coordinateTransformAvailable": has_transform,
         "checkpointValidationStatus": "unvalidated",
@@ -204,6 +207,8 @@ class JobStore:
         self._workers: dict[str, threading.Thread] = {}
         self._deletion_lock = threading.Lock()
         self._gcp_lock = threading.Lock()
+        # shortcut: one job at a time, because two reconstructions together exhaust a desktop's memory; add a setting if big machines need more.
+        self._slot = threading.Lock()
         self._load_existing()
 
     def _load_existing(self) -> None:
@@ -248,7 +253,7 @@ class JobStore:
                 else:
                     raw_stage = "interrupted"
                     percent = float(data.get("percent") or 0)
-                    msg = "Job interrupted by shutdown or restart. Ready to retry."
+                    msg = "posEye closed while this project was processing. Start it again to finish it."
             else:
                 percent = float(data.get("percent") or 0)
                 msg = data.get("message") or ""
@@ -266,9 +271,11 @@ class JobStore:
                 percent=percent,
                 message=msg,
                 error=data.get("error"),
+                error_code=data.get("errorCode"),
                 geotagged=int(data.get("geotagged") or 0),
                 frame_count=int(data.get("frameCount") or 0),
                 created_at=data.get("createdAt") or "",
+                updated_at=data.get("updatedAt") or data.get("createdAt") or "",
                 fps=float(data.get("fps") or 3.0),
                 blur_threshold=float(data.get("blurThreshold") or 40.0),
                 duration_s=float(data.get("durationS") or data.get("durationSeconds") or 0.0),
@@ -518,10 +525,10 @@ class JobStore:
             msg += " Try lowering the blur threshold in Settings or use a longer video clip."
         elif isinstance(exc, NodeODMError):
             lower = msg.lower()
-            if "memory" in lower or "ram" in lower:
+            if re.search(r"\b(memory|ram|oom|exit code 137)\b", lower):
                 msg += " NodeODM ran out of memory. Try a lower quality preset."
-            elif "port" in lower or "connection refused" in lower:
-                msg += " Cannot reach NodeODM at port 3000. Check Docker is running."
+            elif re.search(r"connection (refused|failed)|did not respond", lower):
+                msg += " Check that Docker is running, then start the project again."
         return msg
 
     def run_job(self, job: Job) -> None:
@@ -661,6 +668,14 @@ class JobStore:
                 raise GcpSubmissionConflict(f"Job '{job.id}' was {job.stage} before submission.")
             return result
 
+    def _stop_orphaned_tasks(self) -> None:
+        """The engine keeps computing for a job that posEye abandoned by crashing; free it for the next job."""
+        for old in self.list():
+            if old.stage == "interrupted" and old.nodeodm_uuid:
+                NodeODMClient(old.nodeodm_url).cancel_task(old.nodeodm_uuid)
+                old.nodeodm_uuid = None
+                self.persist(old)
+
     def _reconstruct(self, job: Job, _start: float, extra_files: list[Path]) -> None:
         if job.nodeodm_uuid:
             raise NodeODMError(f"Job {job.id} was already submitted to NodeODM as task {job.nodeodm_uuid}")
@@ -668,10 +683,10 @@ class JobStore:
         self._emit(job, "uploading", 36.0, f"Uploading {job.frame_count} frames to NodeODM")
 
         client = NodeODMClient(job.nodeodm_url)
+        self._stop_orphaned_tasks()
         uuid_task = client.create_task(
             frames_dir,
             preset_options(job.preset),
-            job.work_dir / "upload.zip",
             extra_files=extra_files,
         )
         job.nodeodm_uuid = uuid_task
@@ -767,11 +782,21 @@ class JobStore:
             self._workers[job.id] = threading.current_thread()
 
         _start = time.monotonic()
-        if not job.started_at:
-            job.started_at = datetime.now(timezone.utc).isoformat()
-            self.persist(job)
         try:
-            body(job, _start)
+            if not self._slot.acquire(blocking=False):
+                self._emit(job, job.stage, job.percent, "Waiting for another project to finish")
+                while not self._slot.acquire(timeout=0.25):
+                    if job.canceled:
+                        self._finish_cancel(job, _start, "Canceled before processing began")
+                        return
+            try:
+                _start = time.monotonic()
+                if not job.started_at:
+                    job.started_at = datetime.now(timezone.utc).isoformat()
+                    self.persist(job)
+                body(job, _start)
+            finally:
+                self._slot.release()
         except (ExtractCanceledError, ) as exc:
             job.duration_s = round(time.monotonic() - _start, 2)
             job.duration_seconds = job.duration_s

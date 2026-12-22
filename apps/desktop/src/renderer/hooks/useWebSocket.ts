@@ -34,6 +34,7 @@ export function useJobEvents(jobId: string | undefined) {
 
       ws.onopen = () => {
         attempt = 0;
+        setEvents([]); // the service replays every event on connect
       };
 
       ws.onmessage = (ev) => {

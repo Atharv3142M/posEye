@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useState } from "react";
-import { fetchJson, type Job } from "../api";
+import { errorText, fetchJson, type Job } from "../api";
 
 export function useProjects() {
-  const [jobs, setJobs] = useState<Job[]>([]);
+  const [jobs, setJobs] = useState<Job[] | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const refresh = useCallback(async () => {
@@ -11,7 +11,7 @@ export function useProjects() {
       setJobs(data);
       setError(null);
     } catch (err) {
-      setError(String(err));
+      setError(errorText(err));
     }
   }, []);
 
@@ -26,16 +26,18 @@ export function useProjects() {
 
 export function useProject(id: string | undefined) {
   const [job, setJob] = useState<Job | null>(null);
+  const [error, setError] = useState<string | null>(null);
   const refresh = useCallback(async () => {
     if (!id) return;
     try {
       setJob(await fetchJson<Job>(`/jobs/${id}`));
-    } catch {
-      setJob(null);
+      setError(null);
+    } catch (err) {
+      setError(errorText(err)); // keep the last known job: one missed request must not blank the page
     }
   }, [id]);
   useEffect(() => {
     void refresh();
   }, [refresh]);
-  return { job, refresh };
+  return { job, error, refresh };
 }

@@ -9,6 +9,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.0.0-rc.1] - not released
+
+Release candidate for testing. See [release notes](Docs/RELEASE_NOTES_v1.0.0-rc.1.md) and [open gates](Docs/RELEASE_PLAN_1.0.md).
+
+### Fixed
+- **Quality presets had no effect.** The selected quality was sent to NodeODM in a form it ignores, so Fast, Balanced and High all ran with the engine's defaults. Results and run times will differ from earlier versions.
+- **GPS from many DJI and Autel drones was not read.** The DJI `longtitude` spelling, older DJI `GPS(...)` (longitude first), Matrice 300 and Autel formats are now parsed. Older versions could swap latitude and longitude for older DJI files.
+- **First launch needed a restart.** posEye now waits for Docker's Linux engine, gets the image, starts the container and becomes ready in one launch. Failures stay on screen with a reason and **Retry setup**.
+- **The app kept showing an engine that was not answering** after it had started.
+- **Models looked almost black**, in the viewer and in exported GLB files opened elsewhere.
+- **Closing the app left its backend running**, holding port 8765 and blocking upgrades.
+- A `0, 0` position is treated as "no fix". Drone clock times without a time zone are no longer written as UTC GPS time.
+
+### Changed
+- New interface: Projects is the home screen, inputs are checked before a run starts, and the 3D view has one inspector. Light and dark themes.
+- Electron 32 (no longer supported) to Electron 45.
+- Documentation no longer states accuracy figures that were never measured.
+
+### Security
+- Installer now includes the licence and third-party notices. CI publishes `SHA256SUMS.txt` and a manifest with the exact commit and dependency versions.
+
 ### Added
 - **Opt-in GCP pause-and-submit (P1b):** a project can pause in `awaiting_gcp` after frame preparation. posEye records a hashed manifest of the staged frames, lists them for external tagging, validates an operator `gcp_list.txt` against the ODM 3.6.2 format and those exact images, then submits it with the frames once, without re-extracting. Paused jobs survive a restart. Every point is reported as control; checkpoint accuracy stays `unavailable`. The automatic video/SRT path is unchanged. On restart, a paused job's manifest records are validated and its frames re-hashed; a bad manifest or changed frame interrupts only that job, with the reason. Checked end to end against a real NodeODM 3.6.2 run; the GCP GeoJSON fixture is now that real capture.
 

@@ -23,15 +23,15 @@ Execute the following commands sequentially on a Windows build host:
 
 ### Step 1: Run Full Test Suites
 ```powershell
-# Python unit and integration tests (83 tests)
+# Python unit and integration tests
 .\.venv\Scripts\python.exe -m pytest apps\pipeline apps\orchestrator -v
 
-# Desktop Node.js security and lifecycle tests (35 tests)
+# Desktop Node.js security and lifecycle tests
 cd apps\desktop
 npm test
 cd ..\..
 ```
-*Expected: 100% pass across all 118 test cases with zero failures.*
+*Expected: zero failures.*
 
 ### Step 2: Compile Standalone Backend (PyInstaller)
 If backend source files were modified, recompile the standalone orchestrator binary:

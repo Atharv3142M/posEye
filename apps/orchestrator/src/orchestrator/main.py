@@ -10,11 +10,14 @@ import os
 
 import secrets
 
+import shutil
+
 import sys
 
 import tempfile
 
 import threading
+import time
 
 from contextlib import asynccontextmanager
 
@@ -44,15 +47,17 @@ from orchestrator.jobs import GcpSubmissionConflict, JobStore
 
 from orchestrator.presets import detect_preset
 
-from orchestrator.system import system_diagnostics_report, system_status
+from orchestrator.system import jobs_root, system_diagnostics_report, system_status
 
 
 
-ORCHESTRATOR_VERSION = "0.2.0"
+ORCHESTRATOR_VERSION = "1.0.0-rc.1"
 
 
 
-JOBS_ROOT = Path(os.environ.get("DT_JOBS_DIR", Path.cwd() / ".jobs"))
+JOBS_ROOT = jobs_root()
+
+MIN_FREE_BYTES = 5 * 1024**3  # frames, the engine archive and its unpacked copy all land on this drive
 
 store = JobStore(JOBS_ROOT)
 
@@ -60,7 +65,11 @@ store = JobStore(JOBS_ROOT)
 
 _STATUS_CACHE: dict | None = None
 
+_STATUS_CHECKED = 0.0
+
 _STATUS_LOCK = threading.Lock()
+
+_STATUS_REFRESH = threading.Lock()
 
 
 
@@ -226,7 +235,7 @@ def verify_api_token(request: Request, creds: HTTPAuthorizationCredentials | Non
 
         token = request.headers.get("x-api-token")
 
-    if token != API_TOKEN:
+    if not secrets.compare_digest((token or "").encode(), API_TOKEN.encode()):
 
         raise HTTPException(status_code=401, detail="Unauthorized: invalid or missing API token")
 
@@ -336,6 +345,12 @@ class JobOut(BaseModel):
 
     videoPath: str = ""
 
+    srtPath: str | None = None
+
+    fps: float = 3.0
+
+    blurThreshold: float = 40.0
+
     errorCode: str | None = None
 
     extract: dict = {}
@@ -414,7 +429,28 @@ def _checking_status() -> dict:
 
 def _refresh_status_cache() -> None:
 
-    global _STATUS_CACHE
+    if not _STATUS_REFRESH.acquire(blocking=False):
+
+        return  # a check is already running; each one starts several processes
+
+    try:
+
+        _refresh_status()
+
+    finally:
+
+        _STATUS_REFRESH.release()
+
+
+def _refresh_status() -> None:
+
+    global _STATUS_CACHE, _STATUS_CHECKED
+
+    before = _STATUS_CACHE or {}
+
+    def changed(service: str) -> bool:
+
+        return before.get(service, {}).get("ok") != data.get(service, {}).get("ok")
 
     try:
 
@@ -434,7 +470,11 @@ def _refresh_status_cache() -> None:
 
         ffmpeg = data.get("ffmpeg", {})
 
-        if ffmpeg.get("ok"):
+        if not changed("ffmpeg"):
+
+            pass
+
+        elif ffmpeg.get("ok"):
 
             _app_log("INFO", f"[posEye] ffmpeg: detected at {ffmpeg.get('path')}")
 
@@ -444,7 +484,11 @@ def _refresh_status_cache() -> None:
 
         docker = data.get("docker", {})
 
-        if docker.get("ok"):
+        if not changed("docker"):
+
+            pass
+
+        elif docker.get("ok"):
 
             _app_log("INFO", f"[posEye] Docker: Running {docker.get('version', '')}")
 
@@ -454,7 +498,11 @@ def _refresh_status_cache() -> None:
 
         nodeodm = data.get("nodeodm", {})
 
-        if nodeodm.get("ok"):
+        if not changed("nodeodm"):
+
+            pass
+
+        elif nodeodm.get("ok"):
 
             _app_log("INFO", f"[posEye] NodeODM: Connected at {nodeodm.get('url')}")
 
@@ -465,6 +513,8 @@ def _refresh_status_cache() -> None:
     with _STATUS_LOCK:
 
         _STATUS_CACHE = data
+
+        _STATUS_CHECKED = time.monotonic()
 
 
 
@@ -490,9 +540,14 @@ def health() -> dict:
 
     status = _status_snapshot()
 
-    terminal = {"ready", "error", "cancelled", "interrupted"}
+    # The app polls only this endpoint, so it has to notice an engine that starts or stops later.
+    if time.monotonic() - _STATUS_CHECKED > (30 if status.get("nodeodm", {}).get("ok") else 4):
 
-    active_jobs = sum(1 for j in store.jobs.values() if j.stage not in terminal)
+        threading.Thread(target=_refresh_status_cache, name="poseye-status", daemon=True).start()
+
+    not_running = {"ready", "error", "cancelled", "interrupted", "awaiting_gcp"}
+
+    active_jobs = sum(1 for j in store.jobs.values() if j.stage not in not_running)
 
     return {
 
@@ -531,8 +586,6 @@ def health() -> dict:
         },
 
         "pythonVersion": sys.version.split()[0],
-
-        "jobsDir": str(JOBS_ROOT),
 
         "activeJobs": active_jobs,
 
@@ -658,6 +711,36 @@ def probe_video_endpoint(body: ProbeBody) -> dict:
 
 
 
+class TelemetryProbeBody(BaseModel):
+
+    srtPath: str
+
+
+@app.post("/probe/telemetry", dependencies=[Depends(verify_api_token)])
+
+def probe_telemetry(body: TelemetryProbeBody) -> dict:
+
+    """Say before processing whether an SRT really holds positions; without them the model has no metric scale."""
+
+    from pipeline.srt import parse_srt
+
+    try:
+
+        samples = parse_srt(body.srtPath)
+
+    except OSError as exc:
+
+        raise HTTPException(400, f"Could not read the telemetry file: {exc.strerror}") from exc
+
+    return {
+
+        "entries": len(samples),
+
+        "positions": sum(s.latitude is not None and s.longitude is not None for s in samples),
+
+    }
+
+
 @app.get("/presets/default", dependencies=[Depends(verify_api_token)])
 
 def default_preset() -> dict:
@@ -685,6 +768,12 @@ async def create_job(body: CreateJob) -> JobOut:
         raise HTTPException(400, f"SRT not found: {srt}")
 
 
+
+    free = shutil.disk_usage(JOBS_ROOT).free
+
+    if free < MIN_FREE_BYTES:
+
+        raise HTTPException(507, f"Only {free / 1e9:.1f} GB is free on the projects drive. Free at least {MIN_FREE_BYTES / 1e9:.0f} GB and try again.")
 
     if body.captureStart and body.captureEnd:
 
@@ -1218,7 +1307,7 @@ async def job_events(websocket: WebSocket, job_id: str) -> None:
 
     # Check authentication
 
-    if not API_TOKEN or token_val == API_TOKEN:
+    if not API_TOKEN or secrets.compare_digest((token_val or "").encode(), API_TOKEN.encode()):
 
         await websocket.accept(subprotocol=selected_subprotocol)
 
@@ -1329,6 +1418,12 @@ def _out(job) -> JobOut:
         updatedAt=job.updated_at,
 
         videoPath=str(job.video_path),
+
+        srtPath=str(job.srt_path) if job.srt_path else None,
+
+        fps=job.fps,
+
+        blurThreshold=job.blur_threshold,
 
         errorCode=job.error_code,
 

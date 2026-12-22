@@ -227,7 +227,7 @@ class TimestampProvenance:
     first_extracted_frame_time: str | None = None
     last_extracted_frame_time: str | None = None
     reconstruction_duration_s: float | None = None
-    local_display_timezone: str = "UTC"
+    local_display_timezone: str | None = None
     report_generation_time: str = field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
     provenance_source: str = "telemetry_srt"
 

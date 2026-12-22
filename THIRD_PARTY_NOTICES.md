@@ -8,12 +8,12 @@ posEye incorporates, bundles, or interfaces with several open-source and third-p
 
 ### FFmpeg (Static Windows x64 Binary)
 - **Component:** `ffmpeg.exe` (bundled in application `resources/`)
-- **License:** GNU General Public License v3.0 / Lesser General Public License v2.1+
+- **License:** GNU General Public License v3.0. The bundled gyan.dev "essentials" build is configured with `--enable-gpl --enable-version3`, so the LGPL does not apply to it.
 - **Origin / Source:** Compiled from official sources via [gyan.dev](https://www.gyan.dev/ffmpeg/builds/) / [FFmpeg Project](https://ffmpeg.org).
 - **Notice:** FFmpeg is a trademark of Fabrice Bellard, originator of the FFmpeg project. Source code and compilation scripts for the distributed build are available at https://ffmpeg.org and https://www.gyan.dev/ffmpeg/builds/.
 
 ### PyInstaller Bootloader (Compiled Orchestrator)
-- **Component:** `orchestrator.exe` (bundled in application `resources/`)
+- **Component:** `posEye.Orchestrator.exe` (bundled in application `resources/`)
 - **License:** GNU General Public License v2.0 with a Special Exception (PyInstaller Exception).
 - **Notice:** The standalone executable produced by PyInstaller contains the PyInstaller bootloader. The PyInstaller exception permits bundling and redistributing programs created with PyInstaller under terms of the author's choice without requiring the entire output work to be licensed under GPLv2.
 
@@ -23,9 +23,9 @@ posEye incorporates, bundles, or interfaces with several open-source and third-p
 
 ### OpenDroneMap (ODM) / NodeODM
 - **Component:** Docker container image `opendronemap/nodeodm:3.6.2` (pinned)
-- **License:** GNU General Public License v3.0 (GPLv3)
+- **License:** GNU Affero General Public License v3.0 (AGPL-3.0), for both NodeODM and ODM
 - **Copyright:** (c) 2014-2026 OpenDroneMap contributors
-- **Notice:** posEye communicates with NodeODM over standard local HTTP REST and WebSocket APIs (`http://localhost:3000`). No proprietary modifications are linked into the NodeODM core. Source code is available at https://github.com/OpenDroneMap/NodeODM and https://github.com/OpenDroneMap/ODM.
+- **Notice:** posEye communicates with NodeODM over standard local HTTP REST and WebSocket APIs (`http://localhost:3000`). The image is downloaded unmodified from Docker Hub on first launch; it is not part of the posEye installer. Source code is available at https://github.com/OpenDroneMap/NodeODM and https://github.com/OpenDroneMap/ODM.
 
 ---
 
@@ -49,6 +49,7 @@ posEye incorporates, bundles, or interfaces with several open-source and third-p
 ### Three.js
 - **License:** MIT License
 - **Copyright:** (c) 2010-2026 Three.js authors
+- **Includes:** the Draco decoder, Apache License 2.0, (c) Google
 - **Permission Notice:**
   The MIT License applies to the Three.js 3D rendering engine, OrbitControls, and GLTFLoader modules used in posEye's 3D inspection viewport.
 
@@ -91,6 +92,14 @@ posEye incorporates, bundles, or interfaces with several open-source and third-p
 ### PyGLTFlib
 - **License:** MIT License
 - **Copyright:** (c) 2019 Luke Miller
+
+### Pillow
+- **License:** MIT-CMU (HPND)
+- **Copyright:** (c) 2010 Jeffrey A. Clark and contributors; (c) Secret Labs AB; (c) Fredrik Lundh
+
+### Pydantic, psutil & websockets
+- **License:** MIT (Pydantic), BSD 3-Clause (psutil, websockets)
+- **Copyright:** (c) Pydantic Services Inc. and contributors; (c) Giampaolo Rodola; (c) Aymeric Augustin and contributors
 
 ### HTTPX
 - **License:** BSD 3-Clause License

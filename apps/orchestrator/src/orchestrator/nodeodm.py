@@ -133,10 +133,11 @@ class NodeODMClient:
             multi_stage_supported = False
             task_uuid = None
             try:
-                init_data: dict[str, str] = {"options": json.dumps(options)}
+                # files= forces multipart: NodeODM silently ignores a URL-encoded body here.
+                init_fields = {"options": (None, json.dumps(options))}
                 if name:
-                    init_data["name"] = name
-                init_res = client.post(self._url("task/new/init"), data=init_data)
+                    init_fields["name"] = (None, name)
+                init_res = client.post(self._url("task/new/init"), files=init_fields)
                 if init_res.status_code == 200:
                     init_payload = init_res.json()
                     task_uuid = init_payload.get("uuid")
@@ -259,9 +260,12 @@ class NodeODMClient:
         uuid: str,
         *,
         poll_s: float = 1.5,
+        max_silence_s: float = 300.0,
         progress: ProgressCb | None = None,
         should_stop: Callable[[], bool] | None = None,
     ) -> TaskInfo:
+        """Poll until the task ends. The engine may stop answering for max_silence_s before the job is given up."""
+        lost_since: float | None = None
         last_line = 0
         last_emitted_pct = -1.0
         last_emitted_msg = ""
@@ -273,7 +277,20 @@ class NodeODMClient:
                 self.cancel_task(uuid)
                 raise NodeODMError("Job canceled")
 
-            info = self.task_info(uuid)
+            try:
+                info = self.task_info(uuid)
+            except httpx.TransportError as exc:
+                lost_since = lost_since or time.monotonic()
+                if time.monotonic() - lost_since > max_silence_s:
+                    self.cancel_task(uuid)
+                    raise NodeODMError(f"NodeODM did not respond for {max_silence_s:.0f} seconds: {exc}") from exc
+                if progress:
+                    progress("reconstructing", 0.0, "Lost contact with the reconstruction engine; reconnecting")
+                time.sleep(poll_s)
+                continue
+            except httpx.HTTPError as exc:
+                raise NodeODMError(f"NodeODM no longer knows task {uuid}: {exc}") from exc
+            lost_since = None
             new_lines = self.task_output(uuid, line=last_line)
             if new_lines:
                 last_line += len(new_lines)
@@ -286,8 +303,7 @@ class NodeODMClient:
                         gpu_sift_detected = True
 
             if progress:
-                # NodeODM 0-100% maps to orchestrator 42-88%
-                pct = round(42.0 + min(46.0, info.progress * 0.46), 1)
+                pct = round(info.progress, 1)
                 if new_lines:
                     for line in new_lines:
                         clean_line = line.strip()

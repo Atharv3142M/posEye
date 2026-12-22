@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
-from datetime import datetime, timezone, timedelta
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -48,12 +48,15 @@ _TIME = re.compile(
     r"(?:(\d+):)?(\d{2}):(\d{2})[,.](\d{1,3})\s*-->\s*(?:(\d+):)?(\d{2}):(\d{2})[,.](\d{1,3})"
 )
 _LAT = re.compile(r"\b(?:latitude|lat)\s*[:=]\s*(-?\d+(?:\.\d+)?)", re.I)
-_LON = re.compile(r"\b(?:longitude|lon|lng)\s*[:=]\s*(-?\d+(?:\.\d+)?)", re.I)
+_LON = re.compile(r"\b(?:longt?itude|lon|lng)\s*[:=]\s*(-?\d+(?:\.\d+)?)", re.I)
 _ABS_ALT = re.compile(r"\b(?:abs_alt|altitude|alt)\s*[:=]\s*(-?\d+(?:\.\d+)?)", re.I)
 _REL_ALT = re.compile(r"\brel_alt\s*[:=]\s*(-?\d+(?:\.\d+)?)", re.I)
+# DJI writes GPS(longitude, latitude, satellites); the Matrice 300 writes GPS(latitude, longitude, 0.0M).
 _GPS_PAREN = re.compile(
-    r"GPS\s*\(\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*(?:,\s*(-?\d+(?:\.\d+)?))?\s*\)",
-    re.I,
+    r"GPS\s*\(\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*(?:,\s*-?\d+(?:\.\d+)?(M)?)?\s*\)"
+)
+_GPS_AUTEL = re.compile(
+    r"GPS\s*\(\s*([EW]):\s*(\d+(?:\.\d+)?)\s*,\s*([NS]):\s*(\d+(?:\.\d+)?)\s*(?:,\s*(-?\d+(?:\.\d+)?)\s*m)?\s*\)"
 )
 _CSV_LLA = re.compile(
     r"^\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)"
@@ -88,10 +91,16 @@ def parse_srt(path: str | Path) -> list[TelemetrySample]:
 
         gps = _GPS_PAREN.search(block)
         if gps:
-            lat = float(gps.group(1))
-            lon = float(gps.group(2))
-            if gps.group(3) is not None:
-                alt = float(gps.group(3))
+            lon, lat = float(gps.group(1)), float(gps.group(2))
+            if gps.group(3):
+                lat, lon = lon, lat
+
+        autel = _GPS_AUTEL.search(block)
+        if autel:
+            lon = float(autel.group(2)) * (-1 if autel.group(1) == "W" else 1)
+            lat = float(autel.group(4)) * (-1 if autel.group(3) == "S" else 1)
+            if autel.group(5) is not None:
+                alt = float(autel.group(5))
                 alt_ref = "absolute"
 
         lat_m = _LAT.search(block)
@@ -120,6 +129,9 @@ def parse_srt(path: str | Path) -> list[TelemetrySample]:
                     alt_ref = "absolute"
                     break
 
+        if lat == 0 and lon == 0:
+            lat = lon = None  # written until the drone has a fix
+
         # Validate coordinate range
         if lat is not None and not (-90.0 <= lat <= 90.0):
             lat = None
@@ -143,7 +155,7 @@ def parse_srt(path: str | Path) -> list[TelemetrySample]:
                 if dt_m.group(7):
                     frac = dt_m.group(7).ljust(6, "0")[:6]
                     micro = int(frac)
-                sample_dt = datetime(y, m, d, hh, mm, ss, micro, tzinfo=timezone.utc)
+                sample_dt = datetime(y, m, d, hh, mm, ss, micro)  # the drone's clock; the file names no zone
             except Exception:
                 sample_dt = None
 
