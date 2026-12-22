@@ -155,7 +155,7 @@ export default function Processing() {
   const kept = extract?.retainedFrames ?? job?.frameCount;
   const facts: Array<[string, string | number | null | undefined]> = [
     ["Video", extract?.resolution && `${extract.resolution.replace("x", " × ")}${extract.duration ? `, ${Math.round(extract.duration)} s` : ""}`],
-    ["Frames used", kept && (extract?.rawFrames ? `${kept} of ${extract.rawFrames}` : kept)],
+    ["Frames used", kept ? (extract?.rawFrames ? `${kept} of ${extract.rawFrames}` : kept) : null],
     ["Removed as blurred", extract?.droppedBlur],
     ["Removed as duplicates", extract?.droppedDuplicates],
     ["Frames with GPS", kept ? `${extract?.geotaggedFrames ?? job?.geotagged ?? 0} of ${kept}` : null],

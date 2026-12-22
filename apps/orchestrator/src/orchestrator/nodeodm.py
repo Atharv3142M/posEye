@@ -133,10 +133,11 @@ class NodeODMClient:
             multi_stage_supported = False
             task_uuid = None
             try:
-                init_data: dict[str, str] = {"options": json.dumps(options)}
+                # files= forces multipart: NodeODM silently ignores a URL-encoded body here.
+                init_fields = {"options": (None, json.dumps(options))}
                 if name:
-                    init_data["name"] = name
-                init_res = client.post(self._url("task/new/init"), data=init_data)
+                    init_fields["name"] = (None, name)
+                init_res = client.post(self._url("task/new/init"), files=init_fields)
                 if init_res.status_code == 200:
                     init_payload = init_res.json()
                     task_uuid = init_payload.get("uuid")

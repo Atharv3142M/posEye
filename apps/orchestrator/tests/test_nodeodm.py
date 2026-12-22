@@ -172,3 +172,25 @@ def test_wait_sets_gpu_sift_detected_from_logs(monkeypatch):
         info = client.wait("gpu-uuid", progress=lambda s, p, m: None)
         assert info.completed
         assert info.gpu_sift_detected is expected
+
+
+def test_preset_options_reach_the_engine_as_multipart(tmp_path: Path, monkeypatch):
+    """NodeODM parses /task/new/init with multer().none(): a URL-encoded body is silently dropped."""
+    (tmp_path / "image_000001.jpg").write_bytes(b"\xff\xd8\xff")
+    sent = {}
+    mock = _MockTransport()
+
+    class _Recorder(httpx.BaseTransport):
+        def handle_request(self, request: httpx.Request) -> httpx.Response:
+            if str(request.url).endswith("task/new/init"):
+                sent["type"] = request.headers["content-type"]
+                sent["body"] = request.read().decode()
+            return mock.handle_request(request)
+
+    real_client = httpx.Client
+    monkeypatch.setattr(httpx, "Client", lambda *a, **kw: real_client(*a, **{**kw, "transport": _Recorder()}))
+
+    NodeODMClient("http://nodeodm.test").create_task(tmp_path, preset_options("low"), name="Site A")
+    assert sent["type"].startswith("multipart/form-data")
+    assert '{"name": "feature-quality", "value": "lowest"}' in sent["body"]
+    assert "Site A" in sent["body"]

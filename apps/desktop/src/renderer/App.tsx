@@ -28,6 +28,7 @@ export default function App() {
                     <Route path="/processing/:id" element={<Processing />} />
                     <Route path="/logs/:id?" element={<Logs />} />
                     <Route path="/settings" element={<Settings />} />
+                    <Route path="*" element={<Navigate to="/projects" replace />} />
                   </Routes>
                 </div>
               </>
