@@ -10,6 +10,8 @@ import os
 
 import secrets
 
+import shutil
+
 import sys
 
 import tempfile
@@ -44,7 +46,7 @@ from orchestrator.jobs import GcpSubmissionConflict, JobStore
 
 from orchestrator.presets import detect_preset
 
-from orchestrator.system import system_diagnostics_report, system_status
+from orchestrator.system import jobs_root, system_diagnostics_report, system_status
 
 
 
@@ -52,7 +54,9 @@ ORCHESTRATOR_VERSION = "0.2.0"
 
 
 
-JOBS_ROOT = Path(os.environ.get("DT_JOBS_DIR", Path.cwd() / ".jobs"))
+JOBS_ROOT = jobs_root()
+
+MIN_FREE_BYTES = 5 * 1024**3  # frames, the engine archive and its unpacked copy all land on this drive
 
 store = JobStore(JOBS_ROOT)
 
@@ -61,6 +65,8 @@ store = JobStore(JOBS_ROOT)
 _STATUS_CACHE: dict | None = None
 
 _STATUS_LOCK = threading.Lock()
+
+_STATUS_REFRESH = threading.Lock()
 
 
 
@@ -226,7 +232,7 @@ def verify_api_token(request: Request, creds: HTTPAuthorizationCredentials | Non
 
         token = request.headers.get("x-api-token")
 
-    if token != API_TOKEN:
+    if not secrets.compare_digest((token or "").encode(), API_TOKEN.encode()):
 
         raise HTTPException(status_code=401, detail="Unauthorized: invalid or missing API token")
 
@@ -414,7 +420,28 @@ def _checking_status() -> dict:
 
 def _refresh_status_cache() -> None:
 
+    if not _STATUS_REFRESH.acquire(blocking=False):
+
+        return  # a check is already running; each one starts several processes
+
+    try:
+
+        _refresh_status()
+
+    finally:
+
+        _STATUS_REFRESH.release()
+
+
+def _refresh_status() -> None:
+
     global _STATUS_CACHE
+
+    before = _STATUS_CACHE or {}
+
+    def changed(service: str) -> bool:
+
+        return before.get(service, {}).get("ok") != data.get(service, {}).get("ok")
 
     try:
 
@@ -434,7 +461,11 @@ def _refresh_status_cache() -> None:
 
         ffmpeg = data.get("ffmpeg", {})
 
-        if ffmpeg.get("ok"):
+        if not changed("ffmpeg"):
+
+            pass
+
+        elif ffmpeg.get("ok"):
 
             _app_log("INFO", f"[posEye] ffmpeg: detected at {ffmpeg.get('path')}")
 
@@ -444,7 +475,11 @@ def _refresh_status_cache() -> None:
 
         docker = data.get("docker", {})
 
-        if docker.get("ok"):
+        if not changed("docker"):
+
+            pass
+
+        elif docker.get("ok"):
 
             _app_log("INFO", f"[posEye] Docker: Running {docker.get('version', '')}")
 
@@ -454,7 +489,11 @@ def _refresh_status_cache() -> None:
 
         nodeodm = data.get("nodeodm", {})
 
-        if nodeodm.get("ok"):
+        if not changed("nodeodm"):
+
+            pass
+
+        elif nodeodm.get("ok"):
 
             _app_log("INFO", f"[posEye] NodeODM: Connected at {nodeodm.get('url')}")
 
@@ -490,9 +529,9 @@ def health() -> dict:
 
     status = _status_snapshot()
 
-    terminal = {"ready", "error", "cancelled", "interrupted"}
+    not_running = {"ready", "error", "cancelled", "interrupted", "awaiting_gcp"}
 
-    active_jobs = sum(1 for j in store.jobs.values() if j.stage not in terminal)
+    active_jobs = sum(1 for j in store.jobs.values() if j.stage not in not_running)
 
     return {
 
@@ -531,8 +570,6 @@ def health() -> dict:
         },
 
         "pythonVersion": sys.version.split()[0],
-
-        "jobsDir": str(JOBS_ROOT),
 
         "activeJobs": active_jobs,
 
@@ -685,6 +722,12 @@ async def create_job(body: CreateJob) -> JobOut:
         raise HTTPException(400, f"SRT not found: {srt}")
 
 
+
+    free = shutil.disk_usage(JOBS_ROOT).free
+
+    if free < MIN_FREE_BYTES:
+
+        raise HTTPException(507, f"Only {free / 1e9:.1f} GB is free on the projects drive. Free at least {MIN_FREE_BYTES / 1e9:.0f} GB and try again.")
 
     if body.captureStart and body.captureEnd:
 
@@ -1218,7 +1261,7 @@ async def job_events(websocket: WebSocket, job_id: str) -> None:
 
     # Check authentication
 
-    if not API_TOKEN or token_val == API_TOKEN:
+    if not API_TOKEN or secrets.compare_digest((token_val or "").encode(), API_TOKEN.encode()):
 
         await websocket.accept(subprotocol=selected_subprotocol)
 

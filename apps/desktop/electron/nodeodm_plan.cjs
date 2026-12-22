@@ -32,7 +32,8 @@ function buildDockerRunArgs({
     "--name", containerName,
     "--label", `${MANAGED_LABEL_KEY}=${MANAGED_LABEL_VALUE}`,
     "--restart", "unless-stopped",
-    "-p", `${port}:3000`,
+    // NodeODM has no authentication, so it must never be reachable from the network.
+    "-p", `127.0.0.1:${port}:3000`,
   ];
   if (gpu) {
     args.push(
@@ -56,7 +57,7 @@ function isGpuLaunchError(err) {
 function containerMatchesTarget(container, { targetImage, gpu }) {
   if (!container || container.status !== "running") return false;
   const img = container.image || container.configImage || "";
-  if (img !== targetImage) return false;
+  if (img !== targetImage || container.publicPort) return false;
   return gpu ? Boolean(container.hasGpu) : !container.hasGpu;
 }
 
@@ -83,10 +84,10 @@ async function planNodeOdm(ops, opts = {}) {
   const existing = await ops.inspectContainer(containerName);
   if (existing && !isPosEyeManaged(existing, { cpuImage, gpuImage, containerName })) {
     const existingImg = existing.image || existing.configImage || "unknown";
-    throw new Error(
+    throw Object.assign(new Error(
       `Container '${containerName}' exists and is not managed by posEye (image: '${existingImg}'). ` +
-      `Refusing to remove an unmanaged container. Please stop or remove '${containerName}' manually.`,
-    );
+      `Refusing to remove an unmanaged container. Please stop or remove '${containerName}' manually, then select Retry setup.`,
+    ), { phase: "nodeodm_error" });
   }
 
   const gpuUsable = Boolean(gpuPreferred && (await ops.hostGpuUsable()));
@@ -155,6 +156,22 @@ async function planNodeOdm(ops, opts = {}) {
   }
 }
 
+/** Start or reuse the engine and wait until it answers; a reused container that stays silent is recreated once. */
+async function provisionNodeOdm(ops, opts = {}) {
+  const plan = await planNodeOdm(ops, opts);
+  try {
+    await ops.waitReady(plan);
+    return plan;
+  } catch (err) {
+    if (plan.action !== "reused") throw err;
+    if (ops.log) ops.log("warn", `Running NodeODM container did not respond (${err.message}); recreating it`);
+  }
+  await ops.removeContainer(opts.containerName || DEFAULT_CONTAINER_NAME);
+  const fresh = await planNodeOdm(ops, opts);
+  await ops.waitReady(fresh);
+  return fresh;
+}
+
 module.exports = {
   DEFAULT_CONTAINER_NAME,
   DEFAULT_CPU_IMAGE,
@@ -165,4 +182,5 @@ module.exports = {
   buildDockerRunArgs,
   isGpuLaunchError,
   planNodeOdm,
+  provisionNodeOdm,
 };

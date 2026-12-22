@@ -1,12 +1,10 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { EventEmitter } = require("node:events");
 const {
   PINNED_NODEODM_VERSION,
   PINNED_IMAGE,
   verifyNodeOdmInfo,
   evaluateContainerCompatibility,
-  pullDockerImage,
 } = require("../electron/main.cjs");
 
 test("verifyNodeOdmInfo - Exact Version Contract", () => {
@@ -90,19 +88,4 @@ test("evaluateContainerCompatibility - Production Container Identity & Reuse Hel
   const res7 = evaluateContainerCompatibility(undefined);
   assert.equal(res7.canReuse, false);
   assert.equal(res7.reason, "missing");
-});
-
-test("pullDockerImage - Timeout and Termination Handling", async () => {
-  const child = new EventEmitter();
-  const signals = [];
-  child.kill = (signal) => { signals.push(signal); queueMicrotask(() => child.emit("close")); };
-  const spawnProcess = (command, args) => {
-    assert.deepEqual([command, ...args], ["docker", "pull", PINNED_IMAGE]);
-    return child;
-  };
-  await assert.rejects(
-    pullDockerImage(PINNED_IMAGE, () => {}, { timeoutMs: 20, spawnProcess }),
-    /timed out/i
-  );
-  assert.deepEqual(signals, ["SIGTERM"]);
 });

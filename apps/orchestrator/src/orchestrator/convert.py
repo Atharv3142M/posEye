@@ -19,9 +19,8 @@ class ConvertError(RuntimeError):
 
 
 MAX_ZIP_FILES = 50_000
-MAX_ZIP_UNCOMPRESSED_BYTES = 10 * 1024 * 1024 * 1024  # 10 GB limit
-MAX_ZIP_FILE_BYTES = 2 * 1024 * 1024 * 1024  # 2 GB limit per individual file
-MAX_COMPRESSION_RATIO = 100.0  # Max 100:1 compression ratio to prevent zip bombs
+# A total bound stops zip bombs. Per-file size and ratio limits also rejected real output: large orthophotos, empty raster areas.
+MAX_ZIP_UNCOMPRESSED_BYTES = 100 * 1024**3
 
 
 def safe_extract_zip(archive_path: Path, dest_dir: Path) -> Path:
@@ -38,15 +37,16 @@ def safe_extract_zip(archive_path: Path, dest_dir: Path) -> Path:
 
     try:
         with zipfile.ZipFile(archive_path) as zf:
-            bad_crc = zf.testzip()
-            if bad_crc is not None:
-                raise ConvertError(f"Archive CRC check failed for member: {bad_crc}")
-
             members = zf.infolist()
             if len(members) > MAX_ZIP_FILES:
                 raise ConvertError(f"Zip archive exceeds maximum entry limit ({len(members)} > {MAX_ZIP_FILES})")
 
-            total_bytes = 0
+            limit = min(MAX_ZIP_UNCOMPRESSED_BYTES, shutil.disk_usage(dest_dir).free)
+            total_bytes = sum(m.file_size for m in members)
+            if total_bytes > limit:
+                raise ConvertError(
+                    f"Unpacking needs {total_bytes / 1e9:.1f} GB but the limit is {limit / 1e9:.1f} GB (free disk space or safety cap)"
+                )
             for m in members:
                 # Disallow encrypted members
                 if m.flag_bits & 0x1:
@@ -67,24 +67,16 @@ def safe_extract_zip(archive_path: Path, dest_dir: Path) -> Path:
                 if ".." in parts:
                     raise ConvertError(f"Illegal relative path or directory traversal detected in archive: {m.filename}")
 
-                total_bytes += m.file_size
-                if total_bytes > MAX_ZIP_UNCOMPRESSED_BYTES:
-                    raise ConvertError("Zip archive exceeds decompression safety limit (10 GB)")
-
-                if m.file_size > MAX_ZIP_FILE_BYTES:
-                    raise ConvertError(f"Archive entry {m.filename} exceeds single-file size limit (2 GB)")
-
-                if m.file_size > 1024 and m.compress_size > 0:
-                    ratio = m.file_size / m.compress_size
-                    if ratio > MAX_COMPRESSION_RATIO:
-                        raise ConvertError(f"Suspicious compression ratio ({ratio:.1f}:1) for entry: {m.filename}")
-
                 # Verify target resolution inside temp_dir
                 target = (temp_dir / raw_name).resolve()
                 try:
                     target.relative_to(temp_dir)
                 except ValueError:
                     raise ConvertError(f"Illegal relative path detected in archive: {m.filename}")
+
+            bad_crc = zf.testzip()
+            if bad_crc is not None:
+                raise ConvertError(f"Archive CRC check failed for member: {bad_crc}")
 
             # Extract into temp directory
             zf.extractall(temp_dir)

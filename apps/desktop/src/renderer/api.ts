@@ -130,35 +130,33 @@ export function formatLocalDateTime(isoStr: string | null | undefined): string {
   }
 }
 
+/** Setup state pushed by the Electron main process; progress is null unless the percentage is known. */
+export type EngineStatus = { phase: string; message: string; progress?: number | null };
+
 declare global {
   interface Window {
     dt?: {
       // File dialogs
       pickVideo:    () => Promise<string | null>;
       pickSrt:      () => Promise<string | null>;
-      pickGlb:      () => Promise<string | null>;
       pickGcp?:     () => Promise<string | null>;
       openJobFrames?: (jobId: string) => Promise<{ ok: boolean; error?: string }>;
-      saveFile:     (defaultName: string, ext: string) => Promise<string | null>;
       // Environment
-      env:          () => Promise<{ apiBase: string; apiToken?: string; packaged: boolean; version?: string }>;
-      envSync:      () => { apiBase: string; apiToken?: string; packaged: boolean; version?: string } | null;
-      // File utilities
-      readFile:     (filePath: string) => Promise<string | null>;
+      env:          () => Promise<{ apiBase: string; apiToken?: string; isPackaged: boolean; version?: string }>;
+      envSync:      () => { apiBase: string; apiToken?: string; isPackaged: boolean; version?: string } | null;
       saveAsset?:   (opts: { jobId: string; asset: string; defaultFilename?: string }) => Promise<{ ok: boolean; path?: string; canceled?: boolean; error?: string }>;
       pathForFile:  (file: File) => string;
       // Shell
       openExternal: (url: string) => Promise<void>;
       // Backend control
       getLogs:      () => Promise<Array<{ ts: string; level: string; message: string }>>;
-      getStatus:    () => Promise<{ phase: string; message: string }>;
+      getStatus:    () => Promise<EngineStatus>;
       retryEngineSetup?: () => Promise<{ ok: boolean; error?: string }>;
-      restartApi:   () => Promise<{ ok: boolean }>;
       getPrefs?:    () => Promise<{ gpu: boolean }>;
       setPrefs?:    (partial: { gpu?: boolean }) => Promise<{ gpu: boolean }>;
       // Events (returns unsubscribe fn)
       onAppLog:     (callback: (entry: { ts: string; level: string; message: string }) => void) => () => void;
-      onAppStatus?: (callback: (status: { phase: string; message: string }) => void) => () => void;
+      onAppStatus?: (callback: (status: EngineStatus) => void) => () => void;
     };
   }
 }

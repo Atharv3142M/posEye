@@ -30,8 +30,13 @@ const fs = require("node:fs");
 const net = require("node:net");
 const os = require("node:os");
 const crypto = require("node:crypto");
-const { waitForDocker, createEngineSetup } = require("./docker_startup.cjs");
-const { planNodeOdm, isPosEyeManaged, buildDockerRunArgs } = require("./nodeodm_plan.cjs");
+const { Readable } = require("node:stream");
+const { pipeline } = require("node:stream/promises");
+const { waitForDocker, createEngineSetup, withDockerOnPath, findDockerDesktop, pullImage, explainEngineError } = require("./docker_startup.cjs");
+const { planNodeOdm, provisionNodeOdm, isPosEyeManaged, buildDockerRunArgs } = require("./nodeodm_plan.cjs");
+
+// Also inherited by the orchestrator, which looks for docker on PATH too.
+if (process.platform === "win32") process.env.PATH = withDockerOnPath(process.env.PATH, process.env);
 
 // ─── Configuration ────────────────────────────────────────────────────────────
 const API_PORT = parseInt(process.env.DT_PORT || "8765", 10);
@@ -45,16 +50,20 @@ const APP_VERSION = (() => {
   }
 })();
 const NODEODM_URL = process.env.NODEODM_URL || "http://127.0.0.1:3000";
-const STARTUP_TIMEOUT_MS = 30000;      // orchestrator
+const STARTUP_TIMEOUT_MS = 120000;     // orchestrator: the first unpacked launch can sit in an antivirus scan
 const NODEODM_TIMEOUT_MS = 120000;     // NodeODM container start
+const NODEODM_REUSE_TIMEOUT_MS = 45000; // a container that is already running
+const LOW_DISK_GB = 20;
 
 // ─── State ────────────────────────────────────────────────────────────────────
 let mainWindow = null;
 let apiProc = null;
+let apiExited = false;
 let apiReadyForSetup = false;
+let servicesPromise = null;
+let quitConfirmed = false;
 let startupStatus = { phase: "starting", message: "Initializing…" };
 const appLog = [];   // circular log for IPC exposure
-const allowedFilePaths = new Set();
 let nodeOdmProvisionPromise = null;
 
 // ─── Logging ──────────────────────────────────────────────────────────────────
@@ -218,16 +227,25 @@ function runWithTimeout(cmd, args, timeoutMs, opts = {}) {
       clearTimeout(timer);
       if (timedOut) return;
       if (code === 0) resolve(out.trim());
-      else reject(new Error(err.trim() || out.trim() || `${cmd} exited with code ${code}`));
+      else reject(Object.assign(new Error(err.trim() || out.trim() || `${cmd} exited with code ${code}`), { code }));
     });
   });
 }
 
 async function isPortInUse(port) {
+  // Windows lets us bind 127.0.0.1 while another program holds the same port on 0.0.0.0, so try connecting first.
+  const answers = await new Promise((resolve) => {
+    const socket = net.connect({ port, host: "127.0.0.1", timeout: 1000 });
+    const done = (value) => { socket.destroy(); resolve(value); };
+    socket.once("connect", () => done(true));
+    socket.once("error", () => done(false));
+    socket.once("timeout", () => done(false));
+  });
+  if (answers) return true;
   return new Promise((resolve) => {
     const server = net.createServer();
     server.once("error", () => resolve(true));
-    server.once("listening", () => { server.close(); resolve(false); });
+    server.once("listening", () => { server.close(() => resolve(false)); });
     server.listen(port, "127.0.0.1");
   });
 }
@@ -235,81 +253,33 @@ async function isPortInUse(port) {
 // ─── System checks ────────────────────────────────────────────────────────────
 async function checkVirtualization() {
   try {
-    // If docker daemon is already running, virtualization is demonstrably active
-    if (await isDockerDaemonRunning()) return true;
-
-    // Check for detect-virtualization.ps1 script first
-    const scriptCandidates = [
-      path.join(repoRoot(), "scripts", "detect-virtualization.ps1"),
-      app.isPackaged ? path.join(path.dirname(process.resourcesPath), "scripts", "detect-virtualization.ps1") : null,
-      app.isPackaged ? path.join(process.resourcesPath, "scripts", "detect-virtualization.ps1") : null,
-    ].filter(Boolean);
-
-    for (const s of scriptCandidates) {
-      if (fs.existsSync(s)) {
-        try {
-          await runWithTimeout("powershell.exe", [
-            "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", s
-          ], 8000);
-          return true; // Exit code 0 means virtualization / hypervisor is present
-        } catch (err) {
-          const msg = String(err.message || "");
-          if (/exit code 2/i.test(msg) || /Enable Intel VT-x/i.test(msg)) {
-            return false;
-          }
-        }
-      }
-    }
-
-    // Inline fallback checking both HypervisorPresent and VirtualizationFirmwareEnabled
-    const out = await runWithTimeout("powershell.exe", [
+    await runWithTimeout("powershell.exe", [
       "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command",
-      "& { $h = (Get-CimInstance Win32_ComputerSystem).HypervisorPresent; if ($h) { 'HYPERVISOR_OK'; exit 0 }; $v = (Get-CimInstance Win32_Processor | Select-Object -First 1).VirtualizationFirmwareEnabled; if ($v) { 'FIRMWARE_OK'; exit 0 }; 'DISABLED'; exit 2 }",
+      "if ((Get-CimInstance Win32_ComputerSystem).HypervisorPresent -or (Get-CimInstance Win32_Processor | Select-Object -First 1).VirtualizationFirmwareEnabled) { exit 0 }; exit 2",
     ], 8000);
-    return /OK/i.test(out);
+    return true;
   } catch (err) {
-    const msg = String(err.message || "");
-    if (/exit code 2/i.test(msg)) return false;
-    return true; // assume enabled if WMI fails or times out
+    return err.code !== 2; // only an explicit "disabled" counts; a failed query proves nothing
   }
 }
 
-async function isDockerInstalled() {
-  try {
-    await runWithTimeout("docker", ["--version"], 5000);
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-async function isDockerDaemonRunning() {
-  try {
-    await runWithTimeout("docker", ["info"], 8000);
-    return true;
-  } catch {
-    return false;
-  }
-}
-
+/** Probe for waitForDocker. Windows-container mode never becomes ready by waiting, so it fails at once. */
 async function isDockerLinuxEngineReady(timeoutMs = 8000) {
-  try {
-    const out = await runWithTimeout("docker", ["info", "--format", "{{.OSType}}"], timeoutMs);
-    return out.trim() === "linux";
-  } catch {
-    return false;
+  const osType = await runWithTimeout("docker", ["info", "--format", "{{.OSType}}"], timeoutMs).catch(() => "");
+  if (osType === "windows") {
+    throw Object.assign(new Error(
+      "Docker is set to Windows containers. Right-click the Docker icon in the taskbar, choose “Switch to Linux containers”, then select Retry setup."
+    ), { phase: "docker_windows_mode" });
   }
+  return osType === "linux";
 }
 
 function tryStartDockerDesktop() {
-  const possiblePaths = [
-    path.join(process.env.ProgramFiles || "C:\\Program Files", "Docker", "Docker", "Docker Desktop.exe"),
-    path.join(process.env.LOCALAPPDATA || path.join(os.homedir(), "AppData", "Local"),
-      "Programs", "Docker", "Docker", "Docker Desktop.exe"),
-  ];
-  const executable = possiblePaths.find((candidate) => fs.existsSync(candidate));
+  // A custom install folder is only visible through its CLI on PATH: <root>/resources/bin/docker.exe
+  const nearCli = path.join(path.dirname(findOnPath("docker") || ""), "..", "..", "Docker Desktop.exe");
+  const executable = findDockerDesktop(process.env) || (fs.existsSync(nearCli) ? nearCli : null);
   if (!executable) {
-    log("warn", "Docker Desktop not found in standard locations");
+    log("warn", "Docker Desktop not found next to its command-line tool or in its standard folders");
     return;
   }
   log("info", "Launching Docker Desktop");
@@ -319,16 +289,26 @@ function tryStartDockerDesktop() {
 }
 
 async function ensureDocker() {
-  if (!(await isDockerInstalled())) {
+  if (!findOnPath("docker")) {
     throw Object.assign(new Error("Install Docker Desktop, then select Retry setup."), { phase: "docker_missing" });
   }
   if (!(await isDockerLinuxEngineReady())) {
     updateStatus("docker_starting", "Waiting for Docker’s Linux engine. Complete any Docker Desktop prompts.");
-    if (!(await isDockerDaemonRunning())) tryStartDockerDesktop();
-    const ready = await waitForDocker({ probe: isDockerLinuxEngineReady, sleep });
+    tryStartDockerDesktop();
+    const virtualization = await checkVirtualization();
+    const ready = await waitForDocker({
+      probe: isDockerLinuxEngineReady,
+      sleep,
+      ...(virtualization ? {} : { timeoutMs: 45000 }),
+    });
+    if (!ready && !virtualization) {
+      throw Object.assign(new Error(
+        "Hardware virtualization is turned off, so Docker cannot start. Enable Intel VT-x or AMD-V (SVM) in the BIOS/UEFI settings, restart Windows, then open posEye again."
+      ), { phase: "virtualization_disabled" });
+    }
     if (!ready) {
       throw Object.assign(new Error(
-        "Docker’s Linux engine did not become ready. Finish any Docker or WSL setup, switch to Linux containers if needed, then select Retry setup."
+        "Docker’s Linux engine did not become ready. Finish any Docker or WSL setup, then select Retry setup."
       ), { phase: "docker_stopped" });
     }
   }
@@ -340,67 +320,6 @@ async function ensureDocker() {
 function jobFramesDir(jobsDir, jobId) {
   if (typeof jobId !== "string" || !/^[a-f0-9]{12}$/.test(jobId)) return null;
   return path.join(jobsDir, jobId, "extract", "frames");
-}
-
-function registerAllowedPath(p) {
-  if (p && typeof p === "string") {
-    try {
-      const resolved = path.resolve(p);
-      allowedFilePaths.add(resolved);
-      if (fs.existsSync(resolved)) {
-        allowedFilePaths.add(fs.realpathSync(resolved));
-      }
-    } catch {}
-  }
-}
-
-function isPathAllowed(targetPath, { allowedPaths = allowedFilePaths, jobsDir = null } = {}) {
-  if (!targetPath || typeof targetPath !== "string") return false;
-  try {
-    const resolved = path.resolve(targetPath);
-    let realTarget = resolved;
-    if (fs.existsSync(resolved)) {
-      realTarget = fs.realpathSync(resolved);
-    }
-
-    // 1. Check against explicitly registered paths (set only by native dialogs or orchestrator downloads)
-    if (allowedPaths) {
-      if (allowedPaths.has(resolved) || allowedPaths.has(realTarget)) {
-        return true;
-      }
-    }
-
-    // 2. Check containment within jobsDir
-    if (jobsDir) {
-      const resolvedJobsDir = path.resolve(jobsDir);
-      let realJobsDir = resolvedJobsDir;
-      if (fs.existsSync(resolvedJobsDir)) {
-        realJobsDir = fs.realpathSync(resolvedJobsDir);
-      }
-
-      // Check lexical relative containment
-      const relToResolved = path.relative(resolvedJobsDir, resolved);
-      const isLexicallyContained =
-        !relToResolved.startsWith("..") &&
-        !path.isAbsolute(relToResolved) &&
-        relToResolved !== "";
-
-      // Check realpath relative containment to prevent symlink escapes
-      const relToReal = path.relative(realJobsDir, realTarget);
-      const isRealContained =
-        !relToReal.startsWith("..") &&
-        !path.isAbsolute(relToReal) &&
-        relToReal !== "";
-
-      if (isLexicallyContained && isRealContained) {
-        return true;
-      }
-    }
-
-    return false;
-  } catch {
-    return false;
-  }
 }
 
 function resolveAppAssetPath(reqUrl, distDir) {
@@ -606,62 +525,6 @@ async function waitForUrl(url, ms = 60000, label = "service") {
   throw new Error(`${label} did not become ready within ${Math.round(ms / 1000)}s (${url}). Last error: ${lastError}`);
 }
 
-function pullDockerImage(imageTag, onProgress, { timeoutMs = 600000, spawnProcess = spawn } = {}) {
-  return new Promise((resolve, reject) => {
-    const child = spawnProcess("docker", ["pull", imageTag], { windowsHide: true });
-    let lastOut = "";
-    let errOut = "";
-    let isSettled = false;
-
-    const timer = setTimeout(() => {
-      if (isSettled) return;
-      isSettled = true;
-      try {
-        child.kill("SIGTERM");
-        const forceStop = setTimeout(() => {
-          try { child.kill("SIGKILL"); } catch {}
-        }, 3000);
-        forceStop.unref();
-        child.once("close", () => clearTimeout(forceStop));
-      } catch {}
-      reject(new Error(`docker pull ${imageTag} timed out after ${Math.round(timeoutMs / 1000)}s`));
-    }, timeoutMs);
-
-    child.stdout?.on("data", (chunk) => {
-      const text = chunk.toString();
-      const lines = text.split("\n").map((l) => l.trim()).filter(Boolean);
-      for (const trimmed of lines) {
-        lastOut = trimmed;
-        if (onProgress) onProgress(trimmed);
-      }
-    });
-
-    child.stderr?.on("data", (chunk) => {
-      const text = chunk.toString();
-      errOut += text;
-      const lines = text.split("\n").map((l) => l.trim()).filter(Boolean);
-      for (const trimmed of lines) {
-        if (onProgress) onProgress(trimmed);
-      }
-    });
-
-    child.on("error", (err) => {
-      if (isSettled) return;
-      isSettled = true;
-      clearTimeout(timer);
-      reject(new Error(`docker pull failed: ${err.message}`));
-    });
-
-    child.on("close", (code) => {
-      if (isSettled) return;
-      isSettled = true;
-      clearTimeout(timer);
-      if (code === 0) resolve();
-      else reject(new Error(errOut.trim() || lastOut || `docker pull exited with code ${code}`));
-    });
-  });
-}
-
 async function ensureNodeOdm() {
   if (nodeOdmProvisionPromise) {
     return nodeOdmProvisionPromise;
@@ -691,6 +554,7 @@ async function inspectDockerContainer(name) {
       imageId: data?.Image || "",
       labels: data?.Config?.Labels || {},
       hasGpu: /gpu|nvidia/i.test(deviceRequests) || /nvidia/i.test(runtime),
+      publicPort: Object.values(data?.HostConfig?.PortBindings || {}).flat().some((b) => b && b.HostIp !== "127.0.0.1"),
     };
   } catch {
     return null;
@@ -726,6 +590,11 @@ async function _ensureNodeOdmInternal() {
   await ensureDocker();
   updateStatus("nodeodm_starting", "Checking the pinned NodeODM image…");
 
+  // Find a port conflict before a multi-gigabyte download, not after it.
+  if ((await inspectDockerContainer("poseye-nodeodm"))?.status !== "running" && (await isPortInUse(3000))) {
+    throw Object.assign(new Error("Port 3000 is used by another program or reserved by Windows. Free it, then select Retry setup."), { phase: "port_conflict" });
+  }
+
   let tarAttempted = false;
   const ops = {
     log,
@@ -760,7 +629,7 @@ async function _ensureNodeOdmInternal() {
           log("info", `Loading NodeODM image from offline archive ${tar} (this may take 1-2 minutes)...`);
           updateStatus("nodeodm_loading", "Loading NodeODM image from offline archive (this may take 1-2 minutes)...");
           try {
-            await runWithTimeout("docker", ["load", "-i", tar], 300000);
+            await runWithTimeout("docker", ["load", "-i", tar], 1800000);
             log("info", "NodeODM image loaded from tar");
             return true;
           } catch (e) {
@@ -771,11 +640,27 @@ async function _ensureNodeOdmInternal() {
       return false;
     },
     pullImage: async (image) => {
-      log("info", `NodeODM image not found locally. Initiating docker pull for ${image}...`);
-      updateStatus("nodeodm_pulling", `Downloading NodeODM image (${image})...`);
-      await pullDockerImage(image, (progress) => {
-        updateStatus("nodeodm_pulling", `Pulling NodeODM: ${progress}`);
-      }, { timeoutMs: 600000 });
+      log("info", `NodeODM image not found locally. Downloading ${image}...`);
+      const endpoint = await run("docker", ["context", "inspect", "--format", "{{.Endpoints.docker.Host}}"]);
+      const disk = fs.statfsSync(process.env.LOCALAPPDATA || os.homedir());
+      const freeGb = (disk.bavail * disk.bsize) / 1e9;
+      const lowDisk = freeGb < LOW_DISK_GB ? ` Only ${freeGb.toFixed(0)} GB is free on this drive; the download may not fit.` : "";
+      updateStatus("nodeodm_pulling", `Downloading the reconstruction engine (first run only).${lowDisk}`);
+      let lastUpdate = 0;
+      await pullImage({
+        endpoint,
+        image,
+        onProgress: ({ downloaded, total, percent }) => {
+          if (Date.now() - lastUpdate < 500) return;
+          lastUpdate = Date.now();
+          const gb = (n) => (n / 1e9).toFixed(2);
+          updateStatus("nodeodm_pulling", (percent === null
+            ? `Downloading the reconstruction engine: ${gb(downloaded)} GB so far.`
+            : percent < 100
+            ? `Downloading the reconstruction engine: ${gb(downloaded)} of ${gb(total)} GB.`
+            : "Unpacking the reconstruction engine. This can take several minutes.") + lowDisk, percent);
+        },
+      });
       log("info", `Successfully pulled ${image}`);
     },
     removeContainer: async (name) => {
@@ -794,66 +679,41 @@ async function _ensureNodeOdmInternal() {
       updateStatus("nodeodm_starting", `Starting NodeODM container using ${image}...`);
       await run("docker", args);
     },
+    waitReady: async ({ action }) => {
+      updateStatus("nodeodm_waiting", "Waiting for the reconstruction engine to respond…");
+      await waitForUrl(`${NODEODM_URL}/info`, action === "reused" ? NODEODM_REUSE_TIMEOUT_MS : NODEODM_TIMEOUT_MS, "NodeODM");
+      const info = await (await fetch(`${NODEODM_URL}/info`)).json().catch(() => null);
+      if (!verifyNodeOdmInfo(info)) {
+        throw new Error(`NodeODM container ready but returned invalid or incompatible version: ${JSON.stringify(info)}`);
+      }
+      log("info", `NodeODM is ready (version: ${info.version})`);
+    },
   };
 
-  let plan;
-  try {
-    plan = await planNodeOdm(ops, {
-      gpuPreferred: Boolean(readPrefs().gpu),
-      cpuImage: PINNED_CPU_IMAGE,
-      gpuImage: PINNED_GPU_IMAGE,
-      containerName: "poseye-nodeodm",
-    });
-  } catch (err) {
-    const msg = String(err && err.message ? err.message : err);
-    if (/not managed by posEye/i.test(msg)) {
-      updateStatus("nodeodm_error", msg);
-      throw err;
-    }
-    if (/port is already allocated|bind|address already in use/i.test(msg)) {
-      log("warn", "Port 3000 already in use - checking if NodeODM is responding...");
-      try {
-        await waitForUrl(`${NODEODM_URL}/info`, 10000, "NodeODM on existing port");
-        const infoRes = await fetch(`${NODEODM_URL}/info`);
-        const info = await infoRes.json().catch(() => null);
-        if (verifyNodeOdmInfo(info)) {
-          log("info", `NodeODM is already running on port 3000 (version: ${info.version})`);
-          return true;
-        }
-      } catch {}
-      throw new Error(
-        "Port 3000 is occupied by an incompatible process or container.\n\n" +
-        "Please free port 3000 or configure NODEODM_URL to point to your NodeODM instance."
-      );
-    }
-    if (/docker pull|not found/i.test(msg)) {
-      const offlineMsg = (
-        `Offline NodeODM image not found and automatic pull failed: ${msg}. ` +
-        `Ensure network connectivity and run: docker pull ${PINNED_CPU_IMAGE}, or load an offline archive with: docker load -i <path-to-nodeodm.tar>`
-      );
-      updateStatus("nodeodm_offline", offlineMsg);
-      log("error", offlineMsg);
-      throw new Error(offlineMsg);
-    }
-    throw new Error(`Could not start NodeODM container: ${msg}`);
-  }
-
+  const plan = await provisionNodeOdm(ops, {
+    gpuPreferred: Boolean(readPrefs().gpu),
+    cpuImage: PINNED_CPU_IMAGE,
+    gpuImage: PINNED_GPU_IMAGE,
+    containerName: "poseye-nodeodm",
+  });
   log(
     "info",
     `NodeODM plan result: action=${plan.action}, image=${plan.image}, gpu=${plan.gpu}` +
     (plan.reason ? `, reason=${plan.reason}` : "")
   );
-
-  log("info", "Waiting for NodeODM container to become ready...");
-  updateStatus("nodeodm_waiting", "Waiting for NodeODM container /info to respond...");
-  await waitForUrl(`${NODEODM_URL}/info`, NODEODM_TIMEOUT_MS, "NodeODM");
-  const infoRes = await fetch(`${NODEODM_URL}/info`);
-  const infoData = await infoRes.json().catch(() => ({}));
-  if (!verifyNodeOdmInfo(infoData)) {
-    throw new Error(`NodeODM container ready but returned invalid or incompatible version: ${JSON.stringify(infoData)}`);
-  }
-  log("info", `NodeODM is ready (version: ${infoData.version || "unknown"})`);
   return true;
+}
+
+/** Write to a temporary file beside the target, so a failed export never damages the file it would replace. */
+async function saveStream(destination, body) {
+  const partial = `${destination}.${process.pid}.part`;
+  try {
+    await pipeline(Readable.fromWeb(body), fs.createWriteStream(partial));
+    await fs.promises.rename(partial, destination);
+  } catch (err) {
+    await fs.promises.rm(partial, { force: true });
+    throw err;
+  }
 }
 
 // ─── Python API ───────────────────────────────────────────────────────────────
@@ -918,7 +778,13 @@ function wireApiLogs(child) {
   child.on("error", (e) => log("error", `API process error: ${e.message}`));
   child.on("close", (code) => {
     log(code === 0 ? "info" : "error", `API process exited with code ${code}`);
-    if (apiProc === child) apiProc = null;
+    if (apiProc !== child) return;
+    apiProc = null;
+    apiExited = true;
+    if (apiReadyForSetup && !quitConfirmed) {
+      apiReadyForSetup = false;
+      updateStatus("api_error", "The processing service stopped unexpectedly. Select Retry setup to restart it. Finished projects are safe.");
+    }
   });
 }
 
@@ -976,6 +842,7 @@ async function killProcessOnPort(port) {
 }
 
 async function startApi() {
+  apiExited = false;
   if (await isPortInUse(API_PORT)) {
     // Check if port is already served by an orchestrator with our current session token
     try {
@@ -1063,6 +930,7 @@ async function waitForApi() {
   const start = Date.now();
   let lastError = "";
   while (Date.now() - start < STARTUP_TIMEOUT_MS) {
+    if (apiExited) throw new Error("The processing service exited during startup; see Logs for its output");
     try {
       const res = await fetch(`${API_BASE}/health`);
       if (res.ok) {
@@ -1084,9 +952,9 @@ async function waitForApi() {
 }
 
 // ─── Status management ────────────────────────────────────────────────────────
-function updateStatus(phase, message) {
-  startupStatus = { phase, message };
-  log("info", `[Status: ${phase}] ${message}`);
+function updateStatus(phase, message, progress = null) {
+  if (progress === null || phase !== startupStatus.phase) log("info", `[Status: ${phase}] ${message}`);
+  startupStatus = { phase, message, progress };
   if (mainWindow && !mainWindow.isDestroyed()) {
     mainWindow.webContents.send("app-status", startupStatus);
   }
@@ -1108,6 +976,7 @@ function createWindow() {
       preload: path.join(__dirname, "preload.cjs"),
       contextIsolation: true,
       nodeIntegration: false,
+      sandbox: true,
       additionalArguments: [
         `--poseye-api-base=${API_BASE}`,
         `--poseye-api-token=${API_TOKEN}`,
@@ -1152,20 +1021,72 @@ function createWindow() {
     mainWindow.loadURL("poseye://app/index.html");
   }
 
+  mainWindow.on("close", (event) => {
+    if (quitConfirmed) return;
+    event.preventDefault();
+    void confirmQuit();
+  });
+  mainWindow.on("session-end", () => { quitConfirmed = true; });
   mainWindow.on("closed", () => { mainWindow = null; });
+  let lastReload = 0;
+  mainWindow.webContents.on("render-process-gone", (_event, { reason }) => {
+    if (reason === "clean-exit" || quitConfirmed) return;
+    writeCrashDump("renderer", reason);
+    log("error", `The window's renderer stopped (${reason})`);
+    if (Date.now() - lastReload > 30000) {
+      lastReload = Date.now();
+      mainWindow?.webContents.reload();
+    }
+  });
   mainWindow.webContents.on("did-fail-load", (e, errCode, errDesc) => {
     log("error", `Window load failed: ${errCode} ${errDesc}`);
   });
 }
 
+/** Quitting kills a running reconstruction, which cannot be resumed, so ask first. */
+async function confirmQuit() {
+  if (confirmQuit.open) return;
+  confirmQuit.open = true;
+  const request = { headers: { Authorization: `Bearer ${API_TOKEN}` } };
+  try {
+    // A job paused for GCPs survives a restart; every other unfinished job does not.
+    const finished = ["ready", "error", "cancelled", "interrupted", "awaiting_gcp"];
+    const jobs = await fetch(`${API_BASE}/jobs`, { ...request, signal: AbortSignal.timeout(2000) }).then((r) => r.json()).catch(() => []);
+    const running = Array.isArray(jobs) ? jobs.filter((job) => !finished.includes(job.stage)) : [];
+    if (running.length) {
+      const { response } = await dialog.showMessageBox(mainWindow, {
+        type: "warning",
+        buttons: ["Keep processing", "Stop and quit"],
+        defaultId: 0,
+        cancelId: 0,
+        message: running.length === 1 ? `“${running[0].name}” is still processing.` : `${running.length} projects are still processing.`,
+        detail: "Quitting stops the reconstruction. It cannot be resumed and would have to start again from the video.",
+      });
+      if (response === 0) return;
+      // Cancel first, or the engine would keep computing in Docker after posEye closes.
+      await Promise.allSettled(running.map((job) =>
+        fetch(`${API_BASE}/jobs/${job.id}/cancel`, { ...request, method: "POST", signal: AbortSignal.timeout(5000) })));
+    }
+    quitConfirmed = true;
+    mainWindow?.close();
+  } finally {
+    confirmQuit.open = false;
+  }
+}
+
 // ─── Background Service Initialization ────────────────────────────────────────
 const setupEngine = createEngineSetup({
-  provision: ensureNodeOdm,
+  provision: () => ensureNodeOdm().catch((err) => { throw explainEngineError(err); }),
   updateStatus,
   onError: (message) => log("warn", `Engine setup: ${message}`),
 });
 
-async function initializeServices() {
+function initializeServices() {
+  servicesPromise ||= startServices().finally(() => { servicesPromise = null; });
+  return servicesPromise;
+}
+
+async function startServices() {
   const startupStart = Date.now();
   updateStatus("api", "Starting orchestrator backend…");
 
@@ -1178,21 +1099,12 @@ async function initializeServices() {
     updateStatus("api_ready", "Orchestrator backend ready");
   } catch (e) {
     log("error", `Orchestrator startup failed: ${e.message}`);
-    updateStatus("api_error", `Orchestrator failed: ${e.message}`);
-    return;
+    updateStatus("api_error", `The processing service could not start: ${e.message}`);
+    return { ok: false, error: e.message };
   }
 
-  // 2. Hardware virtualization check
-  try {
-    const virtOk = await checkVirtualization();
-    if (!virtOk) {
-      log("warn", "Hardware virtualization may be disabled in BIOS/UEFI");
-    }
-  } catch (e) {
-    log("warn", `Virtualization check failed: ${e.message}`);
-  }
-
-  await setupEngine();
+  // 2. Docker and NodeODM
+  return setupEngine();
 }
 
 // ─── App lifecycle ────────────────────────────────────────────────────────────
@@ -1223,7 +1135,16 @@ if (process.platform === "win32" && app?.setAppUserModelId) {
   app.setAppUserModelId("org.icarus.poseye");
 }
 
-if (app?.whenReady && !process.env.POSEYE_SKIP_AUTOSTART) {
+const autostart = Boolean(app?.whenReady) && !process.env.POSEYE_SKIP_AUTOSTART;
+if (autostart && !app.requestSingleInstanceLock()) {
+  // A second copy would reclaim port 8765 by killing the first copy's orchestrator in the middle of a job.
+  app.quit();
+} else if (autostart) {
+app.on("second-instance", () => {
+  if (!mainWindow) return;
+  if (mainWindow.isMinimized()) mainWindow.restore();
+  mainWindow.focus();
+});
 app.whenReady().then(async () => {
   log("info", `posEye starting — Electron ${process.versions.electron}, Node ${process.versions.node}`);
   log("info", `Platform: ${process.platform} ${process.arch}`);
@@ -1272,20 +1193,6 @@ app.whenReady().then(async () => {
   }
 
   // ── IPC Handlers ──────────────────────────────────────────────────────────
-  ipcMain.on("env:sync", (e) => {
-    if (!isTrustedSender(e)) {
-      log("warn", "Rejected unauthorized env:sync invocation");
-      e.returnValue = null;
-      return;
-    }
-    e.returnValue = {
-      apiBase: API_BASE,
-      apiToken: API_TOKEN,
-      packaged: app.isPackaged,
-      version: app.getVersion(),
-    };
-  });
-
   ipcMain.handle("dialog:video", async (e) => {
     if (!isTrustedSender(e)) return null;
     const res = await dialog.showOpenDialog(mainWindow, {
@@ -1293,11 +1200,7 @@ app.whenReady().then(async () => {
       filters: [{ name: "Video files", extensions: ["mp4", "mov", "mkv", "avi", "m4v", "mts", "mp2t"] }],
       properties: ["openFile"],
     });
-    if (!res.canceled && res.filePaths[0]) {
-      registerAllowedPath(res.filePaths[0]);
-      return res.filePaths[0];
-    }
-    return null;
+    return res.canceled ? null : res.filePaths[0] || null;
   });
 
   ipcMain.handle("dialog:srt", async (e) => {
@@ -1307,25 +1210,7 @@ app.whenReady().then(async () => {
       filters: [{ name: "SRT telemetry", extensions: ["srt"] }],
       properties: ["openFile"],
     });
-    if (!res.canceled && res.filePaths[0]) {
-      registerAllowedPath(res.filePaths[0]);
-      return res.filePaths[0];
-    }
-    return null;
-  });
-
-  ipcMain.handle("dialog:glb", async (e) => {
-    if (!isTrustedSender(e)) return null;
-    const res = await dialog.showOpenDialog(mainWindow, {
-      title: "Open 3D model (GLB)",
-      filters: [{ name: "glTF Binary", extensions: ["glb"] }],
-      properties: ["openFile"],
-    });
-    if (!res.canceled && res.filePaths[0]) {
-      registerAllowedPath(res.filePaths[0]);
-      return res.filePaths[0];
-    }
-    return null;
+    return res.canceled ? null : res.filePaths[0] || null;
   });
 
   ipcMain.handle("dialog:gcp", async (e) => {
@@ -1335,11 +1220,7 @@ app.whenReady().then(async () => {
       filters: [{ name: "GCP list", extensions: ["txt"] }],
       properties: ["openFile"],
     });
-    if (!res.canceled && res.filePaths[0]) {
-      registerAllowedPath(res.filePaths[0]);
-      return res.filePaths[0];
-    }
-    return null;
+    return res.canceled ? null : res.filePaths[0] || null;
   });
 
   // Opens a job's staged frames folder so the operator can tag GCPs in an external tool.
@@ -1352,31 +1233,6 @@ app.whenReady().then(async () => {
     return err ? { ok: false, error: err } : { ok: true };
   });
 
-  ipcMain.handle("dialog:save", async (e, defaultName, ext) => {
-    if (!isTrustedSender(e)) return null;
-    const res = await dialog.showSaveDialog(mainWindow, {
-      defaultPath: defaultName || "export",
-      filters: [{ name: ext?.toUpperCase() || "File", extensions: [ext || "*"] }],
-    });
-    if (!res.canceled && res.filePath) {
-      registerAllowedPath(res.filePath);
-      return res.filePath;
-    }
-    return null;
-  });
-
-
-
-  ipcMain.handle("env", (e) => {
-    if (!isTrustedSender(e)) return null;
-    return {
-      apiBase: API_BASE,
-      apiToken: API_TOKEN,
-      packaged: app.isPackaged,
-      version: app.getVersion(),
-    };
-  });
-
   ipcMain.handle("prefs:get", (e) => {
     if (!isTrustedSender(e)) return { gpu: true };
     return readPrefs();
@@ -1387,26 +1243,6 @@ app.whenReady().then(async () => {
     const next = {};
     if (partial && typeof partial.gpu === "boolean") next.gpu = partial.gpu;
     return writePrefs(next);
-  });
-
-  ipcMain.handle("read:file", (e, filePath) => {
-    if (!isTrustedSender(e)) return null;
-    if (!filePath || typeof filePath !== "string") return null;
-    const jobsDir = path.join(app.getPath("userData"), "jobs");
-    if (!isPathAllowed(filePath, { allowedPaths: allowedFilePaths, jobsDir })) {
-      log("warn", `Blocked unauthorized read:file access: ${filePath}`);
-      return null;
-    }
-    try {
-      const resolved = path.resolve(filePath);
-      if (!fs.existsSync(resolved)) return null;
-      const stat = fs.statSync(resolved);
-      if (!stat.isFile()) return null;
-      return fs.readFileSync(resolved);
-    } catch (err) {
-      log("error", `read:file failed for ${filePath}: ${err.message}`);
-      return null;
-    }
   });
 
   ipcMain.handle("asset:save", async (e, { jobId, asset, defaultFilename } = {}) => {
@@ -1428,7 +1264,6 @@ app.whenReady().then(async () => {
     }
 
     const destinationPath = res.filePath;
-    registerAllowedPath(destinationPath);
 
     try {
       const assetUrl = `${API_BASE}/jobs/${encodeURIComponent(jobId)}/assets/${encodeURIComponent(safeAsset)}`;
@@ -1442,23 +1277,11 @@ app.whenReady().then(async () => {
         throw new Error(`Orchestrator returned HTTP ${response.status}: ${response.statusText}`);
       }
 
-      const fileStream = fs.createWriteStream(destinationPath);
-      const { Readable } = require("node:stream");
-      const stream = Readable.fromWeb(response.body);
-      await new Promise((resolve, reject) => {
-        stream.pipe(fileStream);
-        fileStream.on("finish", resolve);
-        fileStream.on("error", reject);
-        stream.on("error", reject);
-      });
-
+      await saveStream(destinationPath, response.body);
       log("info", `Asset saved successfully to: ${destinationPath}`);
       return { ok: true, path: destinationPath };
     } catch (err) {
       log("error", `Failed to save asset ${safeAsset}: ${err.message}`);
-      try {
-        if (fs.existsSync(destinationPath)) fs.unlinkSync(destinationPath);
-      } catch {}
       return { ok: false, error: err.message };
     }
   });
@@ -1489,20 +1312,8 @@ app.whenReady().then(async () => {
   });
 
   ipcMain.handle("retry:engine-setup", (e) => {
-    if (!isTrustedSender(e) || !apiReadyForSetup) return { ok: false, error: "Backend not ready" };
-    return setupEngine();
-  });
-
-  // Restart the API process
-  ipcMain.handle("restart:api", async (e) => {
-    if (!isTrustedSender(e)) return { ok: false };
-    if (apiProc && !apiProc.killed) {
-      apiProc.kill();
-      await sleep(1000);
-    }
-    await startApi();
-    await waitForApi();
-    return { ok: true };
+    if (!isTrustedSender(e)) return { ok: false, error: "Unauthorized" };
+    return apiReadyForSetup ? setupEngine() : initializeServices();
   });
 
   // Create UI window immediately without waiting for heavy background tasks
@@ -1515,7 +1326,7 @@ app.whenReady().then(async () => {
 });
 
 // ── Shutdown ─────────────────────────────────────────────────────────────────
-app.on("before-quit", () => {
+app.on("will-quit", () => {
   log("info", "Shutting down…");
   if (apiProc && !apiProc.killed) {
     log("info", "Stopping orchestrator process tree");
@@ -1575,14 +1386,12 @@ module.exports = {
   PINNED_GPU_IMAGE,
   PINNED_IMAGE,
   validateSender,
-  isPathAllowed,
-  registerAllowedPath,
   jobFramesDir,
   resolveAppAssetPath,
   verifyNodeOdmInfo,
   evaluateContainerCompatibility,
-  allowedFilePaths,
-  pullDockerImage,
+  isPortInUse,
+  saveStream,
   ensureNodeOdm,
   planNodeOdm,
   isPosEyeManaged,

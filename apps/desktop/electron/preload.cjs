@@ -23,17 +23,14 @@ contextBridge.exposeInMainWorld("dt", {
   // File dialogs
   pickVideo:    () => ipcRenderer.invoke("dialog:video"),
   pickSrt:      () => ipcRenderer.invoke("dialog:srt"),
-  pickGlb:      () => ipcRenderer.invoke("dialog:glb"),
   pickGcp:      () => ipcRenderer.invoke("dialog:gcp"),
   openJobFrames: (jobId) => ipcRenderer.invoke("open:job-frames", jobId),
-  saveFile:     (defaultName, ext) => ipcRenderer.invoke("dialog:save", defaultName, ext),
 
   // Environment / config - instant synchronous access with zero race conditions
   env:          () => Promise.resolve(envData),
   envSync:      () => envData,
 
   // File utilities
-  readFile:     (filePath) => ipcRenderer.invoke("read:file", filePath),
   saveAsset:    (opts) => ipcRenderer.invoke("asset:save", opts),
   pathForFile:  (file) => webUtils.getPathForFile(file),
 
@@ -44,7 +41,6 @@ contextBridge.exposeInMainWorld("dt", {
   getLogs:      () => ipcRenderer.invoke("get:logs"),
   getStatus:    () => ipcRenderer.invoke("get:status"),
   retryEngineSetup: () => ipcRenderer.invoke("retry:engine-setup"),
-  restartApi:   () => ipcRenderer.invoke("restart:api"),
   getPrefs:     () => ipcRenderer.invoke("prefs:get"),
   setPrefs:     (partial) => ipcRenderer.invoke("prefs:set", partial),
 
