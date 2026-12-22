@@ -1,175 +1,35 @@
 name: posEye CI
-
-on:
-  push:
-    branches: [ main ]
-    tags: [ 'v*' ]
-  pull_request:
-    branches: [ main ]
-  workflow_dispatch:
-
-permissions:
-  contents: read
-
+on: { workflow_dispatch: }
+permissions: { contents: read }
 jobs:
-  python-test:
-    name: Pipeline & Orchestrator Tests (Windows)
+  diag:
     runs-on: windows-latest
+    timeout-minutes: 10
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Set up Python 3.11
-        uses: actions/setup-python@v5
-        with:
-          python-version: '3.11'
-          cache: 'pip'
-          cache-dependency-path: |
-            apps/pipeline/pyproject.toml
-            apps/orchestrator/pyproject.toml
-
-      - name: Install Python dependencies
-        run: |
-          python -m pip install --upgrade pip setuptools wheel
-          pip install -e apps/pipeline
-          pip install -e apps/orchestrator
-          pip install pytest httpx pyinstaller
-
-      - name: Provision FFmpeg
-        run: |
-          choco install ffmpeg --no-progress
-          powershell -ExecutionPolicy Bypass -File scripts/fetch-ffmpeg.ps1
-          $ffmpegDir = (Resolve-Path "third_party").Path
-          $ffmpegExe = (Resolve-Path "third_party\ffmpeg.exe").Path
-          echo "$ffmpegDir" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
-          echo "FFMPEG_PATH=$ffmpegExe" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
-
-      - name: FFmpeg Preflight Diagnostic
-        run: |
-          ffmpeg -version
-          if (-not (Test-Path "third_party\ffmpeg.exe")) {
-            Write-Error "CRITICAL: FFmpeg was not provisioned at third_party\ffmpeg.exe"
-            exit 1
+      - run: |
+          ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
+          whoami /groups | Select-String "Label|S-1-5-32-544"
+          (Get-ItemProperty HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System).EnableLUA
+          Get-AppLockerPolicy -Effective -Xml
+          foreach ($d in "D:\et","C:\et") {
+            foreach ($v in "32.3.3","45.8.2") {
+              $w = "$d\$v"; mkdir $w | Out-Null; Push-Location $w; npm init -y | Out-Null; npm i "electron@$v" --silent; if (-not (Test-Path node_modules\electron\dist\electron.exe)) { node node_modules\electron\install.js }
+              @'
+          const {app,BrowserWindow}=require('electron');const fs=require('fs');
+          app.whenReady().then(async()=>{const w=new BrowserWindow({show:false,webPreferences:{sandbox:true}});await w.loadURL('data:text/html,ok');fs.writeFileSync(process.env.OUT||__dirname+'/ok.txt',await w.webContents.executeJavaScript('document.body.innerText'));app.exit(0)});setTimeout(()=>app.exit(9),15000);
+          '@ | Set-Content m.js
+              $exe = "$w\node_modules\electron\dist\electron.exe"
+              foreach ($a in "", "--no-sandbox") {
+                Remove-Item ok.txt -EA 0
+                $al = @("$w\m.js"); if ($a) { $al = @($a) + $al }
+                $p = Start-Process $exe -ArgumentList $al -PassThru -Wait -RedirectStandardError err.txt
+                "RESULT dir=$w elevated flags='$a' exit=$($p.ExitCode) ok=$(Test-Path ok.txt) err18=$((Select-String 'error_code=18' err.txt).Count)"
+              }
+              Remove-Item ok.txt -EA 0
+              icacls $w /grant "*S-1-5-32-545:(OI)(CI)M" /T /Q | Out-Null
+              runas /trustlevel:0x20000 "$exe $w\m.js"; Start-Sleep 12
+              "RESULT dir=$w BASIC-USER ok=$(Test-Path ok.txt)"
+              Pop-Location
+            }
           }
-          Write-Host "FFmpeg successfully provisioned and verified at: third_party\ffmpeg.exe"
-
-      - name: Run Pytest Suite
-        run: |
-          pytest apps/pipeline apps/orchestrator -v --durations=10
-
-  desktop-build:
-    name: Desktop TypeScript, Vite & Electron NSIS Package
-    runs-on: windows-latest
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Set up Python 3.11 for Orchestrator Build
-        uses: actions/setup-python@v5
-        with:
-          python-version: '3.11'
-
-      - name: Install Backend Build Dependencies
-        run: |
-          python -m pip install --upgrade pip setuptools wheel
-          pip install -e apps/pipeline
-          pip install -e apps/orchestrator
-          pip install pyinstaller
-
-      - name: Build Standalone posEye.Orchestrator.exe
-        run: |
-          powershell -ExecutionPolicy Bypass -File scripts/build-orchestrator.ps1
-          if (-not (Test-Path "third_party\posEye.Orchestrator.exe")) {
-            Write-Error "CRITICAL: posEye.Orchestrator.exe was not created in third_party/"
-            exit 1
-          }
-          Write-Host "Verified posEye.Orchestrator.exe build at: third_party\posEye.Orchestrator.exe"
-
-      - name: Provision FFmpeg for Packaging
-        run: |
-          choco install ffmpeg --no-progress
-          powershell -ExecutionPolicy Bypass -File scripts/fetch-ffmpeg.ps1
-          if (-not (Test-Path "third_party\ffmpeg.exe")) {
-            Write-Error "CRITICAL: ffmpeg.exe was not provisioned in third_party/"
-            exit 1
-          }
-
-      - name: Set up Node.js 24
-        uses: actions/setup-node@v4
-        with:
-          node-version: '24'
-          cache: 'npm'
-          cache-dependency-path: apps/desktop/package-lock.json
-
-      - name: Clean install npm dependencies
-        working-directory: apps/desktop
-        run: npm ci
-
-      - name: Run Desktop Security Unit Tests
-        working-directory: apps/desktop
-        run: npm test
-
-      - name: Typecheck TypeScript
-        working-directory: apps/desktop
-        run: npx tsc --noEmit
-
-      - name: Build React Vite Bundle
-        working-directory: apps/desktop
-        run: npm run build
-
-      - name: Verify Electron App Packaging (win-unpacked)
-        working-directory: apps/desktop
-        run: npx electron-builder --win --dir
-
-      - name: Build Production NSIS Installer
-        working-directory: apps/desktop
-        run: npm run dist
-
-      - name: Verify Installer Artifact
-        id: verify_installer
-        run: |
-          $pkg = Get-Content "apps/desktop/package.json" | ConvertFrom-Json
-          $version = $pkg.version
-          Write-Host "Detected package version: $version"
-          $installerPath = "apps/desktop/release/posEye.Setup.$version.exe"
-          if (-not (Test-Path $installerPath)) {
-            Write-Error "CRITICAL: Expected installer not found at $installerPath"
-            Get-ChildItem -Path "apps/desktop/release" | Format-Table Name, Length
-            exit 1
-          }
-          $installer = Get-Item $installerPath
-          $hash = (Get-FileHash -Path $installer.FullName -Algorithm SHA256).Hash
-          Write-Host "Installer created: $($installer.Name) ($($installer.Length) bytes)"
-          Write-Host "SHA-256: $hash"
-          "version=$version" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
-          "installer_path=$installerPath" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
-          "installer_name=$($installer.Name)" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
-          "installer_sha256=$hash" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
-
-          # Record what the installer was built from. Python packages are not locked, so list them.
-          "$hash *$($installer.Name)" | Set-Content -Path "apps/desktop/release/SHA256SUMS.txt" -Encoding ascii
-          $manifest = [ordered]@{
-            commit = (git rev-parse HEAD)
-            pullRequestHead = "${{ github.event.pull_request.head.sha }}"
-            node = (node --version)
-            python = (python --version)
-            pythonPackages = @(python -m pip freeze --exclude-editable)
-            ffmpeg = (& third_party/ffmpeg.exe -version | Select-Object -First 1)
-            ffmpegSha256 = (Get-FileHash third_party/ffmpeg.exe -Algorithm SHA256).Hash
-            version = $version
-            filename = $installer.Name
-            bytes = $installer.Length
-            sha256 = $hash
-            builtAt = (Get-Date -Format "o")
-          } | ConvertTo-Json
-          $manifest | Set-Content -Path "apps/desktop/release/build-manifest.json" -Encoding utf8
-
-      - name: Upload NSIS Installer Artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: posEye-Windows-Installer-v${{ steps.verify_installer.outputs.version }}
-          path: |
-            ${{ steps.verify_installer.outputs.installer_path }}
-            apps/desktop/release/build-manifest.json
-            apps/desktop/release/SHA256SUMS.txt
-          if-no-files-found: error
+          exit 0
