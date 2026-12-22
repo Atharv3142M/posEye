@@ -45,7 +45,7 @@ For each retained frame passing the Laplacian sharpness filter and dHash dedupli
    $$\text{DMS} = [(\text{deg}, 1), (\text{min}, 1), (\text{sec} \times 1000, 1000)]$$
 2. **Datum & Coordinate Boundaries:** All coordinates are referenced to the **WGS 84 (EPSG:4326)** geodetic reference system. Values outside valid geographic bounds ($[-90.0, 90.0]$ latitude, $[-180.0, 180.0]$ longitude) are rejected.
 3. **Altitude Semantics:**
-   - **Absolute Altitude:** Only true absolute altitude values (AMSL) are written into EXIF `GPSAltitude`.
+   - **Absolute Altitude:** Only the drone's reported absolute altitude is written into EXIF `GPSAltitude`. The SRT does not state its vertical datum.
    - **Relative Altitude:** Takeoff-relative flight altitude (e.g. `rel_alt`) is **never** promoted to absolute altitude in EXIF, preventing severe z-axis registration skew in photogrammetry solvers.
    - **Altitude Reference (`GPSAltitudeRef`):** Encoded as a byte flag according to EXIF specifications: `0` represents altitude above sea level; `1` represents altitude below sea level. Negative absolute altitudes are preserved using this reference flag.
 4. **EXIF Injection:** Injected directly into the JPEG binary headers via `piexif` (`GPSLatitude`, `GPSLatitudeRef`, `GPSLongitude`, `GPSLongitudeRef`, `GPSAltitude`, `GPSAltitudeRef`).
@@ -76,7 +76,7 @@ When the geotagged JPEG image set is submitted to OpenDroneMap (NodeODM):
 Drone photogrammetry engines (OpenDroneMap, OpenSfM, OpenMVS) compute coordinates in a **Z-up right-handed Cartesian coordinate system** where:
 - $+X$ corresponds to Easting
 - $+Y$ corresponds to Northing
-- $+Z$ corresponds to Elevation / AMSL Altitude
+- $+Z$ corresponds to elevation
 
 Standard WebGL viewports, including Three.js, operate in a **Y-up right-handed coordinate system** where:
 - $+X$ corresponds to viewport Right
@@ -102,13 +102,14 @@ posEye resolves this by:
 
 ## 5. Accuracy Boundaries & Error Sources
 
-### 5.1 Inherent Drone GNSS Accuracy
-- **Standard GNSS (Consumer Drones):** Standard single-frequency GPS/GLONASS receivers without RTK/PPK typically have nominal horizontal positioning errors of $\pm 2.0 - 5.0$ meters and vertical barometric/GNSS errors of $\pm 3.0 - 5.0$ meters.
-- **Relative vs Absolute Accuracy:** While absolute geographic positioning may drift by several meters, the relative accuracy between adjacent frames within a single continuous flight is significantly higher ($\approx 0.05 - 0.2$ m), allowing coherent 3D mesh reconstruction.
+### 5.1 What the GPS can support
+- **Ordinary drone GNSS** is typically off by metres, horizontally and more so vertically. posEye has not measured this for any drone.
+- **RTK/PPK:** posEye does not read fix status, so it never upgrades a flight to survey quality on its own.
+- **No accuracy figure is claimed** for posEye models, relative or absolute. None has been checked against independently surveyed points.
 
 ### 5.2 Measurement Limitations & Disclaimers
 - **Not Certified for Cadastral Surveying:** posEye reconstructions generated solely from drone video and standard consumer GNSS are intended for situational awareness, asset inspection, visualization, and preliminary planning. They are **not** certified for boundary surveys or legal property demarcation.
-- **Ground Control Points (GCPs):** Achieving survey-grade sub-decimeter accuracy requires surveyed Ground Control Points (GCPs) marked on the ground with RTK base stations.
+- **Ground Control Points (GCPs):** Survey-grade claims need surveyed control points *and* separate surveyed checkpoints. posEye supports only the first, experimentally.
 - **GCP residuals are control residuals, not accuracy.** When ODM output contains `odm_georeferencing/ground_control_points.geojson`, the job's `accuracy` block reports them with `accuracyKind: "control_residuals"`. They are in local ENU metres (east, north, up) about the OpenSfM reference, with the sign reconstructed minus surveyed, and `scaleSource: "gcp"`. They measure how well the model fits the GCPs that were used to align it. Independent checkpoint accuracy is reported as `checkpointValidation: "unavailable"`, because ODM 3.6.2 has no checkpoint role. Since P1b, posEye can submit an operator-prepared GCP file (see 5.3). Live-checked on 2026-12-18 with NodeODM 3.6.2 and a public RTK-surveyed still-image dataset (not video); see `apps/orchestrator/tests/fixtures/odm_3.6.2/SOURCE.md`. That run used 5 control points and gave a control RMS 3D of 0.079 m, which is fit to those points, not accuracy.
 
 ### 5.3 Submitting GCPs (opt-in pause, external tagging)
@@ -125,7 +126,9 @@ posEye resolves this by:
 
 ## 6. Summary Specification
 
-| Input Mode | Coordinate System | Scale Unit | Expected Relative Accuracy | Expected Absolute Accuracy |
-| :--- | :--- | :--- | :--- | :--- |
-| **Video + SRT Telemetry** | WGS 84 / Local UTM | Meters (m) | $\pm 2\% - 5\%$ of measured distance | $\pm 2.0 - 5.0$ m (nominal consumer GNSS) |
-| **Video Only (No Telemetry)** | Arbitrary Local | Model Units | Proportional (uncalibrated) | None (unregistered) |
+| Input | Coordinate system | Unit | Accuracy statement |
+| :--- | :--- | :--- | :--- |
+| Video + SRT | WGS 84 input, UTM output chosen by ODM | Metres, approximate | Limited by drone GNSS; not measured |
+| Video only | Arbitrary | Model units | None |
+| Video + GCP file (experimental) | CRS stated in the file | Metres | Fit to the supplied points only |
+| Any, with independent checkpoints | - | - | Not supported yet; reported as `unavailable` |

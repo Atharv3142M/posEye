@@ -1,0 +1,13 @@
+name: Feature request
+description: Something posEye should do
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What are you trying to do, and what stops you today?
+    validations: { required: true }
+  - type: textarea
+    id: idea
+    attributes:
+      label: What would help?

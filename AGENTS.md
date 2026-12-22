@@ -69,7 +69,7 @@ Orchestrator (FastAPI on :8765)
 - `apps/pipeline/src/pipeline/` — Stage 1: extract.py, filters.py, srt.py, exif.py, masks.py, ffmpeg.py, probe.py
 - `apps/orchestrator/src/orchestrator/` — main.py (FastAPI), jobs.py (JobStore), nodeodm.py, convert.py, presets.py, system.py
 - `apps/desktop/electron/` — main.cjs (Electron shell, spawns Python API, manages Docker)
-- `apps/desktop/src/renderer/` — React pages: Dashboard, NewProject, Processing, ProjectsList, Logs, Settings, Viewer
+- `apps/desktop/src/renderer/` — React pages: ProjectsList (home), NewProject, Processing, Logs, Settings, Viewer
 - `installer/` — posEye.iss, DigitalTwin.iss, README.md
 - `scripts/` — setup.ps1, fetch-ffmpeg.ps1, nodeodm-up.ps1, provision-docker.ps1, build-orchestrator.ps1
 - `third_party/` — `ffmpeg.exe` (101MB static binary), `orchestrator.exe` (compiled API), `nodeodm.tar`

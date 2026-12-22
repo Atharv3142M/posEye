@@ -27,8 +27,7 @@ The Python test suite covers:
 ```
 
 **Expected Outcome:**
-- **82 passed, 1 skipped** (skip needs the `results/test7.glb` fixture) in $< 25$ seconds.
-- Zero failures, zero skips.
+- Zero failures. One test is skipped unless the `results/test7.glb` fixture is present.
 
 ---
 
@@ -40,7 +39,7 @@ The desktop test suite (`apps/desktop/tests/`) verifies IPC security, custom pro
 - **`draco_decoder.test.cjs`:** Offline WebAssembly decoder resolution, nested route path remapping, and real-world Draco-compressed binary glTF fixture (`box_draco.glb`) validation.
 - **`gpu_detection.test.cjs`:** GPU hardware telemetry discovery, capability reporting, and truthful status contracts.
 - **`ipc_security.test.cjs`:** Sender verification (main frame only, origin isolation) and strict filesystem path confinement.
-- **`nodeodm_plan.test.cjs`:** Dynamic hardware-aware container resource sizing, CPU core bounding, memory limit calculations, and GPU SIFT parameter assignment.
+- **`nodeodm_plan.test.cjs`:** Image choice (CPU/GPU), container arguments, and which containers posEye may manage.
 - **`nodeodm_provision.test.cjs`:** Auto-pull image verification, container reuse, and concurrency locks.
 - **`protocol_security.test.cjs`:** Privileged custom scheme (`poseye://app`) security, canonical path resolution, and static-asset SPA 404 guards.
 - **`viewer_lifecycle.test.cjs`:** 7-stage loading lifecycle (`initializing` -> `fetching` -> `parsing` -> `uploading` -> `framing` -> `rendering` -> `loaded`), 45-second timeout guard, and reload loop elimination.
@@ -52,7 +51,6 @@ npm test
 ```
 
 **Expected Outcome:**
-- **33 tests** in $< 10$ seconds.
 - Zero failures.
 
 ---

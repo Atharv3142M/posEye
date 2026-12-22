@@ -13,6 +13,39 @@
 
 Keep the engine replaceable without building several engines today. Define adapter operations: supported capabilities, health, submit, status, cancel, collect. Persist a versioned manifest: source fingerprints, frame sample/retention, telemetry provenance, CRS and altitude reference, exact engine/image and effective preset/options, quality kind, checkpoints if present, export inventory, errors. Do not automatically send footage, GPS, usernames, file paths or raw logs. For reports, start with opt-in aggregates or a manually reviewed log excerpt.
 
+## Architecture roadmap
+
+Order matters: each step needs the evidence in the last column before the next one starts. Effort is a planning guess for one maintainer, not a commitment.
+
+| Step | Why | Depends on | Main risk | Effort | Start when / done when |
+| --- | --- | --- | --- | --- | --- |
+| Job manifest (versioned JSON: input hashes, preset *as received by the engine*, image digest, CRS, outputs) | The preset bug fixed in 1.0.0-rc.1 stayed hidden for several releases because nothing recorded what the engine received | 1.0 | Schema churn | 1-2 weeks | Start after 1.0. Done when two runs can be compared from their manifests alone |
+| Benchmark set: Path5 (CC BY 4.0) and the v0.2.0 survey fixture (GPL-3.0) | No engine or preset change can be judged without it | Manifest | Large files; link, do not commit | 1 week | Done when frames, runtime, peak memory and output sizes are recorded for each preset on named hardware |
+| Independent checkpoints | Only way to state accuracy | Survey data with held-out points | ODM 3.6.2 has no checkpoint role, so posEye must compute residuals | 2-4 weeks | Done when known held-out points reproduce the expected error in a test |
+| Engine adapter (capabilities, health, submit, status, cancel, collect) | Lets a second engine be tested without touching the UI | Manifest, benchmark | Abstraction built for one user | 1-2 weeks | Start only when a second engine is actually being tried |
+| LAN worker | Reconstruct on a stronger PC | Adapter | NodeODM has no authentication; needs a secured channel and consent before footage leaves the PC | 3-5 weeks | Start when pilot users report jobs their PC cannot finish |
+
+**Other engines.** COLMAP with OpenMVS is the obvious comparison. Judge it on the benchmark set by completion, runtime, memory, georeferencing and licence, and adopt it only if it clearly wins for posEye's flights. OpenMVS is AGPL.
+
+**Gaussian splatting** makes realistic views, not a measured surface. It would be a separate viewing output, never a source for distances, orthophotos or accuracy statements.
+
+**Ours or upstream.** posEye owns video import, telemetry, setup, the desktop app and honest reporting. Reconstruction quality, CRS handling and new ODM options belong upstream in OpenDroneMap: report and fix them there rather than keeping a fork.
+
+**Not planned:** Kubernetes, hosted processing, several engines at once.
+
+## Position, users and money (draft for review)
+
+| | Who it suits | What posEye offers instead |
+| --- | --- | --- |
+| WebODM | People with photo sets who want a full processing server | Starts from a *video* and its SRT; no server to run |
+| Metashape, PIX4D | Survey firms needing supported, checked accuracy | Free, open source, simpler. Not a replacement for survey work |
+| Cloud services | Teams that want no local hardware | Footage stays on the PC |
+
+- **First users:** students and labs, hobby and small commercial operators documenting a site, and people who only have video because their drone app does not plan photo missions.
+- **Avoid for now:** cadastral survey, volumes for payment, safety inspection.
+- **Measure:** share of installs that reach "Engine ready", share of started jobs that finish, time to first export, users who return within 30 days. Ask pilots directly; the app sends no telemetry.
+- **Possible income, once people return:** paid setup and support for labs, signed long-term builds, training. All of it depends on the licence decision and none is needed for 1.0.
+
 ## Recruit collaborators without depending on one person
 
 - Confirm a primary and backup each for release/Windows setup, renderer, geospatial fixtures/accuracy and docs/community. A backup independently runs a release or smoke once. Protect main with required checks and review; volunteers submit focused PRs, maintainers own decisions/releases. Use [GitHub community files](https://docs.github.com/en/communities/setting-up-your-project-for-healthy-contributions) and document escalation and review expectations.
