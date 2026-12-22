@@ -254,3 +254,23 @@ def test_job_payload_can_prefill_a_retry(tmp_path):
     job = JobStore(tmp_path).create(tmp_path / "v.mp4", srt_path=tmp_path / "v.srt", fps=2.0, blur_threshold=55.0)
     out = main_mod._out(job)
     assert (out.srtPath, out.fps, out.blurThreshold) == (str(tmp_path / "v.srt"), 2.0, 55.0)
+
+
+def test_health_notices_an_engine_that_started_after_the_service(monkeypatch):
+    """The first check runs before Docker is up; the app only polls /health after that."""
+    import time
+
+    import orchestrator.main as main_mod
+
+    def status(ok):
+        service = {"ok": ok, "status": "running" if ok else "stopped", "message": "", "version": ""}
+        return {"docker": service, "nodeodm": {**service, "url": ""}, "ffmpeg": {"ok": True, "detected": True}}
+
+    monkeypatch.setattr(main_mod, "_STATUS_CACHE", status(False))
+    monkeypatch.setattr(main_mod, "_STATUS_CHECKED", 0.0)
+    monkeypatch.setattr(main_mod, "system_status", lambda: status(True))
+    main_mod.health()
+    deadline = time.monotonic() + 3
+    while time.monotonic() < deadline and not main_mod.health()["nodeodm"]["ok"]:
+        time.sleep(0.02)
+    assert main_mod.health()["nodeodm"]["ok"]

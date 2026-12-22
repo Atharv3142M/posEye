@@ -22,8 +22,16 @@ export function useEngine(): Engine & Omit<EngineStatus, "phase"> & { phase?: st
     };
   }, []);
 
+  // The health check runs a few seconds behind setup, so a fresh "ready" is not contradicted at once.
+  const [settled, setSettled] = useState(false);
+  useEffect(() => {
+    setSettled(false);
+    const timer = setTimeout(() => setSettled(true), 20_000);
+    return () => clearTimeout(timer);
+  }, [status?.phase]);
+
   const nodeodm = health.nodeodm;
-  const answering = !nodeodm || nodeodm.status === "checking" ? null : nodeodm.ok;
+  const answering = nodeodm?.ok ? true : !nodeodm || nodeodm.status === "checking" || !settled ? null : false;
   const engine = describeEngine(status?.phase, answering);
   const stale = status?.phase === "ready" || !status; // "NodeODM ready" would contradict a failed health check
   return {

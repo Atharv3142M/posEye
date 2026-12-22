@@ -17,6 +17,7 @@ import sys
 import tempfile
 
 import threading
+import time
 
 from contextlib import asynccontextmanager
 
@@ -63,6 +64,8 @@ store = JobStore(JOBS_ROOT)
 
 
 _STATUS_CACHE: dict | None = None
+
+_STATUS_CHECKED = 0.0
 
 _STATUS_LOCK = threading.Lock()
 
@@ -441,7 +444,7 @@ def _refresh_status_cache() -> None:
 
 def _refresh_status() -> None:
 
-    global _STATUS_CACHE
+    global _STATUS_CACHE, _STATUS_CHECKED
 
     before = _STATUS_CACHE or {}
 
@@ -511,6 +514,8 @@ def _refresh_status() -> None:
 
         _STATUS_CACHE = data
 
+        _STATUS_CHECKED = time.monotonic()
+
 
 
 
@@ -534,6 +539,11 @@ def _status_snapshot() -> dict:
 def health() -> dict:
 
     status = _status_snapshot()
+
+    # The app polls only this endpoint, so it has to notice an engine that starts or stops later.
+    if time.monotonic() - _STATUS_CHECKED > (30 if status.get("nodeodm", {}).get("ok") else 4):
+
+        threading.Thread(target=_refresh_status_cache, name="poseye-status", daemon=True).start()
 
     not_running = {"ready", "error", "cancelled", "interrupted", "awaiting_gcp"}
 

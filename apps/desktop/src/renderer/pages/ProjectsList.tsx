@@ -47,7 +47,7 @@ export default function ProjectsList() {
         </header>
 
         <EngineSetup engine={engine} />
-        {error && engine.phase !== "api_error" && (
+        {error && engine.phase !== "api_error" && engine.state !== "working" && (
           <p className="notice is-danger" role="alert" style={{ marginBottom: 16 }}>Could not load projects. {error}</p>
         )}
 

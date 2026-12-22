@@ -25,7 +25,7 @@ if (protocol?.registerSchemesAsPrivileged) {
   ]);
 }
 const path = require("node:path");
-const { spawn, execFile } = require("node:child_process");
+const { spawn, execFile, execFileSync } = require("node:child_process");
 const fs = require("node:fs");
 const net = require("node:net");
 const os = require("node:os");
@@ -1335,7 +1335,8 @@ app.on("will-quit", () => {
     log("info", "Stopping orchestrator process tree");
     try {
       if (process.platform === "win32" && apiProc.pid) {
-        execFile("taskkill.exe", ["/F", "/T", "/PID", String(apiProc.pid)], () => {});
+        // Synchronous: a kill still running when Electron exits leaves the backend holding its port and .exe.
+        execFileSync("taskkill.exe", ["/F", "/T", "/PID", String(apiProc.pid)], { timeout: 5000, windowsHide: true, stdio: "ignore" });
       } else {
         apiProc.kill("SIGTERM");
       }
