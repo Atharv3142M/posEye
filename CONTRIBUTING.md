@@ -29,7 +29,7 @@ The startup test uses simulated readiness and doesn't start Docker. For UI work,
 ### Prerequisites
 - Windows 10 (Build 19041+) or Windows 11 (64-bit x64).
 - Python 3.10+ (Python 3.11 recommended).
-- Node.js 20+ and npm.
+- Node.js 22.12+ and npm (CI uses 24).
 - Git.
 - Docker Desktop with WSL2 backend.
 

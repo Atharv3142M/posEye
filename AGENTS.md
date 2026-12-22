@@ -93,7 +93,7 @@ Orchestrator (FastAPI on :8765)
 cd apps\desktop
 npm install
 npm run build
-npm run dist       # Produces release\win-unpacked\posEye.exe and release\posEye.Setup.0.2.0.exe
+npm run dist       # Produces release\win-unpacked\posEye.exe and release\posEye.Setup.1.0.0-rc.1.exe
 
 # Run in development mode
 npm run dev:electron

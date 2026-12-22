@@ -259,7 +259,7 @@ For full technical derivation and datum transformations, refer to [Docs/GEOREFER
 
 ### Development Environment Setup
 
-Ensure Python 3.10+, Node.js 20+, and PowerShell 7+ are available.
+Ensure Python 3.10+, Node.js 22.12+, and PowerShell 7+ are available.
 
 ```powershell
 # 1. Clone repository

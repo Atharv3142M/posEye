@@ -10,11 +10,11 @@ posEye supports two installer distribution models:
 
 ### 1. Primary Release: Electron NSIS Installer (`electron-builder`)
 The standard release artifact distributed on GitHub Releases is generated via `electron-builder`:
-- **Output Artifact:** `apps/desktop/release/posEye.Setup.0.2.0.exe` (~183 MB)
+- **Output Artifact:** `apps/desktop/release/posEye.Setup.1.0.0-rc.1.exe` (~183 MB)
 - **Bundled Payloads:**
   - Electron 32 desktop runtime and bundled React 18 / Three.js frontend.
   - Bundled static FFmpeg engine (`third_party/ffmpeg.exe`).
-  - Standalone compiled Python backend (`third_party/posEye.Orchestrator.exe`) with embedded Windows version resource headers (`0.2.0.0`).
+  - Standalone compiled Python backend (`third_party/posEye.Orchestrator.exe`) with embedded Windows version resource headers (`1.0.0.0`).
   - Bundled offline Draco WebAssembly decoders (`dist/draco/`).
   - Multi-resolution Windows application icon (`posEye.ico`).
 - **Prerequisites Managed on Host:** Requires Docker Desktop with the WSL2 backend enabled and the `opendronemap/nodeodm:3.6.2` container image available.

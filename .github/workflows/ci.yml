@@ -94,10 +94,10 @@ jobs:
             exit 1
           }
 
-      - name: Set up Node.js 20
+      - name: Set up Node.js 24
         uses: actions/setup-node@v4
         with:
-          node-version: '20'
+          node-version: '24'
           cache: 'npm'
           cache-dependency-path: apps/desktop/package-lock.json
 
@@ -146,8 +146,16 @@ jobs:
           "installer_name=$($installer.Name)" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
           "installer_sha256=$hash" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
 
-          # Generate build manifest
-          $manifest = @{
+          # Record what the installer was built from. Python packages are not locked, so list them.
+          "$hash *$($installer.Name)" | Set-Content -Path "apps/desktop/release/SHA256SUMS.txt" -Encoding ascii
+          $manifest = [ordered]@{
+            commit = (git rev-parse HEAD)
+            pullRequestHead = "${{ github.event.pull_request.head.sha }}"
+            node = (node --version)
+            python = (python --version)
+            pythonPackages = @(python -m pip freeze --exclude-editable)
+            ffmpeg = (& third_party/ffmpeg.exe -version | Select-Object -First 1)
+            ffmpegSha256 = (Get-FileHash third_party/ffmpeg.exe -Algorithm SHA256).Hash
             version = $version
             filename = $installer.Name
             bytes = $installer.Length
@@ -163,4 +171,5 @@ jobs:
           path: |
             ${{ steps.verify_installer.outputs.installer_path }}
             apps/desktop/release/build-manifest.json
+            apps/desktop/release/SHA256SUMS.txt
           if-no-files-found: error

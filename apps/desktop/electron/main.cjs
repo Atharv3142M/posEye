@@ -44,9 +44,9 @@ const API_BASE = process.env.DT_API || `http://127.0.0.1:${API_PORT}`;
 const API_TOKEN = process.env.DT_API_TOKEN || crypto.randomBytes(16).toString("hex");
 const APP_VERSION = (() => {
   try {
-    return require("../package.json").version || "0.2.0";
+    return require("../package.json").version || "unknown";
   } catch {
-    return "0.2.0";
+    return "unknown";
   }
 })();
 const NODEODM_URL = process.env.NODEODM_URL || "http://127.0.0.1:3000";
