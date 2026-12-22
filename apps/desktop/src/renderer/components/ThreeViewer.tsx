@@ -128,6 +128,7 @@ const ThreeViewer = forwardRef<ThreeViewerHandle, ThreeViewerProps>(function Thr
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const sceneRef = useRef<Scene | null>(null);
   const rootRef = useRef<Group | null>(null);
+  const gridRef = useRef<GridHelper | null>(null);
   const cloudGroupRef = useRef<Group | null>(null);
   const measuresRef = useRef<Group | null>(null);
   const hoverMarkerRef = useRef<Mesh | null>(null);
@@ -243,6 +244,10 @@ const ThreeViewer = forwardRef<ThreeViewerHandle, ThreeViewerProps>(function Thr
     const size = box.getSize(new Vector3());
     const maxDim = Math.max(size.x, size.y, size.z, 5);
 
+    // Grid cells stay round numbers (0.5, 5, 50 m...) and sit under the model.
+    gridRef.current?.scale.setScalar(10 ** Math.ceil(Math.log10(maxDim / 200)));
+    gridRef.current?.position.set(center.x, box.min.y, center.z);
+
     controls.target.copy(center);
     camera.position.copy(center).add(new Vector3(maxDim * 0.85, maxDim * 0.7, maxDim * 0.85));
     camera.near = Math.max(0.01, maxDim / 1000);
@@ -336,6 +341,7 @@ const ThreeViewer = forwardRef<ThreeViewerHandle, ThreeViewerProps>(function Thr
 
     // Ground reference grid
     const grid = new GridHelper(200, 40, 0x7d8896, 0x7d8896);
+    gridRef.current = grid;
     grid.material.transparent = true;
     grid.material.opacity = 0.3; // visible on both the light and the dark viewport
     scene.add(grid);
@@ -815,6 +821,11 @@ const ThreeViewer = forwardRef<ThreeViewerHandle, ThreeViewerProps>(function Thr
                 obj.material.forEach((m) => {
                   m.side = DoubleSide;
                 });
+              } else if (obj.material.map) {
+                // Photo textures already contain the daylight; lighting them again hides the real colours.
+                const lit = obj.material;
+                obj.material = new MeshBasicMaterial({ map: lit.map, side: DoubleSide });
+                lit.dispose();
               } else if ("side" in obj.material) {
                 obj.material.side = DoubleSide;
               }

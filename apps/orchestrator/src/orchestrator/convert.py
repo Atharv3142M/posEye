@@ -319,6 +319,11 @@ def _recenter_and_export_scene(loaded: Any, dest_glb: Path) -> list[float]:
             has_vertices = True
             geom.vertices = np.asarray(verts, dtype=np.float64) - origin_arr
             geom.apply_transform(rot_x_neg90)
+        material = getattr(geom.visual, "material", None) if hasattr(geom, "visual") else None
+        if material is not None:
+            # glTF treats a missing metallicFactor as fully metallic, which shows photo textures almost black.
+            geom.visual.material = material.to_pbr() if hasattr(material, "to_pbr") else material
+            geom.visual.material.metallicFactor = 0.0
         base_name = "mesh"
         if hasattr(geom, "metadata") and isinstance(geom.metadata, dict):
             base_name = str(geom.metadata.get("node") or geom.metadata.get("name") or "mesh")

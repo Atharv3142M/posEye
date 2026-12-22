@@ -24,6 +24,22 @@ def test_convert_obj_to_glb(tmp_path: Path):
     assert dest.stat().st_size > 20
 
 
+def test_textured_export_is_not_metallic(tmp_path: Path):
+    """glTF defaults metallicFactor to 1.0, which renders photo textures almost black."""
+    from PIL import Image
+
+    Image.new("RGB", (4, 4), (120, 140, 90)).save(tmp_path / "t.png")
+    (tmp_path / "m.mtl").write_text("newmtl a\nmap_Kd t.png\n", encoding="utf-8")
+    (tmp_path / "mesh.obj").write_text(
+        "mtllib m.mtl\nv 0 0 0\nv 1 0 0\nv 0 1 0\nvt 0 0\nvt 1 0\nvt 0 1\nusemtl a\nf 1/1 2/2 3/3\n", encoding="utf-8"
+    )
+    data = convert_textured_model(tmp_path / "mesh.obj", tmp_path / "model.glb").read_bytes()
+    manifest = json.loads(data[20 : 20 + struct.unpack("<I", data[12:16])[0]])
+    pbr = manifest["materials"][0]["pbrMetallicRoughness"]
+    assert pbr["metallicFactor"] == 0.0
+    assert "baseColorTexture" in pbr
+
+
 def test_safe_extract_zip_normal(tmp_path: Path):
     zip_path = tmp_path / "good.zip"
     with zipfile.ZipFile(zip_path, "w") as zf:
