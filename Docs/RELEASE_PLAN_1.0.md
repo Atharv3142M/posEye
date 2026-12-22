@@ -23,6 +23,47 @@ The stable path is video + matching SRT → input checks → local reconstructio
 
 Treat all data loss, security/privacy issues, unusable default paths and repeated wrong output/scale as P0. Assign a named owner and independent verifier to every blocker. Triage other findings instead of promising zero bugs. Record explicit decision and workaround for any P1 exception; do not waive P0s.
 
+## Execution record: 1.0.0-rc.1
+
+This file is the only release tracker. Update this section instead of adding status documents. Last updated 2026-12-23.
+
+**Decision: not ready for a public stable release.** Suitable for internal testing.
+
+Test PC: Windows 11 Home 10.0.26200, 16 threads, 48 GB RAM (23 GB available to Docker), Intel UHD 730, Docker 29.10.1. It is a developer PC, **not** a clean install.
+
+| Gate | State | Evidence or what is missing |
+| --- | --- | --- |
+| P0-01 First launch | **Partly verified** | Packaged app, Docker Desktop stopped, one launch: ready in 26 s. Also verified: Docker already running, second launch, engine container stopped while in use, Retry pressed three times (one recovery). **Missing:** image absent and interrupted download ([issue 13](https://github.com/Atharv3142M/posEye/issues/13)); covered by unit tests only. |
+| P0-02 Install, upgrade, uninstall | see below | **Missing:** clean PC, signature ([issue 15](https://github.com/Atharv3142M/posEye/issues/15)). |
+| P0-03 Real flight | **Verified, quality limited** | Path5, below. |
+| P0-04 Project safety | **Partly verified** | Cancel stops the engine task. Closing leaves no process and frees port 8765. Missing Docker, Windows containers, occupied port and low disk: unit tests only. |
+| P0-05 Integrity | **Blocked on owner** | Licence ([issue 14](https://github.com/Atharv3142M/posEye/issues/14)). Build inputs not fully pinned ([issue 16](https://github.com/Atharv3142M/posEye/issues/16)). |
+
+### Real flight: Path5 (4K, 64 s, one straight pass at about 13 m/s, 40 m up)
+
+[Source](https://zenodo.org/records/17990832), CC BY 4.0. Run in the packaged app with NodeODM 3.6.2 on CPU. Outputs opened with GDAL and PDAL.
+
+| | Fast, 1.5 fps |
+| --- | --- |
+| Frames sampled / kept / with GPS | 96 / 80 / 80 |
+| Cameras aligned | 80 of 80, one reconstruction |
+| Total time | 5 min 50 s |
+| CRS | WGS 84 / UTM 52N; location agrees with the SRT |
+| GLB | 7,047 vertices, 9,345 triangles |
+| LAZ | 652,340 points |
+| GeoTIFF | 12548 x 4703, 0.08 m pixels, 33% filled |
+
+The road and weir are recognisable. The park at the start of the flight is broken, and stray points stretch the height to 279 m. This flight is a hard case; it is not evidence of good quality, and nothing here measures accuracy.
+
+### Defects found by running the real thing
+
+1. Quality presets never reached NodeODM (all releases checked back to v0.1.5). Fixed.
+2. Real DJI SRT files gave 0 of 1,919 positions. Fixed: 1,919 of 1,919.
+3. The app stayed on "engine is not answering" after a successful start. Fixed.
+4. Closing the app left the backend running. Fixed.
+5. Models and exported GLBs were almost black. Fixed.
+6. The duplicate filter discards half the frames at the default 3 fps. Open ([issue 17](https://github.com/Atharv3142M/posEye/issues/17)).
+
 ## Windows evidence record
 
 Use a dedicated PC or VM with working nested virtualization. Capture Windows/WSL/Docker versions, user privilege level, candidate commit, installer hash/signature, and date. Start from a clean snapshot and record these separately:
