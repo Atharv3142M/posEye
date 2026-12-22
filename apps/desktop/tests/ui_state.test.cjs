@@ -54,3 +54,20 @@ test("a stopped job is marked at the stage it reached, and never shows a raw sta
   assert.equal(stoppedAt(order, []), -1);
   for (const id of [...order, "error", "cancelled", "interrupted"]) assert.doesNotMatch(jobState(id).label, /_/);
 });
+
+test("Fit keeps every corner in view and fills the canvas for long, tall and tiny models", () => {
+  const THREE = require("three");
+  const { fitDistance, FIT_DIRECTION } = load("framing.ts");
+  for (const [x, y, z] of [[992, 37, 495], [20, 300, 20], [0.4, 0.2, 0.3], [30, 5, 900]]) for (const aspect of [0.8, 1.7]) {
+    const camera = new THREE.PerspectiveCamera(50, aspect, 0.001, 1e6);
+    camera.position.copy(FIT_DIRECTION).multiplyScalar(fitDistance(new THREE.Vector3(x, y, z), 50, aspect));
+    camera.lookAt(0, 0, 0); camera.updateMatrixWorld();
+    let edge = 0;
+    for (const a of [-x, x]) for (const b of [-y, y]) for (const c of [-z, z]) {
+      const p = new THREE.Vector3(a / 2, b / 2, c / 2).project(camera);
+      edge = Math.max(edge, Math.abs(p.x), Math.abs(p.y));
+    }
+    if (x > 1) assert.ok(edge <= 1 && edge > 0.85, `${[x, y, z]} at ${aspect}: ${edge}`);
+    else assert.ok(edge <= 1, `tiny model at ${aspect}: ${edge}`);
+  }
+});

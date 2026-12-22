@@ -38,6 +38,7 @@ import {
   type ModelTransform,
   type Vec3Tuple,
 } from "../utils/coords";
+import { FIT_DIRECTION, fitDistance } from "../utils/framing";
 import { resolveDracoDecoderPath } from "../utils/draco";
 
 export type MeasureResult = {
@@ -249,7 +250,7 @@ const ThreeViewer = forwardRef<ThreeViewerHandle, ThreeViewerProps>(function Thr
     gridRef.current?.position.set(center.x, box.min.y, center.z);
 
     controls.target.copy(center);
-    camera.position.copy(center).add(new Vector3(maxDim * 0.85, maxDim * 0.7, maxDim * 0.85));
+    camera.position.copy(center).addScaledVector(FIT_DIRECTION, fitDistance(size, camera.fov, camera.aspect));
     camera.near = Math.max(0.01, maxDim / 1000);
     camera.far = Math.max(2000, maxDim * 50);
     camera.updateProjectionMatrix();
