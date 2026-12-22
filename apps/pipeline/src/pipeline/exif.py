@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import datetime, timezone
 from fractions import Fraction
 from pathlib import Path
 
@@ -69,12 +69,10 @@ def write_gps_exif(
         exif["0th"][piexif.ImageIFD.DateTime] = dt_str
         exif["Exif"][piexif.ExifIFD.DateTimeOriginal] = dt_str
         exif["Exif"][piexif.ExifIFD.DateTimeDigitized] = dt_str
-        gps[piexif.GPSIFD.GPSDateStamp] = timestamp.strftime("%Y:%m:%d").encode("ascii")
-        gps[piexif.GPSIFD.GPSTimeStamp] = (
-            (timestamp.hour, 1),
-            (timestamp.minute, 1),
-            (timestamp.second, 1),
-        )
+        if timestamp.tzinfo is not None:  # EXIF defines these two as UTC
+            utc = timestamp.astimezone(timezone.utc)
+            gps[piexif.GPSIFD.GPSDateStamp] = utc.strftime("%Y:%m:%d").encode("ascii")
+            gps[piexif.GPSIFD.GPSTimeStamp] = ((utc.hour, 1), (utc.minute, 1), (utc.second, 1))
 
     exif["GPS"] = gps
     piexif.insert(piexif.dump(exif), str(path))

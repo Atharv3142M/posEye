@@ -11,24 +11,27 @@ Most modern commercial and consumer camera drones (e.g., DJI Mavic, Phantom, Min
 posEye automatically parses and extracts telemetry from subtitle streams across multiple industry formats:
 
 ### Supported Formats
-1. **DJI Parenthesized Format:**
+1. **DJI bracket format** (Mavic 3, Air, Mini and other recent models). DJI spells longitude `longtitude`; both spellings are read. `abs_alt` is used as altitude, `rel_alt` never is:
    ```text
-   1
-   00:00:00,000 --> 00:00:01,000
-   GPS(28.613900, 77.209000, 120.5)
+   [latitude: 36.558487] [longtitude: 128.730704] [rel_alt: 40.033 abs_alt: 153.179]
    ```
-2. **DJI Comma-Separated Values (CSV) Format:**
+   Checked with a real flight ([Path5](https://zenodo.org/records/17990832), CC BY 4.0).
+2. **Older DJI parenthesized format:** `GPS(longitude, latitude, satellites)`. It has no absolute altitude. The Matrice 300 variant ending in `M` puts latitude first. Order follows ExifTool and DJI_SRT_Parser; not yet checked with our own footage.
+3. **Autel format:** `GPS(W: 109.339287, N: 40.768574, 2371.76m)`. Not yet checked with our own footage.
+4. **Comma-Separated Values (CSV) Format:**
    ```text
    1
    00:00:00,000 --> 00:00:00,500
    28.613900,77.209000,120.5,45,30,0,5.0,0.0,0.0,0,0,0,1,0
    ```
-3. **Key-Value Pairs Format:**
+5. **Key-Value Pairs Format:**
    ```text
    1
    00:00:00,000 --> 00:00:01,000
    latitude: 28.613900 longitude: 77.209000 altitude: 120.5
    ```
+
+Rows with latitude and longitude both `0` are treated as "no fix". The date in the file is the drone's own clock with no stated time zone, so it is written to EXIF `DateTimeOriginal` but not to the UTC GPS time fields.
 
 ### Timestamp Matching & Nearest-Neighbor Interpolation
 During frame extraction, posEye calculates the exact video time offset for each extracted frame. The pipeline matches each frame against the telemetry sample list using a nearest-neighbor temporal search with a maximum allowable drift threshold (enforced: 1.5s). Frames outside this temporal window are flagged as gaps and rejected from geotagging. Pre-flight frames captured before telemetry initialization are discarded to prevent coordinate hallucination.
