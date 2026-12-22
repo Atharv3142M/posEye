@@ -34,7 +34,7 @@ Test PC: Windows 11 Home 10.0.26200, 16 threads, 48 GB RAM (23 GB available to D
 | Gate | State | Evidence or what is missing |
 | --- | --- | --- |
 | P0-01 First launch | **Partly verified** | Packaged app, Docker Desktop stopped, one launch: ready in 26 s. Also verified: Docker already running, second launch, engine container stopped while in use, Retry pressed three times (one recovery). **Missing:** image absent and interrupted download ([issue 13](https://github.com/Atharv3142M/posEye/issues/13)); covered by unit tests only. |
-| P0-02 Install, upgrade, uninstall | see below | **Missing:** clean PC, signature ([issue 15](https://github.com/Atharv3142M/posEye/issues/15)). |
+| P0-02 Install, upgrade, uninstall | **Partly verified** | Published v0.1.9 installed, a project made in it, then upgraded, opened, uninstalled and reinstalled: project files unchanged. The new app also ended the backend v0.1.9 leaves running. **Missing:** clean PC, signature ([issue 15](https://github.com/Atharv3142M/posEye/issues/15)). |
 | P0-03 Real flight | **Verified, quality limited** | Path5, below. |
 | P0-04 Project safety | **Partly verified** | Cancel stops the engine task. Closing leaves no process and frees port 8765. Missing Docker, Windows containers, occupied port and low disk: unit tests only. |
 | P0-05 Integrity | **Blocked on owner** | Licence ([issue 14](https://github.com/Atharv3142M/posEye/issues/14)). Build inputs not fully pinned ([issue 16](https://github.com/Atharv3142M/posEye/issues/16)). |
@@ -43,17 +43,25 @@ Test PC: Windows 11 Home 10.0.26200, 16 threads, 48 GB RAM (23 GB available to D
 
 [Source](https://zenodo.org/records/17990832), CC BY 4.0. Run in the packaged app with NodeODM 3.6.2 on CPU. Outputs opened with GDAL and PDAL.
 
-| | Fast, 1.5 fps |
-| --- | --- |
-| Frames sampled / kept / with GPS | 96 / 80 / 80 |
-| Cameras aligned | 80 of 80, one reconstruction |
-| Total time | 5 min 50 s |
-| CRS | WGS 84 / UTM 52N; location agrees with the SRT |
-| GLB | 7,047 vertices, 9,345 triangles |
-| LAZ | 652,340 points |
-| GeoTIFF | 12548 x 4703, 0.08 m pixels, 33% filled |
+| | Fast, 1.5 fps | Balanced, 3 fps (defaults) |
+| --- | --- | --- |
+| Frames sampled / kept / with GPS | 96 / 80 / 80 | 192 / 96 / 96 |
+| Cameras aligned | 80 of 80 | 96 of 96 |
+| Total time | 5 min 50 s | 17 min 40 s |
+| CRS (agrees with the SRT position) | WGS 84 / UTM 52N | WGS 84 / UTM 52N |
+| GLB triangles | 9,345 | 207,323 |
+| LAZ points | 652,340 | 6,270,446 |
+| Orthophoto pixel | 0.08 m | 0.05 m |
+| Model height | 279 m (stray points) | 37 m |
+| Surface model, PDF report | No | Yes |
 
-The road and weir are recognisable. The park at the start of the flight is broken, and stray points stretch the height to 279 m. This flight is a hard case; it is not evidence of good quality, and nothing here measures accuracy.
+**Balanced** gives a coherent map of the whole flight ([orthophoto](screenshots/1.0/path5-orthophoto.jpg)), with noise on the water. **Fast** is only a coverage check here: the road and weir are recognisable, the park is broken. Nothing here measures accuracy.
+
+### Build under test
+
+Installer built from commit `73807eb`: 1.0.0-rc.1, unsigned, SHA-256 `3011336b7ed52498d977737eefb182dc9fc70750cb543953cfb71c87787fe47a`. Both flights and the cold start ran on earlier builds of the same day; the upgrade test ran on this one. Repeat them on the final candidate.
+
+Automated: 177 Python tests passed and 1 skipped, 64 desktop tests passed, type check clean. `npm audit` for shipped packages: 0. `pip-audit`: Pillow CVE-2026-137940, no fixed version listed.
 
 ### Defects found by running the real thing
 

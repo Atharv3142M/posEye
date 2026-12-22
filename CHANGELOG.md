@@ -18,6 +18,7 @@ Release candidate for testing. See [release notes](Docs/RELEASE_NOTES_v1.0.0-rc.
 - **GPS from many DJI and Autel drones was not read.** The DJI `longtitude` spelling, older DJI `GPS(...)` (longitude first), Matrice 300 and Autel formats are now parsed. Older versions could swap latitude and longitude for older DJI files.
 - **First launch needed a restart.** posEye now waits for Docker's Linux engine, gets the image, starts the container and becomes ready in one launch. Failures stay on screen with a reason and **Retry setup**.
 - **The app kept showing an engine that was not answering** after it had started.
+- **Models looked almost black**, in the viewer and in exported GLB files opened elsewhere.
 - **Closing the app left its backend running**, holding port 8765 and blocking upgrades.
 - A `0, 0` position is treated as "no fix". Drone clock times without a time zone are no longer written as UTC GPS time.
 

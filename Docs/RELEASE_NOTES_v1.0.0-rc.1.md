@@ -31,8 +31,8 @@
 
 ## Upgrade, go back, remove
 
-- **Upgrade:** close posEye and run the new installer. Projects in `%APPDATA%\posEye\jobs` are kept.
-- **Go back:** uninstall, then install 0.1.9 from the [releases page](https://github.com/Atharv3142M/posEye/releases). Copy `%APPDATA%\posEye` somewhere safe first; opening 1.0 projects in 0.1.9 is not tested.
-- **Remove:** uninstalling keeps your projects. Delete `%APPDATA%\posEye` to remove them. The engine stays in Docker: remove the `poseye-nodeodm` container and the `opendronemap/nodeodm:3.6.2` image there if nothing else uses it.
+- **Upgrade:** close posEye and run the new installer. Projects in `%APPDATA%\poseye-desktop\jobs` are kept.
+- **Go back:** uninstall, then install 0.1.9 from the [releases page](https://github.com/Atharv3142M/posEye/releases). Copy `%APPDATA%\poseye-desktop` somewhere safe first; opening 1.0 projects in 0.1.9 is not tested.
+- **Remove:** uninstalling keeps your projects. Delete `%APPDATA%\poseye-desktop` to remove them. The engine stays in Docker: remove the `poseye-nodeodm` container and the `opendronemap/nodeodm:3.6.2` image there if nothing else uses it.
 
 Help: [Troubleshooting](TROUBLESHOOTING.md). Report problems with the [issue forms](https://github.com/Atharv3142M/posEye/issues/new/choose).

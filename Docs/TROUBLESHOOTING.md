@@ -130,7 +130,7 @@ This guide addresses common setup, runtime, reconstruction, and visualization is
   2. If the 45-second watchdog timer expires, the viewer presents an error card with a **Retry** button. Click Retry to re-initiate asset transfer.
   3. Check that the output model file exists on disk:
      ```text
-     %APPDATA%\posEye\jobs\<jobId>\assets\model.glb
+     %APPDATA%\poseye-desktop\jobs\<jobId>\model.glb
      ```
 
 ### Symptom: 3D Viewer In a Continuous Reload Loop
@@ -162,6 +162,6 @@ Click the **Diagnostics** icon in the sidebar or navigate to **Settings** -> **D
 ### Crash Dumps & Log Files
 Automated crash dumps are written to:
 ```text
-%APPDATA%\posEye\logs\crash-<timestamp>.log
+%APPDATA%\poseye-desktop\crash.log
 ```
 All Bearer authentication tokens, secret query parameters, and private directory paths are scrubbed with `[REDACTED]` before write operations.

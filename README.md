@@ -133,7 +133,7 @@ On launch posEye starts Docker Desktop if it is installed but stopped, waits for
 ### 4. Local security
 - **Loopback-Only Binding:** All HTTP API (`:8765`) and container ports (`:3000`) bind strictly to `127.0.0.1`.
 - **Session Bearer Tokens:** Dynamic cryptographic bearer tokens (`DT_API_TOKEN`) guard all REST endpoints and WebSocket channels.
-- **Sanitized Diagnostics & Crash Logging:** Crash dumps written to `%APPDATA%/posEye/logs/` automatically sanitize tokens and sensitive paths.
+- **Sanitized Diagnostics & Crash Logging:** Crash dumps written to `%APPDATA%\poseye-desktop\crash.log` with access tokens removed. Review it for file paths before sharing.
 - **Zip-Slip Protection:** Path sanitization prevents directory traversal attacks during archive extraction.
 
 ---
