@@ -1,7 +1,6 @@
 import { HashRouter, Navigate, Route, Routes } from "react-router-dom";
 import Sidebar from "./components/Sidebar";
 import ToastHost from "./components/Toast";
-import Dashboard from "./pages/Dashboard";
 import Logs from "./pages/Logs";
 import NewProject from "./pages/NewProject";
 import Processing from "./pages/Processing";
@@ -14,7 +13,6 @@ export default function App() {
     <HashRouter>
       <ToastHost />
       <div className="app-shell">
-        {/* Sidebar is always shown except on the Viewer page which manages its own layout */}
         <Routes>
           <Route path="/viewer/:id" element={<Viewer />} />
           <Route
@@ -24,8 +22,7 @@ export default function App() {
                 <Sidebar />
                 <div className="app-main">
                   <Routes>
-                    <Route path="/" element={<Navigate to="/dashboard" replace />} />
-                    <Route path="/dashboard" element={<Dashboard />} />
+                    <Route path="/" element={<Navigate to="/projects" replace />} />
                     <Route path="/projects" element={<ProjectsList />} />
                     <Route path="/projects/new" element={<NewProject />} />
                     <Route path="/processing/:id" element={<Processing />} />

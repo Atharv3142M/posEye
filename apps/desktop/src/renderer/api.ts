@@ -36,6 +36,9 @@ export type Job = {
   cancelledAt?: string | null;
   durationSeconds?: number;
   videoPath: string;
+  srtPath?: string | null;
+  fps?: number;
+  blurThreshold?: number;
   extract?: {
     rawFrames?: number;
     retainedFrames?: number;
@@ -72,6 +75,7 @@ export type SystemStatus = {
   docker: ServiceState;
   nodeodm: ServiceState;
   ffmpeg?: ServiceState & { detected?: boolean };
+  masksAvailable?: boolean;
   gpuAvailable?: boolean;
   gpuName?: string | null;
   nvidiaSmiAvailable?: boolean;
@@ -118,16 +122,14 @@ export function formatLocalTime(isoStr: string | null | undefined): string {
   }
 }
 
-/** Formats an ISO 8601 UTC timestamp string into local Date + HH:MM:SS */
-export function formatLocalDateTime(isoStr: string | null | undefined): string {
-  if (!isoStr) return "—";
-  try {
-    const d = new Date(isoStr);
-    if (isNaN(d.getTime())) return String(isoStr);
-    return `${d.toLocaleDateString(undefined, { month: "short", day: "numeric" })} ${d.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false })}`;
-  } catch {
-    return String(isoStr);
-  }
+/** Local date and time, with the year only when it is not this year. */
+export function formatDateTime(isoStr: string | null | undefined): string {
+  const d = new Date(isoStr ?? "");
+  if (isNaN(d.getTime())) return "—";
+  return d.toLocaleString(undefined, {
+    month: "short", day: "numeric", hour: "2-digit", minute: "2-digit",
+    year: d.getFullYear() === new Date().getFullYear() ? undefined : "numeric",
+  });
 }
 
 /** Setup state pushed by the Electron main process; progress is null unless the percentage is known. */
@@ -169,6 +171,16 @@ export class ApiError extends Error {
   }
 }
 
+/** Readable text for any failure: the API reports `{"detail": …}`, which must not reach the user as JSON. */
+export function errorText(err: unknown): string {
+  const text = err instanceof Error ? err.message : String(err);
+  try {
+    const { detail, error } = JSON.parse(text);
+    if (typeof (detail ?? error) === "string") return detail ?? error;
+  } catch { /* already plain text */ }
+  return text;
+}
+
 const initialEnv = typeof window !== "undefined" && window.dt?.envSync ? window.dt.envSync() : null;
 let cachedBase = initialEnv?.apiBase || "http://127.0.0.1:8765";
 let cachedToken = initialEnv?.apiToken || "";
@@ -205,7 +217,7 @@ export function apiTokenSync(): string {
 function withTimeout<T>(promise: Promise<T>, ms = 30_000): Promise<T> {
   return new Promise<T>((resolve, reject) => {
     const timer = setTimeout(() => {
-      reject(new ApiError(0, "Request timed out — is the backend running?"));
+      reject(new ApiError(0, "The processing service took too long to answer."));
     }, ms);
     promise.then(
       (v) => { clearTimeout(timer); resolve(v); },
@@ -226,7 +238,7 @@ export async function fetchJson<T>(path: string, init?: RequestInit): Promise<T>
     res = await withTimeout(fetch(`${base}${path}`, { ...init, headers }));
   } catch (err) {
     if (err instanceof ApiError) throw err;
-    throw new ApiError(0, "Backend not available. Check that the orchestrator is running.");
+    throw new ApiError(0, "The processing service is not answering.");
   }
   if (!res.ok) {
     const text = await res.text().catch(() => res.statusText);
@@ -293,37 +305,27 @@ export function useHealth(intervalMs = 10_000): HealthStatus {
  * Downloads an asset from orchestrator securely using Authorization: Bearer header.
  * Uses native Electron save dialog with streaming destination if in Electron;
  * falls back to authenticated fetch + blob download in browser.
+ * Resolves to false only when the user cancels; a failed export throws.
  */
 export async function downloadAsset(jobId: string, asset: string, defaultFilename?: string): Promise<boolean> {
   const filename = defaultFilename || asset;
   if (typeof window !== "undefined" && window.dt?.saveAsset) {
     const res = await window.dt.saveAsset({ jobId, asset, defaultFilename: filename });
-    return Boolean(res && res.ok);
+    if (!res.ok && !res.canceled) throw new Error(res.error || "The file could not be saved");
+    return res.ok;
   }
 
   // Browser fallback using authenticated fetch + blob
-  try {
-    const token = apiTokenSync();
-    const headers: Record<string, string> = {};
-    if (token) headers["Authorization"] = `Bearer ${token}`;
-    const res = await fetch(`${apiBaseSync()}/jobs/${encodeURIComponent(jobId)}/assets/${encodeURIComponent(asset)}`, { headers });
-    if (!res.ok) throw new Error(`HTTP ${res.status}: ${res.statusText}`);
-    const blob = await res.blob();
-    const blobUrl = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = blobUrl;
-    a.download = filename;
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    setTimeout(() => URL.revokeObjectURL(blobUrl), 10000);
-    return true;
-  } catch (err) {
-    console.error("Failed to download asset:", err);
-    return false;
-  }
+  const res = await apiFetch(`/jobs/${encodeURIComponent(jobId)}/assets/${encodeURIComponent(asset)}`);
+  if (!res.ok) throw new Error(`HTTP ${res.status}: ${res.statusText}`);
+  const blobUrl = URL.createObjectURL(await res.blob());
+  const a = document.createElement("a");
+  a.href = blobUrl;
+  a.download = filename;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(blobUrl), 10000);
+  return true;
 }
-
 
 export function formatDuration(seconds: number | undefined | null): string {
   if (seconds === undefined || seconds === null || isNaN(seconds) || seconds < 0) return "—";

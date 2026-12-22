@@ -342,6 +342,12 @@ class JobOut(BaseModel):
 
     videoPath: str = ""
 
+    srtPath: str | None = None
+
+    fps: float = 3.0
+
+    blurThreshold: float = 40.0
+
     errorCode: str | None = None
 
     extract: dict = {}
@@ -693,6 +699,36 @@ def probe_video_endpoint(body: ProbeBody) -> dict:
 
 
 
+
+
+class TelemetryProbeBody(BaseModel):
+
+    srtPath: str
+
+
+@app.post("/probe/telemetry", dependencies=[Depends(verify_api_token)])
+
+def probe_telemetry(body: TelemetryProbeBody) -> dict:
+
+    """Say before processing whether an SRT really holds positions; without them the model has no metric scale."""
+
+    from pipeline.srt import parse_srt
+
+    try:
+
+        samples = parse_srt(body.srtPath)
+
+    except OSError as exc:
+
+        raise HTTPException(400, f"Could not read the telemetry file: {exc.strerror}") from exc
+
+    return {
+
+        "entries": len(samples),
+
+        "positions": sum(s.latitude is not None and s.longitude is not None for s in samples),
+
+    }
 
 
 @app.get("/presets/default", dependencies=[Depends(verify_api_token)])
@@ -1372,6 +1408,12 @@ def _out(job) -> JobOut:
         updatedAt=job.updated_at,
 
         videoPath=str(job.video_path),
+
+        srtPath=str(job.srt_path) if job.srt_path else None,
+
+        fps=job.fps,
+
+        blurThreshold=job.blur_threshold,
 
         errorCode=job.error_code,
 

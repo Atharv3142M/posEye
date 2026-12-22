@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import importlib.util
 import json
 import logging
 import os
@@ -509,7 +510,7 @@ def _nodeodm(docker_status: dict[str, Any]) -> dict[str, Any]:
                 "version": "",
                 "message": "NodeODM container offline (Docker is not running)",
                 "info": {"error": str(exc)},
-                "recovery": "Select Retry setup on the Dashboard; posEye starts Docker Desktop and the engine.",
+                "recovery": "Select Retry setup on the Projects screen; posEye starts Docker Desktop and the engine.",
             }
         return {
             "status": "unreachable",
@@ -518,7 +519,7 @@ def _nodeodm(docker_status: dict[str, Any]) -> dict[str, Any]:
             "version": "",
             "message": f"Cannot connect to NodeODM at {url}",
             "info": {"error": str(exc)},
-            "recovery": "Select Retry setup on the Dashboard to start the reconstruction engine.",
+            "recovery": "Select Retry setup on the Projects screen to start the reconstruction engine.",
         }
 
 
@@ -543,6 +544,7 @@ def system_status() -> dict[str, Any]:
         "docker": docker,
         "nodeodm": nodeodm,
         "ffmpeg": ffmpeg,
+        "masksAvailable": importlib.util.find_spec("ultralytics") is not None,
         **gpu,
     }
 

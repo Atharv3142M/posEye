@@ -1,34 +1,14 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { useNavigate, useParams } from "react-router-dom";
-import { ApiError, fetchJson, formatLocalTime } from "../api";
+import { Link, useNavigate, useParams } from "react-router-dom";
+import { ApiError, errorText, fetchJson, formatDuration, formatLocalTime } from "../api";
 import Button from "../components/Button";
-import Card from "../components/Card";
 import GcpTagger from "../components/GcpTagger";
+import StatusBadge from "../components/StatusBadge";
+import { toast } from "../components/Toast";
 import { ExportSession, type ExportResult } from "../utils/gcpTagger";
-import ProgressBar from "../components/ProgressBar";
 import { useProject } from "../hooks/useProject";
 import { useJobEvents } from "../hooks/useWebSocket";
-
-const PIPELINE = [
-  { id: "queued", label: "Input validation & queuing", desc: "Verifying input files" },
-  { id: "validating", label: "Video integrity check", desc: "Checking codec, container & streams" },
-  { id: "extracting", label: "Frame extraction", desc: "Decoding video into high-resolution frames" },
-  { id: "filtering", label: "Quality & blur filtering", desc: "Removing motion-blurred and duplicate frames" },
-  { id: "geotagging", label: "SRT & GPS geotagging", desc: "Interpolating camera telemetry into EXIF" },
-  { id: "masking", label: "Dynamic masking", desc: "Optional AI masking of moving objects" },
-  { id: "awaiting_gcp", label: "Ground control points", desc: "Paused for your gcp_list.txt", gcpOnly: true },
-  { id: "uploading", label: "NodeODM task initialization", desc: "Packaging dataset and initializing task" },
-  { id: "reconstructing", label: "Photogrammetry reconstruction", desc: "SfM, Dense Point Cloud, Mesh & Texture" },
-  { id: "postprocessing", label: "Output processing", desc: "Extracting OBJ, LAZ and GeoTIFF assets" },
-  { id: "converting", label: "GLB 3D conversion", desc: "Optimizing 3D mesh for web/desktop viewer" },
-  { id: "ready", label: "3D model ready", desc: "Reconstruction complete and interactive" },
-];
-
-function stageIndex(order: string[], stage: string): number {
-  if (stage === "error" || stage === "cancelled") return -1;
-  const i = order.indexOf(stage);
-  return i >= 0 ? i : 0;
-}
+import { hasEnded, QUALITY, STAGES, stoppedAt } from "../utils/stages";
 
 type StagedFrames = { framesDir: string; frames: Array<{ name: string; width: number; height: number }> };
 
@@ -49,7 +29,7 @@ function GcpPanel({ jobId, onSubmitted }: { jobId: string; onSubmitted: () => vo
   const setGcpPath = (p: string) => session.chooseFile(p);
 
   useEffect(() => {
-    fetchJson<StagedFrames>(`/jobs/${jobId}/frames`).then(setStaged).catch((e) => setErrors([String(e)]));
+    fetchJson<StagedFrames>(`/jobs/${jobId}/frames`).then(setStaged).catch((e) => setErrors([errorText(e)]));
   }, [jobId]);
 
   async function submit() {
@@ -68,7 +48,7 @@ function GcpPanel({ jobId, onSubmitted }: { jobId: string; onSubmitted: () => vo
       if (e instanceof ApiError) {
         try { detail = JSON.parse(e.message)?.detail; } catch { /* plain text */ }
       }
-      setErrors(detail?.errors ?? [typeof detail === "string" ? detail : String(e)]);
+      setErrors(detail?.errors ?? [errorText(e)]);
       setWarnings(detail?.warnings ?? []);
     } finally {
       setBusy(false);
@@ -77,15 +57,15 @@ function GcpPanel({ jobId, onSubmitted }: { jobId: string; onSubmitted: () => vo
 
   const first = staged?.frames[0];
   return (
-    <Card>
-      <h2>Add ground control points</h2>
-      <ol style={{ fontSize: 12, lineHeight: 1.6, paddingLeft: 18, margin: "0 0 10px 0" }}>
+    <section className="notice" style={{ marginTop: 20 }}>
+      <h2>Add ground control points <span className="muted">(experimental)</span></h2>
+      <ol style={{ margin: "8px 0 12px", maxWidth: 820 }}>
         <li>Open the staged frames ({staged ? staged.frames.length : "…"} images{first ? `, ${first.width}x${first.height} px` : ""}). Do not rename, edit, add or remove files there.</li>
-        <li>In an external tool, mark each surveyed marker in at least 3 frames and export <code>gcp_list.txt</code> in OpenDroneMap format: a first line <code>EPSG:&lt;code&gt;</code>, <code>WGS84 UTM &lt;zone&gt;&lt;N|S&gt;</code> or a <code>+proj</code> string, then <code>geo_x geo_y geo_z im_x im_y image_name [name]</code> per observation, using these exact file names.</li>
+        <li>Mark each surveyed point in at least 3 frames, with the frame tagger below or another tool, and export <code>gcp_list.txt</code> in OpenDroneMap format: a first line <code>EPSG:&lt;code&gt;</code>, <code>WGS84 UTM &lt;zone&gt;&lt;N|S&gt;</code> or a <code>+proj</code> string, then <code>geo_x geo_y geo_z im_x im_y image_name [name]</code> per observation, using these exact file names.</li>
         <li>Every point in the file is used as <strong>control</strong>. Leave checkpoints out: the engine has no checkpoint role, and control residuals are not independent accuracy.</li>
       </ol>
-      {staged && <div className="muted" style={{ fontSize: 11, marginBottom: 8, wordBreak: "break-all" }}>{staged.framesDir}</div>}
-      <div className="row" style={{ gap: 8, flexWrap: "wrap" }}>
+      {staged && <div className="muted path" style={{ marginBottom: 8 }}>{staged.framesDir}</div>}
+      <div className="row">
         {staged && staged.frames.length > 0 && (
           <Button onClick={() => setTagging(!tagging)}>{tagging ? "Close frame tagger" : "Open frame tagger"}</Button>
         )}
@@ -100,308 +80,157 @@ function GcpPanel({ jobId, onSubmitted }: { jobId: string; onSubmitted: () => vo
         </Button>
       </div>
       {tagging && staged && <GcpTagger jobId={jobId} frames={staged.frames} session={session} />}
-      {gcpPath && <div style={{ fontSize: 11, marginTop: 6, wordBreak: "break-all" }}>{gcpPath}</div>}
+      {gcpPath && <div className="path" style={{ marginTop: 8 }}>{gcpPath}</div>}
       {errors.length > 0 && (
-        <ul role="alert" style={{ color: "var(--text-danger)", fontSize: 12, marginTop: 8 }}>
+        <ul role="alert" className="danger" style={{ marginTop: 8 }}>
           {errors.map((m, i) => <li key={i}>{m}</li>)}
         </ul>
       )}
       {warnings.length > 0 && (
-        <ul style={{ color: "#eab308", fontSize: 12 }}>{warnings.map((m, i) => <li key={i}>{m}</li>)}</ul>
+        <ul className="warn">{warnings.map((m, i) => <li key={i}>{m}</li>)}</ul>
       )}
-    </Card>
+    </section>
   );
 }
 
-function formatDuration(seconds: number): string {
-  const m = Math.floor(seconds / 60);
-  const s = Math.floor(seconds % 60);
-  if (m >= 60) {
-    const h = Math.floor(m / 60);
-    const remM = m % 60;
-    return `${h}h ${remM.toString().padStart(2, "0")}m ${s.toString().padStart(2, "0")}s`;
-  }
-  return `${m.toString().padStart(2, "0")}:${s.toString().padStart(2, "0")}`;
-}
+const ICONS = {
+  done: <path d="M4 8.5l2.5 2.5L12 5.5" />,
+  current: <><circle cx="8" cy="8" r="6" /><circle cx="8" cy="8" r="2.5" fill="currentColor" /></>,
+  failed: <path d="M4.5 4.5l7 7M11.5 4.5l-7 7" />,
+  pending: <circle cx="8" cy="8" r="4" />,
+};
 
 export default function Processing() {
   const { id } = useParams();
   const nav = useNavigate();
-  const { job, refresh } = useProject(id);
+  const { job, error, refresh } = useProject(id);
   const { events, latest } = useJobEvents(id);
-  const logRef = useRef<HTMLDivElement>(null);
-  const [showConsole, setShowConsole] = useState(false);
-  const [elapsed, setElapsed] = useState(0);
+  const log = useRef<HTMLDivElement>(null);
+  const [now, setNow] = useState(Date.now());
 
   const stage = latest?.stage ?? job?.stage ?? "queued";
   const percent = latest?.percent ?? job?.percent ?? 0;
-  const message = latest?.message ?? job?.message ?? "Waiting";
-  const extract = job?.extract;
-  const steps = useMemo(() => PIPELINE.filter((s) => !s.gcpOnly || job?.pauseForGcp), [job?.pauseForGcp]);
-  const idx = stageIndex(steps.map((s) => s.id), stage);
+  const ended = hasEnded(stage);
+  const steps = useMemo(
+    () => STAGES.filter((s) => s.id !== "awaiting_gcp" || job?.pauseForGcp).filter((s) => s.id !== "masking" || events.some((e) => e.stage === "masking")),
+    [job?.pauseForGcp, events],
+  );
+  const order = steps.map((s) => s.id);
+  const at = ended && stage !== "ready" ? stoppedAt(order, events) : order.indexOf(stage);
 
-  // Track elapsed time
+  // Frame counts, errors and timings live on the job, not in the event stream.
+  useEffect(() => { void refresh(); }, [stage, refresh]);
+
   useEffect(() => {
-    const isTerminal = stage === "ready" || stage === "error" || stage === "cancelled";
-    if (isTerminal && job?.durationSeconds !== undefined && job.durationSeconds > 0) {
-      setElapsed(Math.round(job.durationSeconds));
-      return;
-    }
-    const startStr = job?.startedAt || job?.createdAt;
-    if (!startStr) return;
-    const startTime = new Date(startStr).getTime();
+    if (ended) return;
+    const timer = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, [ended]);
 
-    const updateTimer = () => {
-      const isTerm = stage === "ready" || stage === "error" || stage === "cancelled";
-      if (isTerm) {
-        if (job?.durationSeconds !== undefined && job.durationSeconds > 0) {
-          setElapsed(Math.round(job.durationSeconds));
-        } else if (job?.completedAt || job?.updatedAt) {
-          const endTime = new Date((job.completedAt || job.updatedAt)!).getTime();
-          setElapsed(Math.max(0, Math.round((endTime - startTime) / 1000)));
-        }
-      } else {
-        const now = Date.now();
-        setElapsed(Math.max(0, Math.round((now - startTime) / 1000)));
-      }
-    };
-
-    updateTimer();
-    const interval = setInterval(updateTimer, 1000);
-    return () => clearInterval(interval);
-  }, [job?.startedAt, job?.createdAt, job?.completedAt, job?.updatedAt, job?.durationSeconds, stage]);
-
-  // Auto-scroll log
   useEffect(() => {
-    logRef.current?.scrollTo(0, logRef.current.scrollHeight);
-  }, [events, showConsole]);
+    // Follow new lines unless the reader has scrolled up.
+    const el = log.current;
+    if (el && el.scrollHeight - el.scrollTop - el.clientHeight < 80) el.scrollTop = el.scrollHeight;
+  }, [events]);
 
-  // Auto-navigate to viewer when complete
   useEffect(() => {
-    if (stage === "ready" && id && job?.hasModel) {
-      const timer = setTimeout(() => {
-        nav(`/viewer/${id}`, { replace: true });
-      }, 1200);
-      return () => clearTimeout(timer);
-    }
+    if (stage !== "ready" || !id || !job?.hasModel) return;
+    const timer = setTimeout(() => nav(`/viewer/${id}`, { replace: true }), 1200);
+    return () => clearTimeout(timer);
   }, [stage, id, nav, job?.hasModel]);
 
   async function cancel() {
-    if (!id) return;
-    if (!window.confirm("Cancel this reconstruction? Frames already extracted stay on disk.")) return;
-    await fetchJson(`/jobs/${id}/cancel`, { method: "POST" });
+    if (!window.confirm("Cancel this project?\n\nReconstruction cannot be resumed; you would have to start again from the video.")) return;
+    try {
+      await fetchJson(`/jobs/${id}/cancel`, { method: "POST" });
+    } catch (err) {
+      toast(`Could not cancel. ${errorText(err)}`, "err");
+    }
     await refresh();
   }
 
-  const currentStageInfo = useMemo(() => {
-    return PIPELINE.find((p) => p.id === stage) ?? { label: stage, desc: message };
-  }, [stage, message]);
+  const started = new Date(job?.startedAt || job?.createdAt || now).getTime();
+  const elapsed = ended ? job?.durationSeconds : Math.max(0, (now - started) / 1000);
+  const extract = job?.extract;
+  const kept = extract?.retainedFrames ?? job?.frameCount;
+  const facts: Array<[string, string | number | null | undefined]> = [
+    ["Video", extract?.resolution && `${extract.resolution.replace("x", " × ")}${extract.duration ? `, ${Math.round(extract.duration)} s` : ""}`],
+    ["Frames used", kept && (extract?.rawFrames ? `${kept} of ${extract.rawFrames}` : kept)],
+    ["Removed as blurred", extract?.droppedBlur],
+    ["Removed as duplicates", extract?.droppedDuplicates],
+    ["Frames with GPS", kept ? `${extract?.geotaggedFrames ?? job?.geotagged ?? 0} of ${kept}` : null],
+    ["Quality", QUALITY[job?.preset ?? ""]],
+  ];
+
+  if (!job) {
+    return <main className="page">{error ? <p className="notice is-danger" role="alert">Could not open this project. {error}</p> : <p className="muted">Opening project…</p>}</main>;
+  }
 
   return (
     <main className="page">
       <div className="container">
-        {/* Top Header */}
-        <div className="row" style={{ justifyContent: "space-between", marginBottom: 16 }}>
+        <header className="page-head">
           <div>
-            <h1 style={{ marginBottom: 2 }}>Processing Reconstruction</h1>
-            <div style={{ display: "flex", gap: 12, alignItems: "center" }}>
-              <span className="muted" style={{ fontSize: 13, fontWeight: 500 }}>{job?.name || id}</span>
-              <span className="badge badge-active" style={{ fontSize: 11 }}>
-                {formatDuration(elapsed)} {stage === "ready" ? "duration" : "elapsed"}
-              </span>
-              <span className="muted" style={{ fontSize: 11 }}>
-                Preset: <strong>{job?.preset || "default"}</strong>
-              </span>
+            <h1>{job.name || id}</h1>
+            <p className="muted"><StatusBadge stage={stage} />{elapsed ? `, ${formatDuration(elapsed)}` : ""}</p>
+          </div>
+          {!ended && <Button variant="danger" onClick={() => void cancel()}>Cancel</Button>}
+          {stage === "ready" && <Button variant="primary" onClick={() => nav(`/viewer/${id}`)}>Open 3D model</Button>}
+        </header>
+
+        {!ended && (
+          <>
+            <div className="spread" style={{ marginBottom: 6 }}>
+              <strong>{steps[at]?.label ?? "Working"}</strong>
+              <strong>{Math.round(percent)}%</strong>
+            </div>
+            <div className="track" role="progressbar" aria-label="Processing" aria-valuenow={Math.round(percent)} aria-valuemin={0} aria-valuemax={100}>
+              <i style={{ width: `${percent}%` }} />
+            </div>
+          </>
+        )}
+
+        {ended && stage !== "ready" && (
+          <div className={`notice${stage === "cancelled" ? "" : " is-danger"}`} role="alert">
+            <p className="path">{stage === "cancelled" ? "This project was cancelled before it finished." : job.error || latest?.message || job.message}</p>
+            <div className="row" style={{ marginTop: 10 }}>
+              <Button onClick={() => nav("/projects/new", { state: { again: job } })}>Start again with these settings</Button>
+              <Link to={`/logs/${id}`}>View log</Link>
+              {job.errorCode && <span className="muted small">Error code {job.errorCode}</span>}
             </div>
           </div>
-          <div className="row" style={{ gap: 8 }}>
-            {stage !== "error" && stage !== "cancelled" && stage !== "ready" && (
-              <Button variant="danger" onClick={() => void cancel()}>Cancel Job</Button>
-            )}
-            {stage === "ready" && (
-              <Button variant="primary" onClick={() => nav(`/viewer/${id}`)}>Open 3D Viewer</Button>
-            )}
-            <Button onClick={() => nav("/projects")}>Projects List</Button>
+        )}
+
+        {job.gcp?.status === "submitted" && (
+          <div className="notice" style={{ marginTop: 16 }}>
+            <p>{job.gcp.pointCount} control points, {job.gcp.observationCount} observations in {job.gcp.framesReferenced} frames, coordinate system <code>{job.gcp.crsHeader}</code>. All points are used as control; there are no independent checkpoints.</p>
+            {(job.gcp.warnings ?? []).map((w: string) => <p key={w} className="warn">{w}</p>)}
           </div>
-        </div>
-
-        {/* Primary Progress Status Card */}
-        <Card>
-          <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 8, alignItems: "baseline" }}>
-            <div>
-              <strong style={{ fontSize: 15, color: "var(--text-primary)" }}>
-                {currentStageInfo.label}
-              </strong>
-              <div style={{ fontSize: 12, color: "var(--text-muted)", marginTop: 2 }}>
-                {message || currentStageInfo.desc}
-              </div>
-            </div>
-            <div style={{ fontSize: 18, fontWeight: 700, color: "var(--color-primary)", fontFamily: "var(--font-mono)" }}>
-              {Math.round(percent)}%
-            </div>
-          </div>
-
-          <ProgressBar percent={percent} label="" />
-
-          {job?.gcp?.status === "submitted" && (
-            <div style={{ fontSize: 12, marginTop: 10, color: "var(--text-secondary)" }}>
-              GCP file: {job.gcp.pointCount} control points, {job.gcp.observationCount} observations in {job.gcp.framesReferenced} frames, CRS <code>{job.gcp.crsHeader}</code>. Checkpoints: none (all points are control).
-              {(job.gcp.warnings ?? []).map((w: string, i: number) => <div key={i} style={{ color: "#eab308" }}>{w}</div>)}
-            </div>
-          )}
-
-          {(stage === "error" || stage === "cancelled") && (
-            <div style={{
-              background: "rgba(231, 76, 60, 0.1)",
-              border: "1px solid rgba(231, 76, 60, 0.3)",
-              borderRadius: "var(--radius)",
-              padding: 12,
-              marginTop: 12,
-            }}>
-              <p style={{ color: "var(--text-danger)", margin: 0, fontSize: 13 }}>
-                {job?.errorCode ? <strong>{job.errorCode}: </strong> : null}
-                {latest?.message || job?.error || "Processing halted."}
-              </p>
-              {stage === "error" && (
-                <div style={{ marginTop: 10 }}>
-                  <Button onClick={() => nav("/projects/new")}>Retry in New Project</Button>
-                </div>
-              )}
-            </div>
-          )}
-        </Card>
+        )}
 
         {stage === "awaiting_gcp" && id && <GcpPanel jobId={id} onSubmitted={() => void refresh()} />}
 
-        {/* 2-Column Details Layout */}
-        <div className="grid-2">
-          {/* Stage Timeline */}
-          <Card>
-            <h2>Pipeline Stages</h2>
-            <ul className="timeline">
-              {steps.map((s, i) => {
-                let cls = "";
-                let state: "pending" | "done" | "current" | "error" = "pending";
-                if (idx < 0) {
-                  cls = "";
-                  state = stage === "error" && i === Math.max(0, Math.abs(idx)) ? "error" : "pending";
-                } else if (i < idx || stage === "ready") {
-                  cls = "done";
-                  state = "done";
-                } else if (i === idx) {
-                  cls = "current";
-                  state = "current";
-                }
-                return (
-                  <li key={s.id} className={cls} style={{ display: "flex", alignItems: "flex-start", gap: 8, padding: "6px 0" }}>
-                    <span style={{ width: 18, height: 18, display: "inline-flex", alignItems: "center", justifyContent: "center", flexShrink: 0, marginTop: 1 }}>
-                      {state === "done" ? (
-                        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                          <polyline points="20 6 9 17 4 12" />
-                        </svg>
-                      ) : state === "error" ? (
-                        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                          <line x1="18" y1="6" x2="6" y2="18" />
-                          <line x1="6" y1="6" x2="18" y2="18" />
-                        </svg>
-                      ) : state === "current" ? (
-                        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" aria-hidden="true">
-                          <circle cx="12" cy="12" r="9" />
-                          <circle cx="12" cy="12" r="3" fill="currentColor" />
-                        </svg>
-                      ) : (
-                        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
-                          <circle cx="12" cy="12" r="8" />
-                        </svg>
-                      )}
-                    </span>
-                    <div style={{ flex: 1 }}>
-                      <div style={{ fontWeight: i === idx ? 600 : 400 }}>{s.label}</div>
-                      <div style={{ fontSize: 11, color: "var(--text-muted)" }}>{s.desc}</div>
-                    </div>
-                  </li>
-                );
-              })}
-            </ul>
-          </Card>
+        <div className={events.length || !ended ? "processing" : "section"}>
+          {(events.length > 0 || !ended) && <ol className="stages" aria-label="Processing stages">
+            {steps.map((s, i) => {
+              const state = stage === "ready" || i < at ? "done" : i > at ? "pending" : ended ? "failed" : "current";
+              return (
+                <li key={s.id} className={state} aria-current={state === "current" ? "step" : undefined}>
+                  <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" role="img" aria-label={state}>{ICONS[state]}</svg>
+                  {s.label}
+                </li>
+              );
+            })}
+          </ol>}
 
-          {/* Extract Stats and Real-time Console */}
-          <div>
-            <Card>
-              <h2>Extraction & Photogrammetry Stats</h2>
-              <div className="stat-row">
-                <span className="stat-label">Video duration</span>
-                <span className="stat-value">{extract?.duration != null ? `${extract.duration.toFixed(1)} s` : "—"}</span>
-              </div>
-              <div className="stat-row">
-                <span className="stat-label">Resolution</span>
-                <span className="stat-value">{extract?.resolution ?? "—"}</span>
-              </div>
-              <div className="stat-row">
-                <span className="stat-label">Raw decoded frames</span>
-                <span className="stat-value">{extract?.rawFrames ?? "—"}</span>
-              </div>
-              <div className="stat-row">
-                <span className="stat-label">Sharp retained frames</span>
-                <span className="stat-value" style={{ fontWeight: 600 }}>{extract?.retainedFrames ?? job?.frameCount ?? "—"}</span>
-              </div>
-              <div className="stat-row">
-                <span className="stat-label">Filtered for blur</span>
-                <span className="stat-value">{extract?.droppedBlur ?? "—"}</span>
-              </div>
-              <div className="stat-row">
-                <span className="stat-label">Filtered duplicates</span>
-                <span className="stat-value">{extract?.droppedDuplicates ?? "—"}</span>
-              </div>
-              <div className="stat-row">
-                <span className="stat-label">GPS telemetry tagged</span>
-                <span className="stat-value" style={{ color: (extract?.geotaggedFrames ?? job?.geotagged ?? 0) > 0 ? "var(--color-primary)" : "inherit" }}>
-                  {extract?.geotaggedFrames ?? job?.geotagged ?? 0} / {extract?.retainedFrames ?? job?.frameCount ?? "—"}
-                </span>
-              </div>
-              <div className="stat-row">
-                <span className="stat-label">Dynamic masking</span>
-                <span className="stat-value">{extract?.masksGenerated ? `${extract.masksGenerated} masks applied` : "Disabled"}</span>
-              </div>
-            </Card>
-
-            {/* Live Log / Diagnostic Console */}
-            <Card>
-              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 8 }}>
-                <h2 style={{ margin: 0 }}>Activity Log</h2>
-                <button
-                  type="button"
-                  className="btn btn-ghost"
-                  style={{ fontSize: 11, padding: "3px 8px" }}
-                  onClick={() => setShowConsole(!showConsole)}
-                >
-                  {showConsole ? "Collapse Diagnostic Log" : "Expand Diagnostic Log"}
-                </button>
-              </div>
-
-              <div
-                className="log-panel"
-                ref={logRef}
-                style={{
-                  height: showConsole ? 380 : 190,
-                  transition: "height 0.2s ease-in-out",
-                }}
-              >
-                {events.length === 0 && (
-                  <span style={{ color: "var(--text-muted)" }}>Waiting for pipeline events…</span>
-                )}
-                {events.map((e, i) => (
-                  <div key={i} style={{ padding: "1px 0" }}>
-                    <span className="log-ts">{formatLocalTime(e.ts)}</span>
-                    <span className="log-stage">{e.stage}</span>
-                    <span style={{ color: "var(--text-muted)", marginRight: 6, fontSize: 11 }}>
-                      {Math.round(e.percent)}%
-                    </span>
-                    <span>{e.message}</span>
-                  </div>
-                ))}
-              </div>
-            </Card>
+          <div className="stack" style={{ gap: 20 }}>
+            <dl className="facts">
+              {facts.filter(([, value]) => value != null && value !== "").map(([label, value]) => <div key={label} style={{ display: "contents" }}><dt>{label}</dt><dd>{value}</dd></div>)}
+            </dl>
+            {(events.length > 0 || !ended) && <div className="log" ref={log} tabIndex={0} role="log" aria-label="Activity" aria-live="off">
+              {events.length === 0 && <span className="muted">Waiting for the first update…</span>}
+              {events.map((e, i) => <div key={i}><time>{formatLocalTime(e.ts)}</time>{e.message}</div>)}
+            </div>}
           </div>
         </div>
       </div>

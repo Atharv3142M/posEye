@@ -522,7 +522,10 @@ async function waitForUrl(url, ms = 60000, label = "service") {
     }
     await sleep(500);
   }
-  throw new Error(`${label} did not become ready within ${Math.round(ms / 1000)}s (${url}). Last error: ${lastError}`);
+  throw Object.assign(
+    new Error(`${label} did not respond within ${Math.round(ms / 1000)} seconds. Select Retry setup; if it fails again, export diagnostics. (${lastError})`),
+    { phase: "nodeodm_error" } // a silent container is not a download problem
+  );
 }
 
 async function ensureNodeOdm() {
@@ -968,7 +971,7 @@ function createWindow() {
     height: 900,
     minWidth: 1024,
     minHeight: 600,
-    backgroundColor: "#0d1117",
+    backgroundColor: "#14181d",
     autoHideMenuBar: true,
     title: "posEye — 3D Drone Reconstruction",
     icon: iconPath,

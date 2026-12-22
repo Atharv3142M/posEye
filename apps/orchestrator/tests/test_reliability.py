@@ -236,3 +236,21 @@ def test_status_is_logged_only_when_it_changes(monkeypatch):
     first = len(main_mod._APP_LOG)
     main_mod._refresh_status_cache()
     assert first == 3 and len(main_mod._APP_LOG) == first
+
+
+def test_telemetry_check_reports_whether_the_srt_really_has_positions(tmp_path):
+    client = TestClient(main_mod.app)
+    srt = tmp_path / "a.srt"
+    srt.write_text(
+        "1\n00:00:00,000 --> 00:00:00,033\n[latitude: 48.10] [longitude: 11.50] [abs_alt: 520.0]\n\n"
+        "2\n00:00:00,033 --> 00:00:00,066\nF/2.8 ISO 100\n",
+        encoding="utf-8",
+    )
+    assert client.post("/probe/telemetry", json={"srtPath": str(srt)}).json() == {"entries": 2, "positions": 1}
+    assert client.post("/probe/telemetry", json={"srtPath": str(tmp_path / "none.srt")}).status_code == 400
+
+
+def test_job_payload_can_prefill_a_retry(tmp_path):
+    job = JobStore(tmp_path).create(tmp_path / "v.mp4", srt_path=tmp_path / "v.srt", fps=2.0, blur_threshold=55.0)
+    out = main_mod._out(job)
+    assert (out.srtPath, out.fps, out.blurThreshold) == (str(tmp_path / "v.srt"), 2.0, 55.0)

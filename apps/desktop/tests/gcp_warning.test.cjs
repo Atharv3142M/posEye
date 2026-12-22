@@ -46,7 +46,5 @@ test("Viewer renders the GCP warning once, outside the metric/relative scale bra
   const src = fs.readFileSync(VIEWER, "utf8");
   assert.equal(src.split("<GcpAlignmentWarning").length - 1, 1, "rendered exactly once");
   assert.equal(src.includes('engineResiduals === "missing"'), false, "no second inline copy");
-  const at = src.indexOf("<GcpAlignmentWarning");
-  const scaleBranch = src.indexOf('{isGeoreferenced && job?.georeferencing?.metricScaleStatus === "gcp_control" ? (');
-  assert.ok(scaleBranch > at && src.slice(at, scaleBranch).trim().endsWith("/>"), "placed directly before the scale branches");
+  assert.match(src, /<h2>Scale and position<\/h2>\s*<GcpAlignmentWarning job=\{job\} \/>\s*<div/, "placed unconditionally before the scale statement");
 });
