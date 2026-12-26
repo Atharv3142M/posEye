@@ -12,6 +12,7 @@ permissions:
 
 env:
   FFMPEG_VERSION: '9.1.0'
+  FFMPEG_SHA256: 'ED8F66CB877087A96F5BBB40A2944F0E764F2AD8870D5CB647360D912E62BC07'
 
 jobs:
   python-test:
@@ -51,7 +52,7 @@ jobs:
             exit 1
           }
           Write-Host "FFmpeg successfully provisioned at: third_party\ffmpeg.exe"
-          Write-Host "ffmpeg.exe SHA-256: $((Get-FileHash third_party\ffmpeg.exe -Algorithm SHA256).Hash)"
+          if ((Get-FileHash third_party\ffmpeg.exe).Hash -ne $env:FFMPEG_SHA256) { throw "ffmpeg.exe is not the pinned build" }
 
       - name: Run Pytest Suite
         run: |
@@ -91,6 +92,7 @@ jobs:
             Write-Error "CRITICAL: ffmpeg.exe was not provisioned in third_party/"
             exit 1
           }
+          if ((Get-FileHash third_party\ffmpeg.exe).Hash -ne $env:FFMPEG_SHA256) { throw "ffmpeg.exe is not the pinned build" }
 
       - name: Set up Node.js 24
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
@@ -164,6 +166,9 @@ jobs:
           npm --prefix apps/desktop sbom --omit=dev --sbom-format=cyclonedx | Set-Content -Path "apps/desktop/release/sbom-desktop.cdx.json" -Encoding utf8
           if ($LASTEXITCODE -ne 0) { exit 1 }
           Copy-Item scripts/requirements-windows.lock apps/desktop/release/
+
+      - name: Install, run and uninstall the built installer
+        run: node scripts/smoke-installed.cjs "${{ steps.verify_installer.outputs.installer_path }}"
 
       - name: Upload NSIS Installer Artifact
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
