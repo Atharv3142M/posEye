@@ -43,7 +43,7 @@ from pydantic import BaseModel
 
 from orchestrator.gcp import GCP_FILE_NAME, MANIFEST_NAME, build_gcp_text, read_manifest, validate_gcp_file
 
-from orchestrator.jobs import GcpSubmissionConflict, JobStore
+from orchestrator.jobs import GcpSubmissionConflict, JobStore, point_cloud_file
 
 from orchestrator.presets import detect_preset
 
@@ -1059,9 +1059,7 @@ def job_asset(job_id: str, asset: str) -> FileResponse:
 
     elif asset == "model.laz":
 
-        hits = list(odm.rglob("*.laz"))
-
-        path = hits[0] if hits else None
+        path = point_cloud_file(odm)
 
     elif asset == "dsm.tif":
 
@@ -1433,7 +1431,7 @@ def _out(job) -> JobOut:
 
             "glb": bool(job.glb_path and job.glb_path.is_file()),
 
-            "laz": odm_dir.exists() and any(odm_dir.rglob("*.laz")),
+            "laz": point_cloud_file(odm_dir) is not None,
 
             "orthophoto": odm_dir.exists() and any(odm_dir.rglob("*orthophoto*.tif")),
 

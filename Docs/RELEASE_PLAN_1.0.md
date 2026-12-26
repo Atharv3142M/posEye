@@ -57,6 +57,18 @@ Test PC: Windows 11 Home 10.0.26200, 16 threads, 48 GB RAM (23 GB available to D
 
 **Balanced** gives a coherent map of the whole flight ([orthophoto](screenshots/1.0/path5-orthophoto.jpg)), with noise on the water. **Fast** is only a coverage check here: the road and weir are recognisable, the park is broken. Nothing here measures accuracy.
 
+### Repeat of the real flight on current code (2026-12-26)
+
+Path5 again, Balanced at 3 fps, commit `28bb38b` run from source on Linux: 4 cores, 16 GB, CPU only, engine downloaded by the pinned digest. Not the packaged app.
+
+- 192 frames sampled, 96 kept, 96 with GPS, 96 cameras aligned in one connected model. 33 min 52 s.
+- WGS 84 / UTM 52N; the outputs cover the flight's own positions. 200,613 triangles, 6,240,239 points, 5 cm orthophoto and surface model. Read with Rasterio (GDAL) and laspy.
+- The model opens in the viewer in its real colours. Holes and noise on the water, as before.
+- Exported GLB, orthophoto, surface model and PDF are byte-identical to the engine's files. **The LAZ was not:** posEye exported one preview tile with 41,906 points. Fixed, with a regression test.
+- A telemetry file with no positions is accepted and gives 0 GPS frames. Cancelling during reconstruction left no task in the engine.
+
+Accuracy is still not measured.
+
 ### First launch with no engine image (2026-12-26)
 
 The real app and backend, run from source on Linux with Docker 29.10.2, an empty image store and `--no-sandbox` (needed as root there). This tests the setup logic, not Windows, Docker Desktop or the installer.
@@ -80,7 +92,8 @@ Automated: 177 Python tests passed and 1 skipped, 64 desktop tests passed, type 
 3. The app stayed on "engine is not answering" after a successful start. Fixed.
 4. Closing the app left the backend running. Fixed.
 5. Models and exported GLBs were almost black. Fixed.
-6. The duplicate filter discards half the frames at the default 3 fps. Open ([issue 17](https://github.com/Atharv3142M/posEye/issues/17)).
+6. The LAZ export was one preview tile, not the full cloud. Fixed.
+7. The duplicate filter discards half the frames at the default 3 fps. Open ([issue 17](https://github.com/Atharv3142M/posEye/issues/17)).
 
 ### CI failure of 2026-12-22, resolved
 
