@@ -100,7 +100,7 @@ class _Engine:
 def engine(monkeypatch):
     fake = _Engine()
 
-    def extract(config, progress=None, should_stop=None):
+    def extract(config, progress=None, should_stop=None, record=None):
         frames = config.output_dir / "frames"
         frames.mkdir(parents=True)
         (frames / "a.jpg").write_bytes(b"x")

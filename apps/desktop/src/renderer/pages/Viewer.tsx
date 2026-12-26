@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
-import { apiBaseSync, downloadAsset, errorText, formatDateTime, formatDuration, type Job } from "../api";
+import { apiBaseSync, downloadAsset, errorText, fetchJson, formatDateTime, formatDuration, type Job } from "../api";
 import { toast } from "../components/Toast";
 import Button from "../components/Button";
 import GcpAlignmentWarning from "../components/GcpAlignmentWarning";
 import ThreeViewer, { type MeasureResult, type ModelStats, type ModelLoadPhase, type ThreeViewerHandle } from "../components/ThreeViewer";
 import { useProject } from "../hooks/useProject";
+import { comparisonRows, comparisonSummary, type Comparison } from "../utils/comparison";
 import { QUALITY } from "../utils/stages";
 
 const LOADING: Partial<Record<ModelLoadPhase, string>> = {
@@ -39,6 +40,31 @@ function scaleStatement(job: Job): { short: string; text: string[] } {
       ? `${job.geotagged} frames carry GPS, but the engine did not produce a positioned model. Distances are in model units, not metres.`
       : "No GPS positions were used. Distances are in model units, not metres."],
   };
+}
+
+/** What a repeated run shares with the project it repeats. */
+function RepeatCheck({ job }: { job: Job }) {
+  const nav = useNavigate();
+  const [result, setResult] = useState<Comparison | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => {
+    fetchJson<Comparison>(`/jobs/${job.reproduces}/compare/${job.id}`).then(setResult).catch((err) => setError(errorText(err)));
+  }, [job.id, job.reproduces]);
+  return (
+    <section className="section">
+      <h2>Compared with the original</h2>
+      {error && <p className="muted">Could not compare. {error}</p>}
+      {result && (
+        <>
+          <p className="muted" style={{ marginBottom: 8 }}>{comparisonSummary(result.same)}</p>
+          <dl className="facts">
+            {comparisonRows(result.same).map((row) => <div key={row.label} style={{ display: "contents" }}><dt>{row.label}</dt><dd>{row.value}</dd></div>)}
+          </dl>
+          <Button variant="ghost" onClick={() => nav(`/viewer/${job.reproduces}`)}>Open the original</Button>
+        </>
+      )}
+    </section>
+  );
 }
 
 export default function Viewer() {
@@ -76,12 +102,23 @@ export default function Viewer() {
     { label: "Surface elevation", type: "DSM", file: "dsm.tif", name: `${name}_dsm.tif`, made: job?.assets?.dsm },
     { label: "Terrain elevation", type: "DTM", file: "dtm.tif", name: `${name}_dtm.tif`, made: job?.assets?.dtm },
     { label: "Quality report", type: "PDF", file: "report.pdf", name: `${name}_report.pdf`, made: job?.assets?.report },
+    { label: "Project record", type: "JSON", file: "manifest.json", name: `${name}_manifest.json`, made: Boolean(job) },
   ];
 
   function save(asset: string, filename: string) {
     downloadAsset(id!, asset, filename)
       .then((saved) => saved && toast(`Saved ${filename}`))
       .catch((err) => toast(`Could not save ${filename}. ${errorText(err)}`, "err"));
+  }
+
+  async function repeat() {
+    if (!window.confirm("Run this project again?\n\nposEye makes a new project from the same video, telemetry and settings, then compares the two. It takes about as long as the first run.")) return;
+    try {
+      const next = await fetchJson<Job>(`/jobs/${id}/reproduce`, { method: "POST" });
+      nav(`/processing/${next.id}`);
+    } catch (err) {
+      toast(`Could not run it again. ${errorText(err)}`, "err");
+    }
   }
 
   function saveView() {
@@ -236,7 +273,9 @@ export default function Viewer() {
                 <dt>Time taken</dt><dd>{formatDuration(job.durationSeconds || null)}</dd>
                 <dt>Finished</dt><dd>{formatDateTime(job.completedAt)}</dd>
               </dl>
+              <div style={{ marginTop: 10 }}><Button onClick={() => void repeat()}>Run again and compare</Button></div>
             </section>
+            {job.reproduces && <RepeatCheck key={job.id} job={job} />}
           </aside>
         )}
       </div>

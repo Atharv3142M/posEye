@@ -49,7 +49,7 @@ class _FakeExtract:
     def __init__(self):
         self.calls = 0
 
-    def __call__(self, config, progress=None, should_stop=None):
+    def __call__(self, config, progress=None, should_stop=None, record=None):
         self.calls += 1
         frames = _make_frames(config.output_dir / "frames")
         stats = {"retainedFrames": len(frames), "duration": 10.0, "telemetryStart": "2026-05-10T12:00:00+00:00"}

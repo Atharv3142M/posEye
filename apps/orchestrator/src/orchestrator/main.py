@@ -33,7 +33,7 @@ from fastapi import Depends, FastAPI, HTTPException, Query, Request, WebSocket, 
 
 from fastapi.middleware.cors import CORSMiddleware
 
-from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse
+from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, Response
 
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
@@ -43,7 +43,9 @@ from pydantic import BaseModel
 
 from orchestrator.gcp import GCP_FILE_NAME, MANIFEST_NAME, build_gcp_text, read_manifest, validate_gcp_file
 
-from orchestrator.jobs import GcpSubmissionConflict, JobStore, point_cloud_file
+from orchestrator.jobs import GcpSubmissionConflict, JobStore, export_files, point_cloud_file
+
+from orchestrator.manifest import ManifestError, compare
 
 from orchestrator.presets import detect_preset
 
@@ -59,7 +61,7 @@ JOBS_ROOT = jobs_root()
 
 MIN_FREE_BYTES = 5 * 1024**3  # frames, the engine archive and its unpacked copy all land on this drive
 
-store = JobStore(JOBS_ROOT)
+store = JobStore(JOBS_ROOT, ORCHESTRATOR_VERSION)
 
 
 
@@ -372,6 +374,8 @@ class JobOut(BaseModel):
     pauseForGcp: bool = False
 
     gcp: dict = {}
+
+    reproduces: str | None = None
 
 
 
@@ -755,6 +759,45 @@ def default_preset() -> dict:
 
 async def create_job(body: CreateJob) -> JobOut:
 
+    return _start_job(body)
+
+
+@app.post("/jobs/{job_id}/reproduce", response_model=JobOut, dependencies=[Depends(verify_api_token)])
+async def reproduce_job(job_id: str) -> JobOut:
+    """Run a project again from the same files and settings, as a new project."""
+    job = store.get(job_id)
+    if not job:
+        raise HTTPException(404, "Unknown job")
+    inputs = _manifest(job).get("inputs") or {}
+    return _start_job(
+        CreateJob(
+            videoPath=str(job.video_path), srtPath=str(job.srt_path) if job.srt_path else None, preset=job.preset,
+            generateMasks=job.generate_masks, name=f"{job.name} (repeat)", description=job.description, fps=job.fps,
+            blurThreshold=job.blur_threshold, captureStart=job.capture_start, captureEnd=job.capture_end, pauseForGcp=job.pause_for_gcp,
+        ),
+        # The worker checks these before it extracts anything; hashing a long video here would block the request.
+        {"projectId": job.id, "inputs": {kind: (inputs.get(kind) or {}).get("sha256") for kind in ("video", "telemetry")}},
+    )
+
+
+def _manifest(job) -> dict:
+    try:
+        return store.save_manifest(job)
+    except ManifestError as exc:
+        raise HTTPException(409, str(exc)) from exc
+
+
+@app.get("/jobs/{job_id}/compare/{other_id}", dependencies=[Depends(verify_api_token)])
+def compare_jobs(job_id: str, other_id: str) -> dict:
+    """What two runs share and where they differ, from their manifests."""
+    first, second = store.get(job_id), store.get(other_id)
+    if not first or not second:
+        raise HTTPException(404, "Unknown job")
+    return compare(_manifest(first), _manifest(second))
+
+
+def _start_job(body: CreateJob, reproduces: dict | None = None) -> JobOut:
+
     video = Path(body.videoPath)
 
     if not video.is_file():
@@ -822,6 +865,8 @@ async def create_job(body: CreateJob) -> JobOut:
         capture_end=body.captureEnd,
 
         pause_for_gcp=body.pauseForGcp,
+
+        reproduces=reproduces,
 
     )
 
@@ -1033,7 +1078,7 @@ def delete_job(job_id: str) -> dict:
 
 @app.get("/jobs/{job_id}/assets/{asset}", dependencies=[Depends(verify_api_token)])
 
-def job_asset(job_id: str, asset: str) -> FileResponse:
+def job_asset(job_id: str, asset: str) -> Response:
 
     job = store.get(job_id)
 
@@ -1041,45 +1086,13 @@ def job_asset(job_id: str, asset: str) -> FileResponse:
 
         raise HTTPException(404, "Unknown job")
 
-    mapping = {
+    if asset == "manifest.json":
 
-        "model.glb": job.work_dir / "model.glb",
-
-        "all.zip": job.work_dir / "all.zip",
-
-    }
+        return JSONResponse(_manifest(job))
 
     odm = job.work_dir / "odm"
 
-    if asset == "orthophoto.tif":
-
-        hits = list(odm.rglob("*orthophoto*.tif"))
-
-        path = hits[0] if hits else None
-
-    elif asset == "model.laz":
-
-        path = point_cloud_file(odm)
-
-    elif asset == "dsm.tif":
-
-        hits = list(odm.rglob("*dsm*.tif"))
-
-        path = hits[0] if hits else None
-
-    elif asset == "dtm.tif":
-
-        hits = list(odm.rglob("*dtm*.tif"))
-
-        path = hits[0] if hits else None
-
-    elif asset == "report.pdf":
-
-        hits = list(odm.rglob("*report*.pdf"))
-
-        path = hits[0] if hits else None
-
-    elif asset == "cloud.json":
+    if asset == "cloud.json":
 
         from orchestrator.preview import cloud_preview
 
@@ -1097,7 +1110,7 @@ def job_asset(job_id: str, asset: str) -> FileResponse:
 
     else:
 
-        path = mapping.get(asset)
+        path = export_files(job.work_dir).get(asset)
 
     if path is None or not path.is_file():
 
@@ -1458,6 +1471,8 @@ def _out(job) -> JobOut:
         pauseForGcp=job.pause_for_gcp,
 
         gcp=job.gcp,
+
+        reproduces=job.reproduces.get("projectId"),
 
     )
 

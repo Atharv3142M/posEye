@@ -1,10 +1,14 @@
 from __future__ import annotations
 
 import re
+from collections import Counter
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
+
+
+PARSER_VERSION = 1  # raise when the same file could give different samples
 
 
 @dataclass(frozen=True)
@@ -175,6 +179,22 @@ def parse_srt(path: str | Path) -> list[TelemetrySample]:
             deduped.append(s)
 
     return deduped
+
+
+def describe(samples: list[TelemetrySample]) -> dict[str, Any]:
+    """What the telemetry covers, without any position."""
+    placed = [s for s in samples if s.latitude is not None and s.longitude is not None]
+    return {
+        "parser": "srt",
+        "parserVersion": PARSER_VERSION,
+        "entries": len(samples),
+        "positions": len(placed),
+        "firstPositionS": placed[0].t_start if placed else None,
+        "lastPositionS": placed[-1].t_end if placed else None,
+        "longestGapS": round(max((b.t_start - a.t_end for a, b in zip(placed, placed[1:])), default=0.0), 3),
+        "altitudeReferences": dict(Counter(s.altitude_ref for s in placed)),
+        "clockTimes": sum(s.timestamp is not None for s in samples),
+    }
 
 
 def sample_at(

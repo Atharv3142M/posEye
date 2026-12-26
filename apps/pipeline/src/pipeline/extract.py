@@ -13,8 +13,8 @@ from pipeline.errors import ExtractCanceledError, ExtractError, FfmpegUnavailabl
 from pipeline.exif import write_gps_exif
 from pipeline.ffmpeg import resolve_ffmpeg
 from pipeline.filters import select_frames, score_frames
-from pipeline.probe import probe_video
-from pipeline.srt import MatchStats, parse_srt, sample_at
+from pipeline.probe import ffmpeg_version, probe_video, video_timing
+from pipeline.srt import MatchStats, describe, parse_srt, sample_at
 
 ProgressCb = Callable[[str, float, str], None]
 
@@ -158,7 +158,9 @@ def extract_frames(
     config: ExtractConfig,
     progress: ProgressCb | None = None,
     should_stop: Callable[[], bool] | None = None,
+    record: dict | None = None,
 ) -> ExtractResult:
+    """record, when given, is filled step by step, so it still tells what happened if extraction fails."""
     video = config.video_path.resolve()
     if not video.is_file():
         raise ExtractError(f"Video not found: {video}")
@@ -182,6 +184,12 @@ def extract_frames(
 
     info = probe_video(video)
     _emit(progress, "validating", 3.0, f"Validated video container: {info.width}x{info.height} @ {info.fps:.1f} fps")
+    if record is not None:
+        record["ffmpeg"] = ffmpeg_version(ffmpeg)
+        record["video"] = {
+            "durationS": info.duration_s, "width": info.width, "height": info.height, "rotation": info.rotation,
+            "creationTime": info.creation_time.isoformat() if info.creation_time else None, **video_timing(video, should_stop),
+        }
     _emit(progress, "extracting", 6.0, f"Extracting stills from {video.name}...")
 
     try:
@@ -222,11 +230,32 @@ def extract_frames(
         shutil.rmtree(out, ignore_errors=True)
         raise ExtractCanceledError("Extraction canceled")
 
+    movements: dict[Path, float | None] = {}
     kept = select_frames(
         scores,
         blur_threshold=config.blur_threshold,
         min_movement=config.min_movement,
+        movements=movements,
     )
+    kept_paths = {s.path for s in kept}
+    by_path = {s.path: s for s in scores}
+    samples_log: dict[Path, dict] = {}
+    for number, path in enumerate(raw_paths, start=1):
+        entry: dict = {"index": number, "timeS": round((number - 1) / config.fps, 4)}
+        score = by_path.get(path)
+        if score:
+            entry["sharpness"] = round(score.sharpness, 2)
+        if movements.get(path) is not None:
+            entry["movement"] = round(movements[path], 5)
+        if score is None:
+            entry["outcome"] = "unreadable"
+        elif path in kept_paths:
+            entry["outcome"] = "kept"
+        else:
+            entry["outcome"] = "blurred" if score.sharpness < config.blur_threshold else "little-movement"
+        samples_log[path] = entry
+    if record is not None:
+        record["samples"] = list(samples_log.values())
     dropped_blur = sum(1 for s in scores if s.sharpness < config.blur_threshold)
     dropped_dup = max(0, len(scores) - dropped_blur - len(kept))
 
@@ -241,6 +270,8 @@ def extract_frames(
 
     _emit(progress, "geotagging", 50.0, "Parsing SRT flight telemetry & matching timestamps...")
     samples = parse_srt(config.srt_path) if config.srt_path else []
+    if record is not None and config.srt_path:
+        record["telemetry"] = describe(samples)
     geotagged = 0
     first_written_ts: str | None = None
     last_written_ts: str | None = None
@@ -264,7 +295,16 @@ def extract_frames(
         digits = "".join(ch for ch in stem if ch.isdigit())
         raw_index = int(digits) if digits else index
         t = max(0.0, (raw_index - 1) / config.fps)
+        entry = samples_log[score.path]
+        entry["file"] = dest.name
+        before = stats.as_dict()
         sample = sample_at(samples, t, max_offset_s=1.5, stats=stats)
+        if config.srt_path:
+            after = stats.as_dict()
+            how = ("matchedExact", "matchedInterpolated", "rejectedOffset", "outOfCoverage", "invalidCoordinates")
+            entry["position"] = next((k for k in how if after[k] != before[k]), "nearest")
+            if sample:
+                entry["altitudeReference"] = sample.altitude_ref
         if sample and sample.latitude is not None and sample.longitude is not None:
             ts_to_write = sample.timestamp
             if ts_to_write is None and container_creation_time is not None:

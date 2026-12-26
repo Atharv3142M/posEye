@@ -23,6 +23,8 @@ from typing import Any
 
 from PIL import Image
 
+from orchestrator.manifest import file_sha256 as _sha256
+
 MANIFEST_NAME = "frames_manifest.json"
 GCP_FILE_NAME = "gcp_list.txt"  # Not geo.txt / image_groups.txt, so NodeODM treats it as the GCP file.
 MAX_GCP_BYTES = 1024 * 1024
@@ -31,14 +33,6 @@ UPLOAD_SUFFIXES = {".jpg", ".jpeg", ".tif", ".tiff", ".png"}  # Same filter as N
 
 _UTM_HEADER = re.compile(r"^WGS84 UTM (\d{1,2})([NSns])$")
 _EPSG_HEADER = re.compile(r"^epsg:(\d+)$", re.IGNORECASE)
-
-
-def _sha256(path: Path) -> str:
-    h = hashlib.sha256()
-    with path.open("rb") as fh:
-        for chunk in iter(lambda: fh.read(1 << 20), b""):
-            h.update(chunk)
-    return h.hexdigest()
 
 
 def _upload_files(frames_dir: Path) -> list[Path]:

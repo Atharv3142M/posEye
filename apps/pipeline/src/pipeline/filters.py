@@ -9,6 +9,7 @@ import numpy as np
 
 
 THUMB_WIDTH = 320
+FILTER_VERSION = 2  # raise when the same frames could be judged differently; 1 compared brightness patterns
 
 
 @dataclass(frozen=True)
@@ -71,14 +72,20 @@ def select_frames(
     *,
     blur_threshold: float,
     min_movement: float = 0.02,
+    movements: dict[Path, float | None] | None = None,
 ) -> list[FrameScore]:
-    """Drop blurry frames, then frames whose picture has barely moved since the last kept one."""
+    """Drop blurry frames, then frames whose picture has barely moved since the last kept one.
+
+    movements, when given, receives the movement measured for each compared frame.
+    """
     kept: list[FrameScore] = []
     for score in scores:
         if score.sharpness < blur_threshold:
             continue
         if kept:
             moved = image_movement(kept[-1].thumb, score.thumb)
+            if movements is not None:
+                movements[score.path] = moved
             if moved is not None and moved < min_movement:
                 continue
         kept.append(score)

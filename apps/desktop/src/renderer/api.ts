@@ -28,6 +28,8 @@ export type Job = {
   pauseForGcp?: boolean;
   /** Opt-in GCP workflow state; every point is control (ODM 3.6.2 has no checkpoint role). */
   gcp?: Record<string, any>;
+  /** Id of the project this one repeats. */
+  reproduces?: string | null;
   createdAt: string;
   updatedAt?: string;
   startedAt?: string | null;

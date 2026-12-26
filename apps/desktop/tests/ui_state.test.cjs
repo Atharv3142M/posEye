@@ -71,3 +71,16 @@ test("Fit keeps every corner in view and fills the canvas for long, tall and tin
     else assert.ok(edge <= 1, `tiny model at ${aspect}: ${edge}`);
   }
 });
+
+const { comparisonRows, comparisonSummary } = load("comparison.ts");
+
+test("a repeated run says what is the same, what differs and what was never recorded", () => {
+  const same = { inputs: true, settings: true, software: true, engine: true, frames: true, outputs: false };
+  assert.deepEqual(comparisonRows(same).map((r) => r.value), ["Same", "Same", "Same", "Same", "Same", "Different"]);
+  assert.match(comparisonSummary(same), /engine/i, "different files from equal inputs come from the engine");
+  assert.match(comparisonSummary({ ...same, outputs: true }), /same files/i);
+  assert.doesNotMatch(comparisonSummary({ ...same, frames: false }), /engine/i);
+  assert.match(comparisonSummary({ ...same, frames: false, software: false }), /software/i);
+  assert.equal(comparisonRows({ ...same, inputs: null })[0].value, "Not recorded");
+  assert.match(comparisonSummary({ ...same, inputs: null }), /cannot be confirmed/i);
+});

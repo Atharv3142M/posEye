@@ -4,6 +4,7 @@ import asyncio
 import json
 import logging
 import os
+import platform
 import re
 import shutil
 import threading
@@ -15,14 +16,29 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+import cv2
 from pipeline.errors import ExtractCanceledError, ExtractError, PipelineError
 from pipeline.extract import ExtractConfig, extract_frames
+from pipeline.filters import FILTER_VERSION
+from pipeline.srt import PARSER_VERSION
 
 from orchestrator.accuracy import GCP_GEOJSON_PATH, TimestampProvenance, parse_odm_accuracy
 from orchestrator.convert import ConvertError, convert_textured_model, extract_all_zip, validate_glb
 from orchestrator.gcp import GCP_FILE_NAME, MANIFEST_NAME, MAX_GCP_BYTES, GcpValidation, read_manifest, validate_gcp_file, verify_frames, write_frame_manifest
+from orchestrator.manifest import (
+    MANIFEST_FILE,
+    SCHEMA,
+    SCHEMA_VERSION,
+    file_sha256,
+    fingerprint,
+    frames_section,
+    read_project_manifest,
+    without_folders,
+    write_project_manifest,
+)
 from orchestrator.nodeodm import NodeODMClient, NodeODMError
 from orchestrator.presets import canonical_preset, detect_preset, preset_options
+from orchestrator.system import running_engine_image
 
 logger = logging.getLogger("orchestrator.jobs")
 
@@ -140,6 +156,8 @@ class Job:
     provenance: dict[str, Any] = field(default_factory=dict)
     pause_for_gcp: bool = False
     gcp: dict[str, Any] = field(default_factory=dict)
+    reproduces: dict[str, Any] = field(default_factory=dict)  # the project this one repeats, and the inputs it must have
+    stage_history: list[dict[str, str]] = field(default_factory=list)
     created_at: str = field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
     updated_at: str = field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
     events: list[JobEvent] = field(default_factory=list)
@@ -150,6 +168,19 @@ class Job:
 def point_cloud_file(odm: Path) -> Path | None:
     """The full point cloud. ODM also writes many small preview tiles (entwine_pointcloud) that are LAZ files too."""
     return next((p for p in sorted(odm.rglob("*.laz")) if "entwine_pointcloud" not in p.relative_to(odm).parts), None)
+
+
+def export_files(work_dir: Path) -> dict[str, Path]:
+    """Every file the app can export from a finished project, by its export name."""
+    odm = work_dir / "odm"
+    found = {
+        "model.glb": work_dir / "model.glb",
+        "all.zip": work_dir / "all.zip",
+        "model.laz": point_cloud_file(odm),
+        **{name: next(iter(sorted(odm.rglob(pattern))), None) for name, pattern in (
+            ("orthophoto.tif", "*orthophoto*.tif"), ("dsm.tif", "*dsm*.tif"), ("dtm.tif", "*dtm*.tif"), ("report.pdf", "*report*.pdf"))},
+    }
+    return {name: path for name, path in found.items() if path and path.is_file()}
 
 
 def _inspect_georeferencing(unpacked: Path, geotagged_frames: int) -> tuple[bool, dict[str, Any]]:
@@ -204,8 +235,10 @@ def _paused_job_problem(work_dir: Path) -> str | None:
 
 
 class JobStore:
-    def __init__(self, root: Path):
+    def __init__(self, root: Path, app_version: str | None = None):
         self.root = root
+        self.app_version = app_version
+        self._manifest_lock = threading.Lock()
         self.root.mkdir(parents=True, exist_ok=True)
         self.jobs: dict[str, Job] = {}
         self.lock = threading.Lock()
@@ -301,6 +334,8 @@ class JobStore:
                 extract_stats=data.get("extract") or {},
                 pause_for_gcp=bool(data.get("pauseForGcp", False)),
                 gcp=data.get("gcp") or {},
+                reproduces=data.get("reproduces") or {},
+                stage_history=data.get("stageHistory") or [],
             )
             if raw_stage == "awaiting_gcp":
                 job.frames_dir = meta.parent / "extract" / "frames"
@@ -308,6 +343,8 @@ class JobStore:
                 job.glb_path = glb
             if raw_stage == "interrupted":
                 job.error_code = "INTERRUPTED"
+                if job.stage != data.get("stage"):
+                    job.stage_history.append({"stage": job.stage, "at": datetime.now(timezone.utc).isoformat()})
                 self.persist(job)
             self.jobs[job_id] = job
 
@@ -331,6 +368,7 @@ class JobStore:
         capture_start: str | None = None,
         capture_end: str | None = None,
         pause_for_gcp: bool = False,
+        reproduces: dict[str, Any] | None = None,
     ) -> Job:
         job_id = uuid.uuid4().hex[:12]
         job = Job(
@@ -348,12 +386,93 @@ class JobStore:
             capture_start=capture_start,
             capture_end=capture_end,
             pause_for_gcp=pause_for_gcp,
+            reproduces=reproduces or {},
         )
         job.work_dir.mkdir(parents=True, exist_ok=True)
         with self.lock:
             self.jobs[job_id] = job
+        job.stage_history.append({"stage": "queued", "at": job.created_at})
         self._emit(job, "queued", 0, "Queued")
+        self._record(job, recordedBy="run", settings=self._settings(job), software=self._software())
         return job
+
+    def _software(self) -> dict[str, Any]:
+        return {
+            "poseye": self.app_version, "python": platform.python_version(), "opencv": cv2.__version__, "ffmpeg": None,
+            "platform": platform.platform(), "telemetryParser": PARSER_VERSION, "frameFilter": FILTER_VERSION,
+        }
+
+    @staticmethod
+    def _extract_config(job: Job) -> ExtractConfig:
+        return ExtractConfig(
+            video_path=job.video_path,
+            output_dir=job.work_dir / "extract",
+            srt_path=job.srt_path,
+            generate_masks=job.generate_masks,
+            fps=job.fps,
+            blur_threshold=job.blur_threshold,
+        )
+
+    def _settings(self, job: Job) -> dict[str, Any]:
+        config = self._extract_config(job)
+        return {
+            "preset": job.preset, "fps": config.fps, "blurThreshold": config.blur_threshold, "masks": config.generate_masks,
+            "minMovement": config.min_movement, "minRetainedFrames": config.min_retained_frames, "jpegQuality": config.jpeg_quality,
+            "pauseForGcp": job.pause_for_gcp,
+        }
+
+    def _manifest_of_older_project(self, job: Job) -> dict[str, Any]:
+        """Only what job.json holds. Hashing the inputs now would not prove they are the files used then."""
+        unknown = {"bytes": None, "sha256": None}
+        return {
+            "recordedBy": "earlier version",
+            "inputs": {
+                "video": {"fileName": job.video_path.name, **unknown},
+                "telemetry": {"fileName": job.srt_path.name, **unknown} if job.srt_path else None,
+            },
+            "settings": {**self._settings(job), "minMovement": None, "minRetainedFrames": None, "jpegQuality": None},
+            "software": {"poseye": None},
+        }
+
+    def save_manifest(self, job: Job, **sections: Any) -> dict[str, Any]:
+        """Bring the project's manifest up to date and return it. Raises ManifestError or OSError and then changes nothing."""
+        path = job.work_dir / MANIFEST_FILE
+        with self._manifest_lock:
+            saved = read_project_manifest(path)
+            if saved is None and sections.get("recordedBy") != "run":
+                saved = self._manifest_of_older_project(job)
+            geo = job.georeferencing
+            manifest = {
+                "schema": SCHEMA, "schemaVersion": SCHEMA_VERSION, "projectId": job.id,
+                "recordedBy": None, "inputs": None, "settings": None, "software": None, "engine": None, "frames": None, "outputs": [],
+                **(saved or {}), **sections,
+                "name": job.name, "reproduces": job.reproduces.get("projectId"),
+                "groundControl": {k: job.gcp.get(k) for k in ("sha256", "crsHeader", "pointCount", "observationCount")}
+                if job.gcp.get("status") == "submitted" else None,
+                "status": {
+                    "stage": job.stage, "errorCode": job.error_code,
+                    "error": without_folders(job.error, job.video_path, job.srt_path, job.work_dir),
+                    "createdAt": job.created_at, "startedAt": job.started_at,
+                    "endedAt": job.completed_at or job.failed_at or job.cancelled_at,
+                    "processingSeconds": job.duration_s, "stages": list(job.stage_history),
+                },
+                "result": {
+                    "georeferenced": job.is_georeferenced, "geotaggedFrames": job.geotagged,
+                    "horizontalCrs": geo.get("crsIdentified"), "horizontalUnits": geo.get("horizontalUnits"),
+                    "verticalDatum": geo.get("verticalDatum"), "scale": geo.get("metricScaleStatus"),
+                    "vertices": job.model_stats.get("vertices"), "triangles": job.model_stats.get("triangles"),
+                },
+            }
+            if manifest != saved:
+                write_project_manifest(path, manifest)
+            return manifest
+
+    def _record(self, job: Job, **sections: Any) -> None:
+        """save_manifest for a running job: a manifest problem must not cost the user hours of processing."""
+        try:
+            self.save_manifest(job, **sections)
+        except Exception as exc:
+            logger.error("Could not update the manifest of job %s: %s", job.id, exc)
 
     def get(self, job_id: str) -> Job | None:
         with self.lock:
@@ -437,6 +556,8 @@ class JobStore:
             "provenance": job.provenance,
             "pauseForGcp": job.pause_for_gcp,
             "gcp": job.gcp,
+            "reproduces": job.reproduces,
+            "stageHistory": job.stage_history,
             "nodeodmUuid": job.nodeodm_uuid,
             "nodeodmUrl": job.nodeodm_url,
             "createdAt": job.created_at,
@@ -509,6 +630,8 @@ class JobStore:
                     return
 
             event = JobEvent(stage, percent, message)
+            if stage != current_stage:
+                job.stage_history.append({"stage": stage, "at": event.ts})
             job.stage = stage
             job.percent = percent
             job.message = message
@@ -555,7 +678,20 @@ class JobStore:
             return
 
         extract_dir = job.work_dir / "extract"
-        self._emit(job, "validating", 1.0, "Validating input video container")
+        self._emit(job, "validating", 1.0, "Checking the input files")
+        def stop() -> bool:
+            return job.canceled
+
+        inputs = {
+            "video": fingerprint(job.video_path, stop),
+            "telemetry": fingerprint(job.srt_path, stop) if job.srt_path else None,
+        }
+        self._record(job, inputs=inputs)
+        for kind, before in (job.reproduces.get("inputs") or {}).items():
+            if before and inputs[kind] and inputs[kind]["sha256"] and inputs[kind]["sha256"] != before:
+                raise PipelineError(
+                    f"The {kind} file is not the one the original project used, so this would not repeat it. "
+                    "Restore the original file, or start a new project.", "INPUT_CHANGED")
         self._emit(job, "extracting", 2.0, "Extracting frames")
 
         def on_progress(stage: str, pct: float, message: str) -> None:
@@ -564,18 +700,18 @@ class JobStore:
             mapped = min(35.0, max(2.0, pct * 0.35))
             self._emit(job, stage or "extracting", mapped, message)
 
-        result = extract_frames(
-            ExtractConfig(
-                video_path=job.video_path,
-                output_dir=extract_dir,
-                srt_path=job.srt_path,
-                generate_masks=job.generate_masks,
-                fps=job.fps,
-                blur_threshold=job.blur_threshold,
-            ),
-            progress=on_progress,
-            should_stop=lambda: job.canceled,
-        )
+        record: dict[str, Any] = {}
+        try:
+            result = extract_frames(self._extract_config(job), progress=on_progress, should_stop=stop, record=record)
+            for sample in record.get("samples", []):
+                if sample["outcome"] == "kept":
+                    sample["sha256"] = file_sha256(extract_dir / "frames" / sample["file"], stop)
+        finally:
+            inputs["video"].update(record.get("video", {}))
+            if inputs["telemetry"]:
+                inputs["telemetry"].update(record.get("telemetry", {}))
+            self._record(job, inputs=inputs, frames=frames_section(record["samples"]) if "samples" in record else None, software={
+                **self._software(), "ffmpeg": record.get("ffmpeg")})
 
         if job.canceled:
             self._finish_cancel(job, _start, "Extraction canceled")
@@ -689,13 +825,15 @@ class JobStore:
 
         client = NodeODMClient(job.nodeodm_url)
         self._stop_orphaned_tasks()
+        options = preset_options(job.preset)
         uuid_task = client.create_task(
             frames_dir,
-            preset_options(job.preset),
+            options,
             extra_files=extra_files,
         )
         job.nodeodm_uuid = uuid_task
         self.persist(job)
+        self._record_engine(job, client, options)
 
         if job.canceled:
             client.cancel_task(uuid_task)
@@ -775,10 +913,29 @@ class JobStore:
         job.model_stats = model_info
         job.georeferencing["modelTransform"] = model_transform
 
+        self._emit(job, "converting", 98.0, "Recording what was made")
+        self._record(job, outputs=[
+            {"name": name, **fingerprint(path, lambda: job.canceled)} for name, path in export_files(job.work_dir).items()])
+
         job.duration_s = round(time.monotonic() - _start, 2)
         job.duration_seconds = job.duration_s
         job.completed_at = datetime.now(timezone.utc).isoformat()
         self._emit(job, "ready", 100.0, "Model ready")
+
+    def _record_engine(self, job: Job, client: NodeODMClient, options: list[dict[str, str]]) -> None:
+        """What the engine says it is and which options it kept; both stay empty if it does not say."""
+        try:
+            info = client.info()
+        except Exception:
+            info = {}
+        try:
+            accepted = client.task_info(job.nodeodm_uuid).raw.get("options")
+        except Exception:
+            accepted = None
+        self._record(job, engine={
+            "name": info.get("engine"), "engineVersion": info.get("engineVersion"), "nodeVersion": info.get("version"),
+            "image": running_engine_image(job.nodeodm_url), "requestedOptions": options, "acceptedOptions": accepted,
+        })
 
     def _run_worker(self, job: Job, body) -> None:
         with self.lock:
@@ -837,6 +994,8 @@ class JobStore:
                 if job.canceled and job.stage not in TERMINAL_STAGES:
                     job.stage = "cancelled"
                     job.message = "Job canceled"
+                    job.stage_history.append({"stage": "cancelled", "at": datetime.now(timezone.utc).isoformat()})
                     if not job.cancelled_at:
                         job.cancelled_at = datetime.now(timezone.utc).isoformat()
                     self.persist(job)
+            self._record(job)

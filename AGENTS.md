@@ -116,6 +116,7 @@ npm run dev:electron
 - [x] Circular in-memory and file logging accessible via UI (`/logs`)
 - [x] Error handling for missing files, unreadable video, port conflicts, cancellation
 - [x] Project state persisted to `job.json` and reloadable
+- [x] Inputs, choices and outputs recorded in `project_manifest.json` ([format](Docs/PROJECT_MANIFEST.md))
 - [x] Exports available for GLB, LAZ point clouds, and GeoTIFF orthophotos
 - [x] Python and desktop suites pass; counts and dates are in Docs/RELEASE_PLAN_1.0.md
 - [x] Production build and NSIS installer generation succeed

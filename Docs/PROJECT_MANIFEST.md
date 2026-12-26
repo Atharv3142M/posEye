@@ -1,0 +1,45 @@
+# Project manifest
+
+Each project folder holds `project_manifest.json`: what went in, which choices were made, and what came out. Use it to check where a result came from, to compare two runs, or to run a project again. In the app: **Export > Project record**, and **Run again and compare** in the inspector.
+
+`job.json` stays the app's own state file. The manifest is the part made to be kept and shared.
+
+## What is in it
+
+| Section | Content |
+|---|---|
+| `schema`, `schemaVersion` | `poseye.project-manifest`, currently 1 |
+| `recordedBy` | `run`: written while the project was processed. `earlier version`: made later from `job.json`; anything never recorded is `null` |
+| `reproduces` | Id of the project this one repeats, or `null` |
+| `inputs.video` | File name, size, SHA-256, size in pixels, rotation, creation time, time base, start, frame count, average frame rate, and whether the rate varies. Read from the packets, not from rounded text |
+| `inputs.telemetry` | File name, size, SHA-256, parser and its version, entries, positions, first and last position time, longest gap, altitude references, entries with a clock time |
+| `groundControl` | SHA-256, coordinate system and counts of the submitted GCP file. No points |
+| `settings` | Quality, sampling rate, blur and movement limits, JPEG quality, masks |
+| `software` | posEye, Python, OpenCV and FFmpeg versions, platform, telemetry parser and frame filter versions |
+| `engine` | Engine version, image digest, options sent, and options the engine says it accepted |
+| `frames` | Counts, and every sampled frame: time, sharpness, movement, `outcome` (`kept`, `blurred`, `little-movement`, `unreadable`). Kept frames also have the file name, SHA-256 and how a position was matched |
+| `outputs` | Name, size and SHA-256 of each exported file and of the engine's `all.zip` |
+| `result` | Coordinate system, units, scale basis, vertex and triangle counts |
+| `status` | Final stage, error code and message, and when each stage began |
+
+A frame's `position` is `matchedExact`, `matchedInterpolated`, `nearest`, or the reason it has none: `outOfCoverage`, `invalidCoordinates`, `rejectedOffset`. `altitudeReference` repeats the drone's own label. The file does not say which vertical datum "absolute" means, so `verticalDatum` stays `null`.
+
+## Before you share one
+
+It has no coordinates and no folder paths; the profile folder is removed from error messages. It does have **the project name, file names, capture times, the coordinate system (a UTM zone shows the region) and your Windows version**.
+
+## Comparing and repeating
+
+`GET /jobs/{id}/compare/{other}` answers for each group: same, different, or not recorded. A missing record is never counted as "same". File names, times and `all.zip` (it stores its packing time) are ignored.
+
+`POST /jobs/{id}/reproduce` makes a new project from the same files and settings. It stops with `INPUT_CHANGED` before extracting if the video or telemetry has a different hash. It uses the installed posEye and engine, so after an update the comparison shows those as different.
+
+The frames should be identical. **The model may not be**: the engine can give different results from identical input. See the [benchmark](../scripts/benchmark/README.md).
+
+## Rules for changes
+
+- The file is replaced in one step, so a crash leaves the previous version. A manifest that cannot be written is logged and never stops a run.
+- New fields keep `schemaVersion`. Unknown fields are preserved.
+- Raise `SCHEMA_VERSION` when a field changes meaning or goes away, and convert older files in `read_project_manifest`.
+- A damaged file, or one from a newer version, is reported and never overwritten.
+- Raise `PARSER_VERSION` (`srt.py`) or `FILTER_VERSION` (`filters.py`) when the same input could give a different result.
