@@ -220,7 +220,10 @@ docker pull opendronemap/nodeodm:3.6.2
    - **Model Statistics:** Inspect verified vertex and triangle counts derived directly from buffer attributes.
    - **Point-to-Point Measurement:** Activate the **Measure Tool**, hover over mesh surfaces to locate snap points, and place Point A and Point B to calculate Euclidean distance.
 
-4. **Deliverable Export:**
+4. **Map:**
+   - Click **Map** at the top of the viewer to see the orthophoto, flight path and frames as a flat map in the project's own coordinate system. It works offline and needs GPS telemetry or ground control points. See [Docs/MAP_VIEW.md](Docs/MAP_VIEW.md).
+
+5. **Deliverable Export:**
    - Export deliverables directly from the Viewer toolbar or project detail panel:
      - **3D Mesh:** Textured Binary glTF (`model.glb`).
      - **Dense Point Cloud:** ASPRS LiDAR format (`point_cloud.laz`).

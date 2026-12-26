@@ -1,12 +1,16 @@
 # -*- mode: python ; coding: utf-8 -*-
 
 
+from PyInstaller.utils.hooks import collect_all
+
+datas, binaries, hiddenimports = collect_all("rasterio")
+
 a = Analysis(
     ['apps/orchestrator/src/orchestrator/__main__.py'],
     pathex=['apps/pipeline/src', 'apps/orchestrator/src'],
-    binaries=[],
-    datas=[],
-    hiddenimports=['uvicorn.logging', 'uvicorn.loops', 'uvicorn.loops.auto', 'uvicorn.protocols', 'uvicorn.protocols.http', 'uvicorn.protocols.http.auto', 'uvicorn.protocols.websockets', 'uvicorn.protocols.websockets.auto', 'uvicorn.lifespans', 'uvicorn.lifespans.on', 'pipeline', 'orchestrator'],
+    binaries=binaries,
+    datas=datas,
+    hiddenimports=['uvicorn.logging', 'uvicorn.loops', 'uvicorn.loops.auto', 'uvicorn.protocols', 'uvicorn.protocols.http', 'uvicorn.protocols.http.auto', 'uvicorn.protocols.websockets', 'uvicorn.protocols.websockets.auto', 'uvicorn.lifespans', 'uvicorn.lifespans.on', 'pipeline', 'orchestrator'] + hiddenimports,
     hookspath=[],
     hooksconfig={},
     runtime_hooks=[],

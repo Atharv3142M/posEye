@@ -26,6 +26,7 @@ from pipeline.srt import PARSER_VERSION
 from orchestrator.accuracy import GCP_GEOJSON_PATH, TimestampProvenance, parse_odm_accuracy
 from orchestrator.convert import ConvertError, convert_textured_model, extract_all_zip, validate_glb
 from orchestrator.gcp import GCP_FILE_NAME, MANIFEST_NAME, MAX_GCP_BYTES, GcpValidation, read_manifest, validate_gcp_file, verify_frames, write_frame_manifest
+from orchestrator.geomap import TELEMETRY_FILE
 from orchestrator.manifest import (
     MANIFEST_FILE,
     SCHEMA,
@@ -862,6 +863,11 @@ class JobStore:
             job.capture_start = result.capture_start
         if not job.capture_end and result.capture_end:
             job.capture_end = result.capture_end
+        if job.srt_path:
+            try:
+                shutil.copyfile(job.srt_path, job.work_dir / TELEMETRY_FILE)
+            except OSError as exc:  # only the flight path on the map depends on it
+                logger.warning("The telemetry of job %s was not kept: %s", job.id, exc)
 
         try:
             write_frame_manifest(job.frames_dir, extract_dir / MANIFEST_NAME)

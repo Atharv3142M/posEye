@@ -35,7 +35,34 @@ function zip(files) {
   return Buffer.concat([...parts, directory, end]);
 }
 
+/** A 64 x 64 orange orthophoto, 0.1 m a pixel, in EPSG:32632. */
+function geoTiff() {
+  const size = 64, pixels = Buffer.alloc(size * size * 3, Buffer.from([245, 106, 29]));
+  const doubles = (...v) => Buffer.from(new Float64Array(v).buffer), shorts = (...v) => Buffer.from(new Uint16Array(v).buffer);
+  const tags = [ // tag, type (3 = 16 bit, 4 = 32 bit, 12 = double), count, value or data
+    [256, 4, 1, size], [257, 4, 1, size], [258, 3, 3, shorts(8, 8, 8)], [259, 3, 1, 1], [262, 3, 1, 2], [273, 4, 1, 8],
+    [277, 3, 1, 3], [278, 4, 1, size], [279, 4, 1, pixels.length],
+    [33550, 12, 3, doubles(0.1, 0.1, 0)], [33922, 12, 6, doubles(0, 0, 0, 649185, 5318240, 0)],
+    [34735, 3, 16, shorts(1, 1, 0, 3, 1024, 0, 1, 1, 1025, 0, 1, 1, 3072, 0, 1, 32632)],
+  ];
+  const at = 8 + pixels.length, index = Buffer.alloc(2 + tags.length * 12 + 4), extra = [];
+  let next = at + index.length;
+  index.writeUInt16LE(tags.length, 0);
+  tags.forEach(([tag, type, count, value], i) => {
+    const o = 2 + i * 12;
+    index.writeUInt16LE(tag, o);
+    index.writeUInt16LE(type, o + 2);
+    index.writeUInt32LE(count, o + 4);
+    index.writeUInt32LE(typeof value === "number" ? value : next, o + 8);
+    if (typeof value !== "number") { extra.push(value); next += value.length; }
+  });
+  const head = Buffer.from("II*\0\0\0\0\0", "latin1");
+  head.writeUInt32LE(at, 4);
+  return Buffer.concat([head, pixels, index, ...extra]);
+}
+
 const RESULT = zip({
+  "odm_orthophoto/odm_orthophoto.tif": geoTiff(),
   "odm_texturing/odm_textured_model_geo.obj": "v 0 0 0\nv 9 0 0\nv 9 9 1\nv 0 9 0\nf 1 2 3\nf 1 3 4\n",
   "odm_georeferencing/coords.txt": "WGS84 UTM 32N\n500000 5300000\n",
   "odm_georeferencing/proj.txt": "+proj=utm +zone=32 +datum=WGS84 +units=m +no_defs",
@@ -128,6 +155,18 @@ async function checkResume({ launch, ffmpeg, folder, until, enginePort = 3000 })
     const done = [await reached(a.id, "ready"), await reached(b.id, "ready")];
     assert.ok(done.every((j) => j.isGeoreferenced && j.hasModel && j.geotagged === j.frameCount && j.frameCount >= 8), JSON.stringify(done));
     assert.deepEqual([...engine.tasks.values()].map((t) => [t.images, t.cancelled]), done.map((j) => [j.frameCount, false]), "each project was sent once");
+    // GDAL and PROJ need their own data files, which only the packaged service can prove it has.
+    await app.evaluate(`location.hash = "#/viewer/${a.id}"`);
+    await until("Map button", 20000, () => app.evaluate(
+      `(() => { const b = [...document.querySelectorAll("button")].find((x) => x.innerText === "Map" && !x.disabled); b?.click(); return Boolean(b); })()`));
+    await until("orthophoto on the map", 30000, () => app.evaluate(`[...document.querySelectorAll(".leaflet-tile-loaded")].some((t) => t.naturalWidth === 256)`));
+    const map = await api("GET", `/jobs/${a.id}/map`);
+    assert.equal(map.crs.epsg, 32632);
+    assert.equal(map.track.length, 1);
+    assert.ok(map.frames.length >= 8 && map.frames.every((f) => f.gps && f.timeS != null), JSON.stringify(map.frames[0]));
+    assert.ok(Math.hypot(map.track[0][0][0] - 649187.87, map.track[0][0][1] - 5318235.61) < 0.01, `48 N 11 E became ${map.track[0][0]}`);
+    console.log("the map shows the orthophoto, the flight path and every frame");
+
     for (const [j, from] of [[a, "engine"], [b, "queue"]]) {
       const record = await api("GET", `/jobs/${j.id}/assets/manifest.json`);
       assert.deepEqual(record.resumes.map((r) => r.from), [from]);

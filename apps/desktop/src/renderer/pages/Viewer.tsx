@@ -1,12 +1,14 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { apiBaseSync, downloadAsset, errorText, fetchJson, formatDateTime, formatDuration, type Job } from "../api";
 import { toast } from "../components/Toast";
 import Button from "../components/Button";
 import GcpAlignmentWarning from "../components/GcpAlignmentWarning";
+import MapView, { type MapLayers } from "../components/MapView";
 import ThreeViewer, { type MeasureResult, type ModelStats, type ModelLoadPhase, type ThreeViewerHandle } from "../components/ThreeViewer";
 import { useProject } from "../hooks/useProject";
 import { comparisonRows, comparisonSummary, type Comparison } from "../utils/comparison";
+import { formatPixelSize, formatPosition, framePosition, northStatement, stepFrame, type MapData } from "../utils/map";
 import { QUALITY } from "../utils/stages";
 
 const LOADING: Partial<Record<ModelLoadPhase, string>> = {
@@ -67,6 +69,61 @@ function RepeatCheck({ job }: { job: Job }) {
   );
 }
 
+type MapInspectorProps = { map: MapData; rows: ReactNode; selected: string | null; onSelect: (name: string | null) => void; control: boolean };
+
+function MapInspector({ map, rows, selected, onSelect, control }: MapInspectorProps) {
+  const { crs, orthophoto, frames, offsets } = map;
+  const frame = frames.find((f) => f.name === selected);
+  const drawn = frames.filter(framePosition).length;
+  const placed = frames.filter((f) => f.solved).length;
+  return (
+    <aside className="inspector" aria-label="Inspector">
+      <section className="section">
+        <h2>Layers</h2>
+        <div className="stack" style={{ gap: 8 }}>{rows}</div>
+      </section>
+      <section className="section">
+        <h2>Frame</h2>
+        <div className="row" style={{ marginBottom: 8 }}>
+          <Button disabled={!drawn} onClick={() => onSelect(stepFrame(frames, selected, -1))}>Previous</Button>
+          <Button disabled={!drawn} onClick={() => onSelect(stepFrame(frames, selected, 1))}>Next</Button>
+        </div>
+        <div aria-live="polite">
+          {!frame ? <p className="muted">{placed ? `${placed} of ${frames.length} frames were placed by the engine.` : "The engine reported no camera positions."} Click a frame on the map.</p> : (
+            <dl className="facts">
+              <dt>File</dt><dd>{frame.name}</dd>
+              {frame.timeS != null && <><dt>Video time</dt><dd>{frame.timeS.toFixed(1)} s</dd></>}
+              <dt>Camera</dt><dd>{frame.solved ? formatPosition(frame.solved, crs.unit) : "Not placed by the engine"}</dd>
+              <dt>Drone GPS</dt><dd>{frame.gps ? formatPosition(frame.gps, crs.unit) : "None"}</dd>
+              {frame.offsetM != null && <><dt>Apart</dt><dd>{frame.offsetM.toFixed(2)} m</dd></>}
+            </dl>
+          )}
+        </div>
+      </section>
+      <section className="section">
+        <h2>Coordinates</h2>
+        <dl className="facts">
+          <dt>System</dt><dd>{crs.name ?? "Unnamed"}</dd>
+          {crs.epsg && <><dt>Code</dt><dd>EPSG:{crs.epsg}</dd></>}
+          <dt>Unit</dt><dd>{crs.unit}</dd>
+          {orthophoto && <><dt>Orthophoto pixel</dt><dd>{formatPixelSize(orthophoto.pixelSize, crs.unit, crs.unitToMetre)}</dd></>}
+        </dl>
+        <div className="stack muted" style={{ gap: 6, marginTop: 8 }}>
+          <p>{northStatement(crs.trueNorthDeg)}</p>
+          {!crs.gpsDatum && <p>This system does not use the GPS datum. Drone GPS positions were converted without local correction grids and can be metres off here.</p>}
+        </div>
+      </section>
+      <section className="section">
+        <h2>How sure is this</h2>
+        <div className="stack muted" style={{ gap: 6 }}>
+          <p>{control ? "The orthophoto and cameras were placed with ground control points. Their accuracy was not checked independently." : "Everything here is placed with the drone’s own GPS, which can be metres off. It has not been checked against surveyed points."}</p>
+          {offsets && <p>Cameras lie {offsets.medianM.toFixed(2)} m from their GPS position in the middle case, {offsets.maxM.toFixed(2)} m at most. This compares two estimates and is not accuracy. One part of the flight far off the path can mean a bent model.</p>}
+        </div>
+      </section>
+    </aside>
+  );
+}
+
 export default function Viewer() {
   const { id } = useParams();
   const nav = useNavigate();
@@ -82,6 +139,13 @@ export default function Viewer() {
   const [loadError, setLoadError] = useState<string | null>(null);
   const [reloadKey, setReloadKey] = useState(0);
   const [inspector, setInspector] = useState(true);
+  const [view, setView] = useState<"3d" | "map">("3d");
+  const [map, setMap] = useState<MapData | null>(null);
+  const [mapError, setMapError] = useState<string | null>(null);
+  const [mapLayers, setMapLayers] = useState<MapLayers>({ ortho: true, track: true, frames: true, offsets: false });
+  const [frameName, setFrameName] = useState<string | null>(null);
+  const [mapFit, setMapFit] = useState(0);
+  const [mapCoords, setMapCoords] = useState("—");
   const viewer = useRef<ThreeViewerHandle>(null);
 
   const ready = phase === "loaded" && !loadError;
@@ -90,6 +154,12 @@ export default function Viewer() {
   const onMeasure = useCallback((result: MeasureResult) => setMeasure(result), []);
 
   useEffect(() => { if (!ready) setMeasuring(false); }, [ready]);
+
+  const onMap = view === "map";
+  useEffect(() => {
+    if (!onMap || map || mapError) return;
+    fetchJson<MapData>(`/jobs/${id}/map`).then(setMap).catch((err) => setMapError(errorText(err)));
+  }, [id, onMap, map, mapError]);
 
   const name = job?.name || "model";
   const unit = job?.isGeoreferenced ? "m" : "units";
@@ -130,12 +200,16 @@ export default function Viewer() {
     a.click();
   }
 
-  const layerRow = (key: keyof typeof layers, label: string, available: boolean | undefined, note?: string) => (
+  const checkRow = (label: string, on: boolean, set: (on: boolean) => void, available: boolean | undefined, note?: string, missing = "Not generated for this project") => (
     <label className="check">
-      <input type="checkbox" checked={Boolean(available) && layers[key]} disabled={!available} onChange={(e) => setLayers({ ...layers, [key]: e.target.checked })} />
-      <span className={available ? undefined : "muted"}>{label}<small>{available ? note : "Not generated for this project"}</small></span>
+      <input type="checkbox" checked={Boolean(available) && on} disabled={!available} onChange={(e) => set(e.target.checked)} />
+      <span className={available ? undefined : "muted"}>{label}<small>{available ? note : missing}</small></span>
     </label>
   );
+  const layerRow = (key: keyof typeof layers, label: string, available: boolean | undefined, note?: string) =>
+    checkRow(label, layers[key], (on) => setLayers({ ...layers, [key]: on }), available, note);
+  const mapRow = (key: keyof MapLayers, label: string, available: boolean, note: string, missing?: string) =>
+    checkRow(label, mapLayers[key], (on) => setMapLayers({ ...mapLayers, [key]: on }), available, note, missing);
 
   return (
     <div className="viewer">
@@ -148,12 +222,18 @@ export default function Viewer() {
           <strong title={job?.name}>{job?.name || id}</strong>
           <span>{job?.hasModel && scale?.short}</span>
         </div>
-        <div className="segmented" role="group" aria-label="Pointer tool">
+        <div className="segmented" role="group" aria-label="View">
+          <button type="button" aria-pressed={!onMap} onClick={() => setView("3d")}>3D</button>
+          <button type="button" disabled={!job?.isGeoreferenced} title={job && !job.isGeoreferenced ? "This project has no position on Earth" : undefined} aria-pressed={onMap} onClick={() => setView("map")}>Map</button>
+        </div>
+        {!onMap && <div className="segmented" role="group" aria-label="Pointer tool">
           <button type="button" disabled={!ready} aria-pressed={!measuring} onClick={() => setMeasuring(false)}>Orbit</button>
           <button type="button" disabled={!ready} aria-pressed={measuring} onClick={() => setMeasuring(true)}>Measure</button>
-        </div>
-        <Button variant="ghost" disabled={!ready} onClick={() => viewer.current?.resetCamera()} title="Fit the model in view (R)">Fit</Button>
-        <Button variant="ghost" disabled={!ready} aria-pressed={wireframe} onClick={() => setWireframe(!wireframe)}>Wireframe</Button>
+        </div>}
+        {onMap
+          ? <Button variant="ghost" disabled={!map} onClick={() => setMapFit(mapFit + 1)} title="Fit the whole flight in view">Fit</Button>
+          : <Button variant="ghost" disabled={!ready} onClick={() => viewer.current?.resetCamera()} title="Fit the model in view (R)">Fit</Button>}
+        {!onMap && <Button variant="ghost" disabled={!ready} aria-pressed={wireframe} onClick={() => setWireframe(!wireframe)}>Wireframe</Button>}
         <Button variant="ghost" aria-pressed={inspector} onClick={() => setInspector(!inspector)}>Inspector</Button>
         <details
           className="menu"
@@ -173,13 +253,27 @@ export default function Viewer() {
               </Button>
             ))}
             <hr />
-            <Button variant="ghost" disabled={!ready} onClick={saveView}>Current view<span className="muted small">PNG</span></Button>
+            <Button variant="ghost" disabled={!ready} onClick={saveView}>Current 3D view<span className="muted small">PNG</span></Button>
           </div>
         </details>
       </header>
 
       <div className="viewer-body">
-        <div className="viewport">
+        {onMap && (
+          <div className="viewport">
+            {map && <MapView jobId={id!} data={map} layers={mapLayers} selected={frameName} fitKey={mapFit} onSelect={setFrameName} onCoords={setMapCoords} />}
+            {!map && !mapError && <div className="float" role="status">Reading positions<div className="track unknown"><i /></div></div>}
+            {mapError && (
+              <div className="float" role="alert">
+                <h2>The map could not be shown</h2>
+                <p className="muted" style={{ margin: "4px 0 10px" }}>{mapError}</p>
+                <Button onClick={() => setMapError(null)}>Try again</Button>
+              </div>
+            )}
+          </div>
+        )}
+        {/* Stays loaded behind the map: reading a large model again takes long. */}
+        <div className="viewport" hidden={onMap}>
           <ThreeViewer
             ref={viewer}
             modelUrl={id && job?.hasModel ? assetUrl("model.glb") : null}
@@ -238,7 +332,17 @@ export default function Viewer() {
           )}
         </div>
 
-        {inspector && job && scale && (
+        {inspector && onMap && map && (
+          <MapInspector map={map} rows={
+            <>
+              {mapRow("ortho", "Orthophoto", Boolean(map.orthophoto), "Made from the frames by the engine")}
+              {mapRow("track", "Flight path", map.track.length > 0, "From the drone’s telemetry file", "The telemetry file is no longer there, or has no positions")}
+              {mapRow("frames", "Frames used", map.frames.some(framePosition), "White: placed by the engine. Dashed: not placed, shown at its GPS position", "No frame has a position")}
+              {mapRow("offsets", "GPS to camera", Boolean(map.offsets), "A line from each frame’s GPS position to where the engine placed it", "Needs both positions")}
+            </>
+          } selected={frameName} onSelect={setFrameName} control={job?.georeferencing?.metricScaleStatus === "gcp_control"} />
+        )}
+        {inspector && !onMap && job && scale && (
           <aside className="inspector" aria-label="Inspector">
             <section className="section">
               <h2>Layers</h2>
@@ -281,8 +385,17 @@ export default function Viewer() {
       </div>
 
       <footer className="viewer-status">
-        <span>{ready && (coords === "—" ? "Point at the model to read coordinates" : coords)}</span>
-        <span>{ready && "Drag to orbit, right-drag to pan, scroll to zoom. R fits the model."}</span>
+        {onMap ? (
+          <>
+            <span>{map && (mapCoords === "—" ? "Point at the map to read coordinates" : mapCoords)}</span>
+            <span>{map && "Drag to move, scroll to zoom, click a frame to see its positions."}</span>
+          </>
+        ) : (
+          <>
+            <span>{ready && (coords === "—" ? "Point at the model to read coordinates" : coords)}</span>
+            <span>{ready && "Drag to orbit, right-drag to pan, scroll to zoom. R fits the model."}</span>
+          </>
+        )}
       </footer>
     </div>
   );

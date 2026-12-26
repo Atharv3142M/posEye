@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **Map.** A finished project with a position on Earth can be shown as a flat map with the orthophoto, the flight path and the frames, in the project's own coordinate system, without an internet connection. Click a frame to compare its GPS position with where the engine placed the camera. See [what each layer rests on](Docs/MAP_VIEW.md). The installer grows because it now carries GDAL and PROJ.
 - **Resume.** A project that was interrupted, failed or cancelled can continue from its last finished step: the finished reconstruction, the work the engine still has, or the prepared frames. posEye first checks that these files and the input files are unchanged, and never starts again from the video by itself; that stays a separate button. Projects stopped by an earlier version can only start again. See [how it decides](Docs/PROJECT_MANIFEST.md#resuming).
 - **Project record.** Every project now keeps `project_manifest.json`: input hashes, video timing, telemetry coverage, why each frame was kept or dropped, settings, engine version and options, and hashes of the exported files. It holds no coordinates or folder paths. Projects from earlier versions still open; what they never recorded is shown as not recorded. See [the format](Docs/PROJECT_MANIFEST.md).
 - **Run again and compare.** Repeats a finished project from the same files and settings, stops if a file has changed, and shows what is the same.
