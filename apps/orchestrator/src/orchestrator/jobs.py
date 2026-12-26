@@ -37,7 +37,7 @@ from orchestrator.manifest import (
     without_folders,
     write_project_manifest,
 )
-from orchestrator.nodeodm import NodeODMClient, NodeODMError, TaskLost
+from orchestrator.nodeodm import NodeODMClient, NodeODMError, TaskLost, nodeodm_url
 from orchestrator.presets import canonical_preset, detect_preset, preset_options
 from orchestrator.system import running_engine_image
 
@@ -144,7 +144,7 @@ class Job:
     geotagged: int = 0
     frame_count: int = 0
     nodeodm_uuid: str | None = None
-    nodeodm_url: str = "http://127.0.0.1:3000"
+    nodeodm_url: str = field(default_factory=nodeodm_url)  # the engine that has, or will get, this project's task
     canceled: bool = False
     error_code: str | None = None
     extract_stats: dict[str, Any] = field(default_factory=dict)
@@ -345,7 +345,7 @@ class JobStore:
                 accuracy=data.get("accuracy") or {},
                 provenance=data.get("provenance") or {},
                 nodeodm_uuid=data.get("nodeodmUuid"),
-                nodeodm_url=data.get("nodeodmUrl") or "http://127.0.0.1:3000",
+                nodeodm_url=data.get("nodeodmUrl") or nodeodm_url(),
                 extract_stats=data.get("extract") or {},
                 pause_for_gcp=bool(data.get("pauseForGcp", False)),
                 gcp=data.get("gcp") or {},
@@ -528,6 +528,10 @@ class JobStore:
 
             with self.lock:
                 self.jobs.pop(job.id, None)
+
+            if job.nodeodm_uuid and job.stage != "ready":
+                # Otherwise the engine keeps computing for it, and the next project waits behind that.
+                NodeODMClient(job.nodeodm_url).cancel_task(job.nodeodm_uuid)
 
             # Safe cleanup of workspace
             shutil.rmtree(job.work_dir, ignore_errors=True)
@@ -756,8 +760,10 @@ class JobStore:
             try:
                 info = NodeODMClient(job.nodeodm_url).task_info(job.nodeodm_uuid)
                 usable = not (info.failed or info.canceled)
-            except httpx.TransportError as exc:  # The work may still be there, so do not replace it.
-                raise NodeODMError(f"The reconstruction engine did not respond: {exc}") from exc
+            except httpx.TransportError as exc:
+                if job.nodeodm_url == nodeodm_url():  # The work may still be there, so do not replace it.
+                    raise NodeODMError(f"The reconstruction engine did not respond: {exc}") from exc
+                usable = False  # posEye was set to use another engine since
             except (TaskLost, httpx.HTTPError):
                 usable = False
             if usable:
@@ -971,6 +977,7 @@ class JobStore:
         frames_dir = job.frames_dir
         self._emit(job, "uploading", 36.0, f"Uploading {job.frame_count} frames to NodeODM")
 
+        job.nodeodm_url = nodeodm_url()
         client = NodeODMClient(job.nodeodm_url)
         self._stop_orphaned_tasks()
         options = preset_options(job.preset)

@@ -263,3 +263,29 @@ def test_a_project_loaded_from_disk_sends_live_events(world, monkeypatch):
         while not seen or seen[-1] != "ready":
             seen.append(ws.receive_json()["stage"])
     assert seen[:2] == ["queued", "validating"]
+
+
+def test_deleting_a_stopped_project_stops_its_engine_work(world, monkeypatch):
+    cancelled = []
+    monkeypatch.setattr(_Engine, "cancel_task", lambda self, uuid: cancelled.append(uuid))
+    store, job = _crash_during_reconstruction(world)
+    task = job.nodeodm_uuid
+    store.delete(job)
+    assert cancelled == [task], "the next project would wait in the engine behind work that nobody can see"
+    finished = store.create(world.video)
+    store.run_job(finished)
+    store.delete(finished)
+    assert cancelled == [task]
+
+
+def test_projects_use_the_configured_engine(world, monkeypatch):
+    asked = []
+    monkeypatch.setattr(_Engine, "__init__", lambda self, url=None: asked.append(url))
+    monkeypatch.setenv("NODEODM_URL", "http://127.0.0.1:3001")
+    store, job = _crash_during_reconstruction(world)
+    assert set(asked) == {"http://127.0.0.1:3001"}
+    # The engine moved to another port while posEye was closed; the old address stays silent.
+    monkeypatch.setenv("NODEODM_URL", "http://127.0.0.1:3002")
+    _Engine.status = httpx.ConnectError("refused")
+    assert _resume(store, job).stage == "ready", job.error
+    assert job.resumes[-1]["from"] == "frames" and asked[-1] == "http://127.0.0.1:3002"

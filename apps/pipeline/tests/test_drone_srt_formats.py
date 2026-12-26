@@ -58,6 +58,10 @@ BRACKETS = "[iso : 100] [shutter : 1/500.0] [fnum : 280] [ev : 0] [ct : 5500] [c
     ("F/5.6, SS 400, ISO 100, EV 0, GPS (-58.851745, -34.237922, 15), HOME (-58.847509, -34.232707, -57.98m), D 698.70m, "
      "H 85.80m, H.S 0.00m/s, V.S 0.00m/s, F.PRY (2.7°, -7.0°, 110.1°), G.PRY (-24.4°, 0.0°, 110.4°)",
      (-34.237922, -58.851745), None, 85.8, "relative", None),
+    # Phantom 4 RTK with a correction signal writes RTK for GPS (zenodo.org/records/23249633, CC BY 4.0).
+    ("F/3.5, SS 320, ISO 100, EV -0.7, RTK (126.952051, 37.455979, 28), HOME (126.952025, 37.455954, 35.78m), D 3.60m, "
+     "H 16.18m, H.S 0.00m/s, V.S 0.00m/s, F.PRY (-3.3°, 1.0°, -165.5°), G.PRY (-44.7°, 0.0°, -164.6°)",
+     (37.455979, 126.952051), None, 16.18, "relative", None),
     # Mavic Mini (sample mavic_mini.SRT)
     ("F/2.8, SS 30.15, ISO 260, EV -1.7, GPS (-121.7458, 48.0771, 17), D 221.21m, H 200.70m, H.S n/a, V.S n/a ",
      (48.0771, -121.7458), None, 200.7, "relative", None),

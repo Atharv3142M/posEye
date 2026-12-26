@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import Any
 
 
-PARSER_VERSION = 2  # raise when the same file could give different samples
+PARSER_VERSION = 3  # raise when the same file could give different samples
 MAX_GAP_S = 2.0  # longest hole between two entries that is filled in
 
 
@@ -62,8 +62,9 @@ _REL_ALT = re.compile(r"\b(?:rel_alt\s*[:=]\s*|(?:BAROMETER|Hb):|H )(-?\d+(?:\.\
 # The Mavic 2 counts "FrameCnt" and writes an absolute one. Evidence: Docs/GEOREFERENCING_AND_ACCURACY.md.
 _SRTCNT = re.compile(r"\bSrtCnt\b")
 # DJI writes GPS(longitude, latitude, satellites); the Matrice 300 writes GPS(latitude, longitude, 0.0M).
+# The Phantom 4 RTK writes RTK for GPS while it receives corrections.
 _GPS_PAREN = re.compile(
-    r"GPS\s*\(\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*(?:,\s*-?\d+(?:\.\d+)?(M)?)?\s*\)"
+    r"\b(?:GPS|RTK)\s*\(\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*(?:,\s*-?\d+(?:\.\d+)?(M)?)?\s*\)"
 )
 _GPS_AUTEL = re.compile(
     r"GPS\s*\(\s*([EW]):\s*(\d+(?:\.\d+)?)\s*,\s*([NS]):\s*(\d+(?:\.\d+)?)\s*(?:,\s*(-?\d+(?:\.\d+)?)\s*m)?\s*\)"

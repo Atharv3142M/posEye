@@ -10,6 +10,7 @@ from pipeline.errors import ExtractCanceledError, NotEnoughFrames
 from pipeline.extract import ExtractConfig, extract_frames
 from pipeline.ffmpeg import resolve_ffmpeg
 from pipeline.probe import probe_video, video_timing
+from pipeline.srt import PARSER_VERSION
 
 
 def _ffmpeg(*args: str) -> None:
@@ -77,7 +78,7 @@ def test_every_sampled_frame_is_recorded_with_its_outcome(clip, tmp_path):
     assert kept[-1]["timeS"] > 3 and kept[-1]["position"] == "nearest"
 
     assert record["telemetry"] == {
-        "parser": "srt", "parserVersion": 2, "entries": 3, "positions": 2, "firstPositionS": 0.0, "lastPositionS": 3.0,
+        "parser": "srt", "parserVersion": PARSER_VERSION, "entries": 3, "positions": 2, "firstPositionS": 0.0, "lastPositionS": 3.0,
         "longestGapS": 1.0, "altitudeReferences": {"relative": 1, "absolute": 1}, "clockTimes": 0,
         "positionDecimals": 1,
     }

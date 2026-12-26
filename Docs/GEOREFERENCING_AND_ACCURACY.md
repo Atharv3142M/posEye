@@ -25,7 +25,7 @@ posEye automatically parses and extracts telemetry from subtitle streams across 
 | Mavic Air 2, Air 2S (`SrtCnt`, `altitude`) | yes | **above take-off only** | sample files |
 | Mavic Pro, Matrice 300 (`BAROMETER`, `Hb`) | yes, 4 decimals | above take-off only | sample files |
 | Phantom 4 Pro, Mavic Mini (`H`) | yes, 4 decimals | above take-off only | sample files |
-| Phantom 4 RTK (`H`) | yes | above take-off only | sample file |
+| Phantom 4 RTK (`H`; writes `RTK` or `GPS` before the position) | yes | above take-off only | sample file, and a [flight with video](https://zenodo.org/records/23249633) |
 | Mavic Air | none | none | sample file |
 | Autel EVO II | yes | absolute | published excerpts only |
 
