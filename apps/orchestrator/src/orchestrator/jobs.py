@@ -460,7 +460,7 @@ class JobStore:
                     "georeferenced": job.is_georeferenced, "geotaggedFrames": job.geotagged,
                     "horizontalCrs": geo.get("crsIdentified"), "horizontalUnits": geo.get("horizontalUnits"),
                     "verticalDatum": geo.get("verticalDatum"), "scale": geo.get("metricScaleStatus"),
-                    "vertices": job.model_stats.get("vertices"), "triangles": job.model_stats.get("triangles"),
+                    "vertices": job.model_stats.get("vertexCount"), "triangles": job.model_stats.get("triangleCount"),
                 },
             }
             if manifest != saved:

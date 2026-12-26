@@ -78,7 +78,7 @@ def rig(tmp_path, monkeypatch):
     monkeypatch.setattr(jobs_mod, "NodeODMClient", engine)
     monkeypatch.setattr(jobs_mod, "extract_frames", extract)
     monkeypatch.setattr(jobs_mod, "convert_textured_model", convert)
-    monkeypatch.setattr(jobs_mod, "validate_glb", lambda p: {"vertices": 3, "triangles": 1})
+    monkeypatch.setattr(jobs_mod, "validate_glb", lambda p: {"vertexCount": 3, "triangleCount": 1})
     monkeypatch.setattr(jobs_mod, "running_engine_image", lambda url: {"reference": "nodeodm", "digests": ["nodeodm@sha256:abc"]})
     video = tmp_path / "secret-folder" / "flight.mp4"
     video.parent.mkdir()
@@ -121,6 +121,7 @@ def test_a_finished_run_records_inputs_settings_engine_frames_and_outputs(rig):
     assert set(outputs) == {"all.zip", "model.glb", "model.laz"}
     assert outputs["model.laz"]["sha256"] == _sha(b"cloud")
     assert m["result"]["horizontalCrs"].startswith("+proj=utm")
+    assert (m["result"]["vertices"], m["result"]["triangles"]) == (3, 1)
     assert m["status"]["stage"] == "ready" and m["status"]["error"] is None
     stages = [s["stage"] for s in m["status"]["stages"]]
     assert stages[0] == "queued" and stages[-1] == "ready" and "reconstructing" in stages

@@ -273,9 +273,9 @@ export default function Viewer() {
                 <dt>Time taken</dt><dd>{formatDuration(job.durationSeconds || null)}</dd>
                 <dt>Finished</dt><dd>{formatDateTime(job.completedAt)}</dd>
               </dl>
-              <div style={{ marginTop: 10 }}><Button onClick={() => void repeat()}>Run again and compare</Button></div>
+              {job.hasModel && <div style={{ marginTop: 10 }}><Button onClick={() => void repeat()}>Run again and compare</Button></div>}
             </section>
-            {job.reproduces && <RepeatCheck key={job.id} job={job} />}
+            {job.hasModel && job.reproduces && <RepeatCheck key={job.id} job={job} />}
           </aside>
         )}
       </div>
