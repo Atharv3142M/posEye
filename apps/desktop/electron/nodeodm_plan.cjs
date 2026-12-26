@@ -3,6 +3,11 @@
 const DEFAULT_CONTAINER_NAME = "poseye-nodeodm";
 const DEFAULT_CPU_IMAGE = "opendronemap/nodeodm:3.6.2";
 const DEFAULT_GPU_IMAGE = "opendronemap/nodeodm:3.6.2-gpu";
+// Tags can be moved on Docker Hub; a digest always names the build that was tested.
+const IMAGE_DIGESTS = {
+  [DEFAULT_CPU_IMAGE]: "sha256:fcd99eb23d8db194a7d1dc95f029f518283b3d6be32dd64422395f4e7af56720",
+  [DEFAULT_GPU_IMAGE]: "sha256:4013b4977c267afa8d7bb3ba99a2fcdf55f710ec32f26061800c989f48f3a3c9",
+};
 const MANAGED_LABEL_KEY = "org.posEye.managed";
 const MANAGED_LABEL_VALUE = "true";
 
@@ -176,6 +181,7 @@ module.exports = {
   DEFAULT_CONTAINER_NAME,
   DEFAULT_CPU_IMAGE,
   DEFAULT_GPU_IMAGE,
+  IMAGE_DIGESTS,
   MANAGED_LABEL_KEY,
   MANAGED_LABEL_VALUE,
   isPosEyeManaged,

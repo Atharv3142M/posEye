@@ -1,6 +1,6 @@
 # posEye — Testing & Quality Assurance Guide
 
-This document details the automated test suites, manual verification workflows, test fixtures, and quality assurance gates for **posEye** (v0.1.9).
+This document details the automated test suites, manual verification workflows, test fixtures, and quality assurance gates for **posEye** (1.0.0-rc.1).
 
 ---
 
@@ -114,22 +114,15 @@ posEye relies on deterministic, in-repo test fixtures to ensure CI independence 
 ## 3. Continuous Integration (CI) Matrix
 
 Every pull request and commit to `main` executes on GitHub Actions (`.github/workflows/ci.yml`):
-- Provisions 64-bit static FFmpeg build.
-- Executes the full 83-test Python suite.
-- Executes the full 35-test Desktop Node.js test suite.
+- Installs Python packages from a hashed lock (`scripts/requirements-windows.lock`) and one exact FFmpeg build.
+- Executes the full Python suite.
+- Executes the full desktop Node.js test suite.
 - Runs `npx tsc --noEmit` to verify type safety.
 - Runs `npm run build` and `electron-builder --win` to verify application packaging.
+- Installs the built installer, runs the app with its sandbox on, closes it, uninstalls it and checks that the project folder stays (`scripts/smoke-installed.cjs`).
 
 ---
 
-## 4. Release-Gate Verification Status
+## 4. Release gates
 
-| Gate | Status in v0.1.9 | Requirement for Production Release |
-| :--- | :---: | :--- |
-| **Python Automated Tests (83/83)** | **VERIFIED** | 100% pass on local Windows host and CI runners. |
-| **Desktop Automated Tests (35/35)** | **VERIFIED** | 100% pass on local Windows host and CI runners. |
-| **TypeScript Strict Compilation** | **VERIFIED** | 0 errors (`npx tsc --noEmit`). |
-| **Offline Draco Decompression** | **VERIFIED** | Validated with real-world compressed models and test fixtures. |
-| **Container Resource Planning** | **VERIFIED** | Edge-case RAM limits and CPU core allocations bounded. |
-| **Coordinate Transformation** | **VERIFIED** | Ground plane horizontally leveled; elevation aligned with $+Y$. |
-| **NSIS Installer Packaging** | **VERIFIED** | `posEye.Setup.0.1.9.exe` produced with version metadata. |
+Gate status and evidence are kept in one place: [the 1.0 release plan](RELEASE_PLAN_1.0.md).

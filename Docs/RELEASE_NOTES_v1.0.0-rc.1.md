@@ -5,6 +5,7 @@
 ## What is better
 
 - **The quality setting now works.** In earlier versions Fast, Balanced and High all ran with the same engine defaults. Expect different results and run times.
+- **The LAZ export is the full point cloud.** Earlier versions could save one small preview tile instead. Export again from finished projects.
 - **GPS is read from current DJI drones** and from older DJI, Matrice 300 and Autel files. If an earlier version said your SRT had no positions, try again.
 - **Setup finishes in one launch.** Start posEye with Docker closed and it carries on to *Engine ready*. Problems are explained, with *Retry setup*.
 - **Models show their real colours**, in posEye and in the exported GLB.
