@@ -246,7 +246,10 @@ def test_telemetry_check_reports_whether_the_srt_really_has_positions(tmp_path):
         "2\n00:00:00,033 --> 00:00:00,066\nF/2.8 ISO 100\n",
         encoding="utf-8",
     )
-    assert client.post("/probe/telemetry", json={"srtPath": str(srt)}).json() == {"entries": 2, "positions": 1}
+    found = client.post("/probe/telemetry", json={"srtPath": str(srt)}).json()
+    assert (found["entries"], found["positions"], found["lastPositionS"]) == (2, 1, 0.033)
+    assert found["altitudeReferences"] == {"absolute": 1} and found["positionDecimals"] == 1
+    assert "48.1" not in str(found)
     assert client.post("/probe/telemetry", json={"srtPath": str(tmp_path / "none.srt")}).status_code == 400
 
 

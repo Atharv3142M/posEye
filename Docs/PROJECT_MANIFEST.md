@@ -12,7 +12,7 @@ Each project folder holds `project_manifest.json`: what went in, which choices w
 | `recordedBy` | `run`: written while the project was processed. `earlier version`: made later from `job.json`; anything never recorded is `null` |
 | `reproduces` | Id of the project this one repeats, or `null` |
 | `inputs.video` | File name, size, SHA-256, size in pixels, rotation, creation time, time base, start, frame count, average frame rate, and whether the rate varies. Read from the packets, not from rounded text |
-| `inputs.telemetry` | File name, size, SHA-256, parser and its version, entries, positions, first and last position time, longest gap, altitude references, entries with a clock time |
+| `inputs.telemetry` | File name, size, SHA-256, parser and its version, entries, positions, first and last position time, longest gap, altitude references, entries with a clock time, decimals of the coordinates |
 | `groundControl` | SHA-256, coordinate system and counts of the submitted GCP file. No points |
 | `settings` | Quality, sampling rate, blur and movement limits, JPEG quality, masks |
 | `software` | posEye, Python, OpenCV and FFmpeg versions, platform, telemetry parser and frame filter versions |
@@ -22,7 +22,7 @@ Each project folder holds `project_manifest.json`: what went in, which choices w
 | `result` | Coordinate system, units, scale basis, vertex and triangle counts |
 | `status` | Final stage, error code and message, and when each stage began |
 
-A frame's `position` is `matchedExact`, `matchedInterpolated`, `nearest`, or the reason it has none: `outOfCoverage`, `invalidCoordinates`, `rejectedOffset`. `altitudeReference` repeats the drone's own label. The file does not say which vertical datum "absolute" means, so `verticalDatum` stays `null`.
+A frame's `position` is `matchedExact` (inside an entry; from parser version 2 on, interpolated towards the next one), `matchedInterpolated` (in a gap of up to 2 s), `nearest`, or the reason it has none: `outOfCoverage`, `invalidCoordinates`, `rejectedOffset`. `altitudeReference` repeats the drone's own label. The file does not say which vertical datum "absolute" means, so `verticalDatum` stays `null`.
 
 ## Before you share one
 

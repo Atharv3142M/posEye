@@ -77,8 +77,9 @@ def test_every_sampled_frame_is_recorded_with_its_outcome(clip, tmp_path):
     assert kept[-1]["timeS"] > 3 and kept[-1]["position"] == "nearest"
 
     assert record["telemetry"] == {
-        "parser": "srt", "parserVersion": 1, "entries": 3, "positions": 2, "firstPositionS": 0.0, "lastPositionS": 3.0,
+        "parser": "srt", "parserVersion": 2, "entries": 3, "positions": 2, "firstPositionS": 0.0, "lastPositionS": 3.0,
         "longestGapS": 1.0, "altitudeReferences": {"relative": 1, "absolute": 1}, "clockTimes": 0,
+        "positionDecimals": 1,
     }
     assert record["video"]["width"] == 320 and record["video"]["rotation"] == 0
     assert record["video"]["timeBase"] == "1/30000"

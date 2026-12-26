@@ -4,11 +4,13 @@ import re
 from collections import Counter
 from dataclasses import dataclass
 from datetime import datetime, timedelta
+from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
 
-PARSER_VERSION = 1  # raise when the same file could give different samples
+PARSER_VERSION = 2  # raise when the same file could give different samples
+MAX_GAP_S = 2.0  # longest hole between two entries that is filled in
 
 
 @dataclass(frozen=True)
@@ -54,7 +56,11 @@ _TIME = re.compile(
 _LAT = re.compile(r"\b(?:latitude|lat)\s*[:=]\s*(-?\d+(?:\.\d+)?)", re.I)
 _LON = re.compile(r"\b(?:longt?itude|lon|lng)\s*[:=]\s*(-?\d+(?:\.\d+)?)", re.I)
 _ABS_ALT = re.compile(r"\b(?:abs_alt|altitude|alt)\s*[:=]\s*(-?\d+(?:\.\d+)?)", re.I)
-_REL_ALT = re.compile(r"\brel_alt\s*[:=]\s*(-?\d+(?:\.\d+)?)", re.I)
+# Height above take-off: rel_alt, BAROMETER (Mavic Pro, Matrice 300), Hb (its first firmware), H (Phantom 4, Mini).
+_REL_ALT = re.compile(r"\b(?:rel_alt\s*[:=]\s*|(?:BAROMETER|Hb):|H )(-?\d+(?:\.\d+)?)", re.I)
+# Mavic Air 2, Air 2S and others that count "SrtCnt" write height above take-off as plain "altitude".
+# The Mavic 2 counts "FrameCnt" and writes an absolute one. Evidence: Docs/GEOREFERENCING_AND_ACCURACY.md.
+_SRTCNT = re.compile(r"\bSrtCnt\b")
 # DJI writes GPS(longitude, latitude, satellites); the Matrice 300 writes GPS(latitude, longitude, 0.0M).
 _GPS_PAREN = re.compile(
     r"GPS\s*\(\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*(?:,\s*-?\d+(?:\.\d+)?(M)?)?\s*\)"
@@ -66,7 +72,7 @@ _CSV_LLA = re.compile(
     r"^\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)"
 )
 _SRT_DATETIME = re.compile(
-    r"\b([0-9]{4})[-/.]([0-9]{2})[-/.]([0-9]{2})[T ]([0-9]{2}):([0-9]{2}):([0-9]{2})(?:[,.]([0-9]{1,6}))?"
+    r"\b([0-9]{4})[-/.]([0-9]{1,2})[-/.]([0-9]{1,2})[T ]([0-9]{1,2}):([0-9]{2}):([0-9]{2})(?:[,.]([0-9]{1,6}))?"
 )
 
 
@@ -116,7 +122,9 @@ def parse_srt(path: str | Path) -> list[TelemetrySample]:
             lat = float(lat_m.group(1))
         if lon_m:
             lon = float(lon_m.group(1))
-        if abs_alt_m:
+        if abs_alt_m and _SRTCNT.search(block) and "abs_alt" not in block:
+            rel_alt = float(abs_alt_m.group(1))
+        elif abs_alt_m:
             alt = float(abs_alt_m.group(1))
             alt_ref = "absolute"
         if rel_alt_m:
@@ -194,7 +202,44 @@ def describe(samples: list[TelemetrySample]) -> dict[str, Any]:
         "longestGapS": round(max((b.t_start - a.t_end for a, b in zip(placed, placed[1:])), default=0.0), 3),
         "altitudeReferences": dict(Counter(s.altitude_ref for s in placed)),
         "clockTimes": sum(s.timestamp is not None for s in samples),
+        "positionDecimals": max((_decimals(v) for s in placed for v in (s.latitude, s.longitude)), default=None),
     }
+
+
+def _decimals(value: float) -> int:
+    return max(0, -Decimal(repr(value)).as_tuple().exponent)
+
+
+def _between(a: TelemetrySample, b: TelemetrySample, t: float) -> TelemetrySample | None:
+    """The position at t on the way from entry a to entry b, or None when they do not describe one movement."""
+    span = b.t_start - a.t_start
+    if (
+        span <= 0
+        or b.t_start - a.t_end > MAX_GAP_S
+        or None in (a.latitude, a.longitude, b.latitude, b.longitude)
+        or abs(b.longitude - a.longitude) > 180  # across the date line
+    ):
+        return None
+    frac = min(1.0, max(0.0, (t - a.t_start) / span))
+
+    def mix(x, y):
+        return x if x is None or y is None else x + frac * (y - x)
+
+    if a.timestamp is not None and b.timestamp is not None:
+        timestamp = a.timestamp + (b.timestamp - a.timestamp) * frac
+    else:
+        timestamp = a.timestamp + timedelta(seconds=t - a.t_start) if a.timestamp is not None else None
+    return TelemetrySample(
+        t_start=t,
+        t_end=t,
+        latitude=mix(a.latitude, b.latitude),
+        longitude=mix(a.longitude, b.longitude),
+        altitude=mix(a.altitude, b.altitude),
+        relative_altitude=mix(a.relative_altitude, b.relative_altitude),
+        altitude_ref=a.altitude_ref,
+        source="interpolated",
+        timestamp=timestamp,
+    )
 
 
 def sample_at(
@@ -217,13 +262,15 @@ def sample_at(
         return None
 
     # 1. Exact interval match
-    for sample in samples:
+    for i, sample in enumerate(samples):
         if sample.t_start <= t <= sample.t_end:
             if sample.latitude is not None and sample.longitude is not None:
                 if stats:
                     stats.matched_exact += 1
                     stats.valid_gps_matches += 1
-                return sample
+                # Older drones write one entry a second. Holding it would give several frames the same position.
+                following = samples[i + 1] if i + 1 < len(samples) else None
+                return (following and _between(sample, following, t)) or sample
             else:
                 if stats:
                     stats.invalid_coordinates += 1
@@ -234,45 +281,12 @@ def sample_at(
         s_prev = samples[i]
         s_next = samples[i + 1]
         if s_prev.t_end <= t <= s_next.t_start:
-            gap = s_next.t_start - s_prev.t_end
-            if (
-                gap <= 2.0
-                and s_prev.latitude is not None
-                and s_prev.longitude is not None
-                and s_next.latitude is not None
-                and s_next.longitude is not None
-            ):
-                frac = (t - s_prev.t_end) / gap if gap > 0 else 0.0
-                interp_lat = s_prev.latitude + frac * (s_next.latitude - s_prev.latitude)
-                interp_lon = s_prev.longitude + frac * (s_next.longitude - s_prev.longitude)
-                interp_alt = None
-                if s_prev.altitude is not None and s_next.altitude is not None:
-                    interp_alt = s_prev.altitude + frac * (s_next.altitude - s_prev.altitude)
-                interp_rel = None
-                if s_prev.relative_altitude is not None and s_next.relative_altitude is not None:
-                    interp_rel = s_prev.relative_altitude + frac * (s_next.relative_altitude - s_prev.relative_altitude)
-
-                interp_ts = None
-                if s_prev.timestamp is not None and s_next.timestamp is not None:
-                    delta_sec = (s_next.timestamp - s_prev.timestamp).total_seconds()
-                    interp_ts = s_prev.timestamp + timedelta(seconds=delta_sec * frac)
-                elif s_prev.timestamp is not None:
-                    interp_ts = s_prev.timestamp + timedelta(seconds=(t - s_prev.t_end))
-
+            between = _between(s_prev, s_next, t)
+            if between:
                 if stats:
                     stats.matched_interpolated += 1
                     stats.valid_gps_matches += 1
-                return TelemetrySample(
-                    t_start=t,
-                    t_end=t,
-                    latitude=interp_lat,
-                    longitude=interp_lon,
-                    altitude=interp_alt,
-                    relative_altitude=interp_rel,
-                    altitude_ref=s_prev.altitude_ref,
-                    source="interpolated",
-                    timestamp=interp_ts,
-                )
+                return between
             break
 
     # 3. Nearest sample fallback within tolerance

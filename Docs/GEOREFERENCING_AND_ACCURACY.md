@@ -11,13 +11,28 @@ Most modern commercial and consumer camera drones (e.g., DJI Mavic, Phantom, Min
 posEye automatically parses and extracts telemetry from subtitle streams across multiple industry formats:
 
 ### Supported Formats
-1. **DJI bracket format** (Mavic 3, Air, Mini and other recent models). DJI spells longitude `longtitude`; both spellings are read. `abs_alt` is used as altitude, `rel_alt` never is:
+1. **DJI bracket format.** DJI spells longitude `longtitude`; both spellings are read.
    ```text
    [latitude: 36.558487] [longtitude: 128.730704] [rel_alt: 40.033 abs_alt: 153.179]
    ```
-   Checked with a real flight ([Path5](https://zenodo.org/records/17990832), CC BY 4.0).
-2. **Older DJI parenthesized format:** `GPS(longitude, latitude, satellites)`. It has no absolute altitude. The Matrice 300 variant ending in `M` puts latitude first. Order follows ExifTool and DJI_SRT_Parser; not yet checked with our own footage.
-3. **Autel format:** `GPS(W: 109.339287, N: 40.768574, 2371.76m)`. Not yet checked with our own footage.
+2. **Older DJI format:** `GPS(longitude, latitude, satellites)`. The Matrice 300 variant ending in `M` puts latitude first.
+3. **Autel format:** `GPS(W: 109.339287, N: 40.768574, 2371.76m)`.
+
+| Drone | Position | Height in the file | Checked with |
+|---|---|---|---|
+| Mavic 3 and others with `abs_alt` | yes | absolute and above take-off | real flight ([Path5](https://zenodo.org/records/17990832), CC BY 4.0), sample file |
+| Mavic 2 (`FrameCnt`, `altitude`) | yes | absolute; some files have none | sample files |
+| Mavic Air 2, Air 2S (`SrtCnt`, `altitude`) | yes | **above take-off only** | sample files |
+| Mavic Pro, Matrice 300 (`BAROMETER`, `Hb`) | yes, 4 decimals | above take-off only | sample files |
+| Phantom 4 Pro, Mavic Mini (`H`) | yes, 4 decimals | above take-off only | sample files |
+| Phantom 4 RTK (`H`) | yes | above take-off only | sample file |
+| Mavic Air | none | none | sample file |
+| Autel EVO II | yes | absolute | published excerpts only |
+
+"Sample files" are the recordings in [DJI_SRT_Parser](https://github.com/JuanIrache/DJI_SRT_Parser) 1.3.10 (MIT). They show what the drone writes. They come without the video, so no reconstruction was made from them.
+
+**Why `altitude` is read in two ways.** We compared the first `altitude` in public files with the ground height there ([terrain tiles](https://registry.opendata.aws/terrain-tiles/), 26 December 2026). `SrtCnt` files are far below the ground if the value is absolute: 27 m where the ground is at 198 m (Mavic Air 2 sample), 30 m at 142 m (the excerpt in ODM's own tests). A `FrameCnt` file from a Mavic 2 Zoom says 214 m where the ground is at 215 m. Neither says which vertical datum it uses.
+
 4. **Comma-Separated Values (CSV) Format:**
    ```text
    1
@@ -33,8 +48,17 @@ posEye automatically parses and extracts telemetry from subtitle streams across 
 
 Rows with latitude and longitude both `0` are treated as "no fix". The date in the file is the drone's own clock with no stated time zone, so it is written to EXIF `DateTimeOriginal` but not to the UTC GPS time fields.
 
-### Timestamp Matching & Nearest-Neighbor Interpolation
-During frame extraction, posEye calculates the exact video time offset for each extracted frame. The pipeline matches each frame against the telemetry sample list using a nearest-neighbor temporal search with a maximum allowable drift threshold (enforced: 1.5s). Frames outside this temporal window are flagged as gaps and rejected from geotagging. Pre-flight frames captured before telemetry initialization are discarded to prevent coordinate hallucination.
+### Matching stills to positions
+Each still has an exact video time. Its position is interpolated between the start of the telemetry entry it falls in and the start of the next one. Gaps of up to 2 s are filled the same way. Without a usable next entry, the nearest position within 1.5 s is used. Any other still gets no position.
+
+This matters for drones that write one entry a second, where every still in that second used to get the same position. Test: four 30 Hz flights (Path1, 3, 4 and 5 of the record above) thinned to 1 Hz, stills at 3 per second, distance to the full recording:
+
+| Coordinates | One position per entry, median (max) | Interpolated, median (max) |
+|---|---|---|
+| 6 decimals | 3.3 to 5.5 m (10 m) | 0.4 to 0.5 m (1.4 m) |
+| 4 decimals, as older DJI drones write | 4.9 to 5.8 m (16 m) | 2.9 to 3.5 m (7 m) |
+
+It assumes that an entry holds the position at its start. This measures the lookup only, not the accuracy of the drone's GPS or of a model.
 
 ---
 

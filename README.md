@@ -64,7 +64,7 @@ flowchart TD
 | **01** | `validating` | Probes container integrity, codec streams, resolution, framerate, and duration via static FFmpeg. |
 | **02** | `extracting` | Samples video frames at configurable target rates via managed background subprocesses. |
 | **03** | `filtering` | Evaluates OpenCV Laplacian variance to discard blurred frames and drops frames whose picture moved less than 2% of its width since the last kept frame (optical flow). |
-| **04** | `geotagging` | Parses DJI/Autel SRT logs, performs nearest-neighbor temporal matching (1.5s window), and writes latitude, longitude and the drone's reported absolute altitude into JPEG EXIF. |
+| **04** | `geotagging` | Parses DJI/Autel SRT logs, interpolates between entries (nearest entry within 1.5s at the ends), and writes latitude, longitude and the drone's reported absolute altitude into JPEG EXIF. |
 | **05** | `masking` | *(Optional)* Evaluates YOLOv8 object segmentation to generate dynamic obstruction masks (`_mask.JPG`), eliminating transient vehicles or personnel from bundle adjustment. |
 | **06** | `uploading` | Packages geotagged frames into an in-memory archive and dispatches via multipart POST to the local NodeODM container. |
 | **07** | `reconstructing` | Monitors OpenDroneMap processing phases (OpenSfM camera alignment, OpenMVS densification, Poisson surface meshing, texturing, and orthophoto generation) via incremental log streaming. |
@@ -241,7 +241,7 @@ posEye has **not** been checked against independently surveyed points, so no acc
 | Ground control points (experimental) | Metres, fitted to your points | The reported error shows how well the model fits the points you gave it. It is not an accuracy check. |
 
 - **Independent accuracy** needs surveyed checkpoints that were *not* used in the reconstruction. posEye reports checkpoint accuracy as unavailable.
-- **Altitude** is the drone's reported absolute altitude. Its vertical datum is not stated in the SRT, so do not treat heights as mean-sea-level or ellipsoidal without checking. Takeoff-relative altitude is never used as absolute.
+- **Altitude** is the drone's reported absolute altitude. Its vertical datum is not stated in the SRT, so do not treat heights as mean-sea-level or ellipsoidal without checking. Takeoff-relative altitude is never used as absolute. Many older drones, and the Mavic Air 2 and Air 2S, record only that; the model then has no real elevations, and posEye says so before you start.
 - **Not for surveying:** do not use the results for boundaries, engineering sign-off or anything where a wrong distance causes harm.
 
 For full technical derivation and datum transformations, refer to [Docs/GEOREFERENCING_AND_ACCURACY.md](Docs/GEOREFERENCING_AND_ACCURACY.md).

@@ -726,7 +726,7 @@ def probe_telemetry(body: TelemetryProbeBody) -> dict:
 
     """Say before processing whether an SRT really holds positions; without them the model has no metric scale."""
 
-    from pipeline.srt import parse_srt
+    from pipeline.srt import describe, parse_srt
 
     try:
 
@@ -736,13 +736,7 @@ def probe_telemetry(body: TelemetryProbeBody) -> dict:
 
         raise HTTPException(400, f"Could not read the telemetry file: {exc.strerror}") from exc
 
-    return {
-
-        "entries": len(samples),
-
-        "positions": sum(s.latitude is not None and s.longitude is not None for s in samples),
-
-    }
+    return describe(samples)
 
 
 @app.get("/presets/default", dependencies=[Depends(verify_api_token)])

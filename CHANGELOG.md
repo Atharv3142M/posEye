@@ -13,7 +13,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Project record.** Every project now keeps `project_manifest.json`: input hashes, video timing, telemetry coverage, why each frame was kept or dropped, settings, engine version and options, and hashes of the exported files. It holds no coordinates or folder paths. Projects from earlier versions still open; what they never recorded is shown as not recorded. See [the format](Docs/PROJECT_MANIFEST.md).
 - **Run again and compare.** Repeats a finished project from the same files and settings, stops if a file has changed, and shows what is the same.
 
+- **Telemetry warnings before a run**: heights above take-off only, coordinates rounded to about 11 m, and an SRT whose length does not fit the video.
+
 ### Fixed
+- **Mavic Air 2 and Air 2S heights were treated as elevations.** These drones write height above take-off under the same name the Mavic 2 uses for absolute altitude, which put a model tens to hundreds of metres below its true elevation. It is no longer written as altitude, so such a model has no real elevations.
+- **Drones that log once a second gave several stills the same position.** Positions are now interpolated. In a test with four flights the median error of the lookup fell from 3 to 6 m to about 0.5 m, or about 3 m where the drone rounds its coordinates.
+- Height above take-off is now read from older DJI files, and the clock of the first Mavic Pro firmware.
 - **Frame positions were slightly late.** Each still was taken up to half an interval after the time used to look up its GPS: about 0.15 s at 3 fps, or 2 m at 13 m/s.
 - **The near-duplicate filter dropped frames the drone had moved for.** At 3 fps a 13 m/s pass kept 101 of 193 frames, with gaps up to 44 m. The filter compared brightness patterns. It now measures how far the picture moved and drops a frame only below 2% of its width, so a hover is still dropped. That pass keeps 166 frames with gaps up to 10 m. Reconstruction took 20% to 45% longer on the two flights tested. See [the benchmark](scripts/benchmark/README.md).
 
