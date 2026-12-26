@@ -108,7 +108,8 @@ def _run_ffmpeg(
         "-i",
         str(video),
         "-vf",
-        f"fps={fps}",
+        # The default rounding takes each still from half an interval later than the time used for its GPS.
+        f"fps={fps}:round=up",
         "-qscale:v",
         str(qscale),
         str(pattern),

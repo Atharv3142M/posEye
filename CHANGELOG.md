@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- **Frame positions were slightly late.** Each still was taken up to half an interval after the time used to look up its GPS: about 0.15 s at 3 fps, or 2 m at 13 m/s.
+
 ## [1.0.0-rc.1] - not released
 
 Release candidate for testing. See [release notes](Docs/RELEASE_NOTES_v1.0.0-rc.1.md) and [open gates](Docs/RELEASE_PLAN_1.0.md).
