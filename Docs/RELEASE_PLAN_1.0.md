@@ -65,6 +65,7 @@ Path5 again, Balanced at 3 fps, commit `28bb38b` run from source on Linux: 4 cor
 - WGS 84 / UTM 52N; the outputs cover the flight's own positions. 200,613 triangles, 6,240,239 points, 5 cm orthophoto and surface model. Read with Rasterio (GDAL) and laspy.
 - The model opens in the viewer in its real colours. Holes and noise on the water, as before.
 - Exported GLB, orthophoto, surface model and PDF are byte-identical to the engine's files. **The LAZ was not:** posEye exported one preview tile with 41,906 points. Fixed, with a regression test.
+- A 14 s clip without telemetry, Fast: finished in 4 min 15 s with no CRS, and the viewer shows model units, not metres.
 - A telemetry file with no positions is accepted and gives 0 GPS frames. Cancelling during reconstruction left no task in the engine.
 
 Accuracy is still not measured.
