@@ -699,9 +699,15 @@ class JobStore:
         if saved.get("archive") and archive.is_file() and archive.stat().st_size == saved["archive"]["bytes"]:
             return "archive"
         # A cancelled project also cancelled its engine task.
-        if job.nodeodm_uuid and job.stage != "cancelled" and saved.get("engineOptions") == preset_options(job.preset):
+        if job.nodeodm_uuid and job.stage != "cancelled" and saved.get("engineOptions") == self._engine_options(job):
             return "engine"
         return "frames"
+
+    @staticmethod
+    def _engine_options(job: Job) -> list[dict[str, str]]:
+        # ODM works out how well the model fits the control points only when it also makes its report.
+        with_points = job.gcp.get("status") == "submitted"
+        return [o for o in preset_options(job.preset) if not (with_points and o["name"] == "skip-report")]
 
     def _made_with(self, job: Job) -> dict[str, Any]:
         """Everything besides the input files that decides what the prepared frames look like."""
@@ -756,7 +762,7 @@ class JobStore:
                 return
             job.checkpoint.pop("archive")
 
-        if job.nodeodm_uuid and job.checkpoint.get("engineOptions") == preset_options(job.preset):
+        if job.nodeodm_uuid and job.checkpoint.get("engineOptions") == self._engine_options(job):
             try:
                 info = NodeODMClient(job.nodeodm_url).task_info(job.nodeodm_uuid)
                 usable = not (info.failed or info.canceled)
@@ -980,7 +986,7 @@ class JobStore:
         job.nodeodm_url = nodeodm_url()
         client = NodeODMClient(job.nodeodm_url)
         self._stop_orphaned_tasks()
-        options = preset_options(job.preset)
+        options = self._engine_options(job)
         uuid_task = client.create_task(
             frames_dir,
             options,

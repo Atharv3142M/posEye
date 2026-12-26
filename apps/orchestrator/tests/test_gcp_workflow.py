@@ -619,3 +619,21 @@ def test_tagger_failed_reexport_keeps_last_valid_file(env, monkeypatch):
     sub = client.post(f"/jobs/{job.id}/gcp", json={"gcpPath": b["path"]})
     assert sub.status_code == 200 and sub.json()["gcp"]["sha256"] == b["summary"]["sha256"]
     assert (job.work_dir / "gcp_list.txt").read_bytes() == b_bytes
+
+
+def test_a_fast_project_with_control_points_asks_for_the_residuals(env, monkeypatch):
+    """ODM works out the residuals with its report, which Fast skips; without them the result looks unaligned."""
+    sent = []
+    create = _FakeNodeODM.create_task
+    monkeypatch.setattr(_FakeNodeODM, "create_task", lambda self, frames, options, **kw: (sent.append(options), create(self, frames, options, **kw))[1])
+    store = JobStore(env.root)
+    for pause in (True, False):
+        job = store.create(env.tmp / "video.mp4", preset="low", pause_for_gcp=pause)
+        store.run_job(job)
+        if pause:
+            assert store.submit_gcp(job, env.gcp).ok
+            store.resume_with_gcp(job)
+        assert job.stage == "ready", job.error
+        assert job.checkpoint["engineOptions"] == sent[-1]
+    with_points, without = ({o["name"] for o in options} for options in sent)
+    assert "skip-report" not in with_points and without == with_points | {"skip-report"}

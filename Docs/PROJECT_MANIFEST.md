@@ -52,7 +52,7 @@ The frames should be identical. **The model may not be**: the engine can give di
 
 In every case but `queue`, the settings, `PARSER_VERSION` and `FILTER_VERSION` must be the ones the frames were made with, and a video or telemetry file that is present must have its recorded hash. A missing one is accepted, because the frames made from it are checked. If nothing can be reused the project stops with `INPUT_CHANGED` or `CHECKPOINT_CHANGED`.
 
-Limits: extraction itself has no checkpoint; a reconstruction that was cancelled or failed begins again; the engine deletes finished work after two days; starting another project stops unfinished engine work of a stopped one. Projects run one at a time, in the order they were added, because running two at once has not been measured against memory and disk.
+Limits: extraction itself has no checkpoint; a reconstruction that was cancelled or failed begins again; the engine deletes finished work after two days; starting another project stops unfinished engine work of a stopped one. Projects run one at a time, in the order they were added, because the engine itself runs one task at a time by default (`maxParallelTasks: 1` in NodeODM 3.6.2) and running two at once has not been measured against memory and disk.
 
 ## Rules for changes
 
