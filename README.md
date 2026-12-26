@@ -36,7 +36,7 @@ flowchart TD
 
     subgraph Preprocessing ["Stage 2-4: Preprocessing & Metadata"]
         C --> F[Laplacian Variance Blur Filter]
-        F --> G[Perceptual dHash Deduplication]
+        F --> G[Movement Filter]
         E & G --> H[WGS 84 GPS & Altitude EXIF Injection]
         H --> I[Standard EXIF Timestamp Synthesis]
     end
@@ -63,7 +63,7 @@ flowchart TD
 |---|---|---|
 | **01** | `validating` | Probes container integrity, codec streams, resolution, framerate, and duration via static FFmpeg. |
 | **02** | `extracting` | Samples video frames at configurable target rates via managed background subprocesses. |
-| **03** | `filtering` | Evaluates OpenCV Laplacian variance to discard blurred frames and computes 64-bit difference hashes (`dHash`) to eliminate static near-duplicates. |
+| **03** | `filtering` | Evaluates OpenCV Laplacian variance to discard blurred frames and drops frames whose picture moved less than 2% of its width since the last kept frame (optical flow). |
 | **04** | `geotagging` | Parses DJI/Autel SRT logs, performs nearest-neighbor temporal matching (1.5s window), and writes latitude, longitude and the drone's reported absolute altitude into JPEG EXIF. |
 | **05** | `masking` | *(Optional)* Evaluates YOLOv8 object segmentation to generate dynamic obstruction masks (`_mask.JPG`), eliminating transient vehicles or personnel from bundle adjustment. |
 | **06** | `uploading` | Packages geotagged frames into an in-memory archive and dispatches via multipart POST to the local NodeODM container. |

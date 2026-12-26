@@ -40,7 +40,7 @@ During frame extraction, posEye calculates the exact video time offset for each 
 
 ## 2. EXIF Metadata Injection & Altitude Semantics
 
-For each retained frame passing the Laplacian sharpness filter and dHash deduplication:
+For each retained frame passing the sharpness and movement filters:
 1. **Coordinate Conversion:** Latitude and longitude decimal degrees are converted into EXIF-compliant Degrees, Minutes, and Seconds (DMS) rational fractions:
    $$\text{DMS} = [(\text{deg}, 1), (\text{min}, 1), (\text{sec} \times 1000, 1000)]$$
 2. **Datum & Coordinate Boundaries:** All coordinates are referenced to the **WGS 84 (EPSG:4326)** geodetic reference system. Values outside valid geographic bounds ($[-90.0, 90.0]$ latitude, $[-180.0, 180.0]$ longitude) are rejected.

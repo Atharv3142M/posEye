@@ -1,6 +1,6 @@
 """Run posEye's extraction and the pinned engine on one video, then measure the result.
 
-python reconstruct.py video.mp4 video.SRT <new work dir> --fps 3 --distance 6 --preset balanced \
+python reconstruct.py video.mp4 video.SRT <new work dir> --fps 3 --movement 0.02 --preset balanced \
     [--reference images_30fps.txt] [--engine-arg=--end-with=opensfm]
 
 Writes <work>/result.json. `--measure <work> [images_30fps.txt]` reads the files again without a new run.
@@ -72,7 +72,7 @@ def main():
     ap.add_argument("srt", type=Path)
     ap.add_argument("work", type=Path)
     ap.add_argument("--fps", type=float, default=3.0)
-    ap.add_argument("--distance", type=int, default=ExtractConfig.max_hash_distance)
+    ap.add_argument("--movement", type=float, default=ExtractConfig.min_movement)
     ap.add_argument("--keep", type=Path, help="JSON list of sample numbers to keep, to try a filter before writing it")
     ap.add_argument("--preset", default="balanced")
     ap.add_argument("--engine-arg", action="append", default=[])
@@ -92,7 +92,7 @@ def main():
 
     extract.select_frames = select
     t0 = time.monotonic()
-    ex = extract_frames(ExtractConfig(a.video, a.work / "extract", a.srt, fps=a.fps, max_hash_distance=a.distance))
+    ex = extract_frames(ExtractConfig(a.video, a.work / "extract", a.srt, fps=a.fps, min_movement=a.movement))
     t1 = time.monotonic()
     project = a.work / "odm" / "code"
     project.mkdir(parents=True)
@@ -108,7 +108,7 @@ def main():
                            "-c", script, "-", *args], stdout=log, stderr=log).returncode
     t2 = time.monotonic()
 
-    res = {"video": a.video.name, "fps": a.fps, "maxHashDistance": a.distance, "keepList": a.keep and a.keep.name, "preset": a.preset, "engineArgs": args,
+    res = {"video": a.video.name, "fps": a.fps, "minMovement": None if a.keep else a.movement, "keepList": a.keep and a.keep.name, "preset": a.preset, "engineArgs": args,
            "sampled": ex.raw_count, "blurred": ex.dropped_blur, "duplicates": ex.dropped_dup, "kept": len(ex.frames), "maxGapSeconds": round(max(np.diff(idx)) / a.fps, 2),
            "geotagged": ex.geotagged, "extractSeconds": round(t1 - t0), "engineSeconds": round(t2 - t1), "engineExit": code}
     (a.work / "run.json").write_text(json.dumps({"result": res, "keptSamples": idx}))
@@ -130,10 +130,17 @@ def measure(work, reference=None):
         res["aligned"] = sum(len(r["shots"]) for r in parts)
         res["components"] = len(parts)
         res["sparsePoints"] = sum(len(r["points"]) for r in parts)
+        shots = parts[0]["shots"]
+        centres = camera_centres(parts[0])
+        named = [n for n in centres if shots[n].get("gps_position")]
+        if len(named) > 2:
+            # "aligned" also counts cameras placed far from where the drone was, so compare with its GPS.
+            err, _ = similarity_error(np.array([centres[n] for n in named]), np.array([shots[n]["gps_position"] for n in named]))
+            res["gps"] = {"rmseM": round(float(np.sqrt((err**2).mean())), 2), "maxM": round(float(err.max()), 2)}
         if reference:
             ref = reference_centres(reference)
             pairs = []
-            for name, c in camera_centres(parts[0]).items():
+            for name, c in centres.items():
                 k = round(idx[int(Path(name).stem.split("_")[1]) - 1] / res["fps"] * 30)
                 if k in ref:
                     pairs.append((c, ref[k]))

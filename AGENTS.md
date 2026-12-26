@@ -21,7 +21,7 @@ Drone Video + SRT telemetry
        ▼
 ┌─────────────────────────────────────────────────────────┐
 │  Stage 1 — Frame Extraction  (apps/pipeline)            │
-│  ffmpeg extract → Laplacian blur filter → dHash dedup   │
+│  ffmpeg extract → blur filter → movement filter         │
 │  → SRT parse → piexif EXIF GPS → optional YOLOv8n mask │
 └─────────────────────────────┬───────────────────────────┘
                               │ geotagged JPEG folder
@@ -106,7 +106,7 @@ npm run dev:electron
 - [x] Frontend/backend communication works (live health check for API, Docker, NodeODM, FFmpeg)
 - [x] Video browse and drag-and-drop ingestion works
 - [x] Video metadata probed (resolution, fps, duration, estimated frames)
-- [x] Frame extraction with Laplacian sharpness filtering and dHash deduplication
+- [x] Frame extraction with Laplacian sharpness filtering and a movement filter (optical flow)
 - [x] SRT telemetry parsed and EXIF GPS tags injected
 - [x] Reconstruction pipeline client communicates with NodeODM
 - [x] Mesh converted to GLB format and exported

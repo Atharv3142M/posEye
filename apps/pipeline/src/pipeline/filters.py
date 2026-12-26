@@ -8,11 +8,14 @@ import cv2
 import numpy as np
 
 
+THUMB_WIDTH = 320
+
+
 @dataclass(frozen=True)
 class FrameScore:
     path: Path
     sharpness: float
-    phash: int
+    thumb: np.ndarray
 
 
 def laplacian_variance(image_bgr: np.ndarray) -> float:
@@ -20,19 +23,31 @@ def laplacian_variance(image_bgr: np.ndarray) -> float:
     return float(cv2.Laplacian(gray, cv2.CV_64F).var())
 
 
-def dhash64(image_bgr: np.ndarray, hash_size: int = 8) -> int:
+def thumbnail(image_bgr: np.ndarray) -> np.ndarray:
     gray = cv2.cvtColor(image_bgr, cv2.COLOR_BGR2GRAY)
-    resized = cv2.resize(gray, (hash_size + 1, hash_size), interpolation=cv2.INTER_AREA)
-    diff = resized[:, 1:] > resized[:, :-1]
-    bits = 0
-    for i, flag in enumerate(diff.flatten()):
-        if flag:
-            bits |= 1 << i
-    return bits
+    height, width = gray.shape
+    if width <= THUMB_WIDTH:
+        return gray
+    return cv2.resize(gray, (THUMB_WIDTH, round(height * THUMB_WIDTH / width)), interpolation=cv2.INTER_AREA)
 
 
-def hamming64(a: int, b: int) -> int:
-    return (a ^ b).bit_count()
+def image_movement(a: np.ndarray, b: np.ndarray) -> float | None:
+    """Median distance the picture content moved from a to b, as a share of the frame width.
+
+    None when too few details can be followed: the views are too different or have no texture.
+    """
+    corners = cv2.goodFeaturesToTrack(a, 300, 0.01, 8)
+    if corners is None:
+        return None
+    ahead, found, _ = cv2.calcOpticalFlowPyrLK(a, b, corners, None, winSize=(21, 21), maxLevel=4)
+    back, returned, _ = cv2.calcOpticalFlowPyrLK(b, a, ahead, None, winSize=(21, 21), maxLevel=4)
+    # A detail counts only if following it back lands where it started.
+    drift = np.linalg.norm((corners - back).reshape(-1, 2), axis=1)
+    good = (found.ravel() == 1) & (returned.ravel() == 1) & (drift < 1)
+    if good.sum() < 12:
+        return None
+    moved = np.linalg.norm((ahead - corners).reshape(-1, 2)[good], axis=1)
+    return float(np.median(moved)) / a.shape[1]
 
 
 def score_frames(
@@ -45,7 +60,7 @@ def score_frames(
         image = cv2.imread(str(path))
         if image is None:
             continue
-        scores.append(FrameScore(path, laplacian_variance(image), dhash64(image)))
+        scores.append(FrameScore(path, laplacian_variance(image), thumbnail(image)))
         if on_progress and (i % 10 == 0 or i == total):
             on_progress(i, total)
     return scores
@@ -55,15 +70,16 @@ def select_frames(
     scores: list[FrameScore],
     *,
     blur_threshold: float,
-    max_hash_distance: int = 6,
+    min_movement: float = 0.02,
 ) -> list[FrameScore]:
-    """Drop blurry frames, then near-duplicates by perceptual hash."""
-    sharp = [s for s in scores if s.sharpness >= blur_threshold]
+    """Drop blurry frames, then frames whose picture has barely moved since the last kept one."""
     kept: list[FrameScore] = []
-    for score in sharp:
-        if kept and hamming64(kept[-1].phash, score.phash) <= max_hash_distance:
-            if score.sharpness > kept[-1].sharpness:
-                kept[-1] = score
+    for score in scores:
+        if score.sharpness < blur_threshold:
             continue
+        if kept:
+            moved = image_movement(kept[-1].thumb, score.thumb)
+            if moved is not None and moved < min_movement:
+                continue
         kept.append(score)
     return kept

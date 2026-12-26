@@ -26,7 +26,7 @@ class ExtractConfig:
     srt_path: Path | None = None
     fps: float = 3.0
     blur_threshold: float = 40.0
-    max_hash_distance: int = 6
+    min_movement: float = 0.02
     min_retained_frames: int = 8
     jpeg_quality: int = 92
     generate_masks: bool = False
@@ -208,7 +208,7 @@ def extract_frames(
         raise ExtractError("No frames were extracted from the video")
 
     total_raw = len(raw_paths)
-    _emit(progress, "filtering", 15.0, f"Extracted {total_raw} raw frames. Scoring sharpness & perceptual hash...")
+    _emit(progress, "filtering", 15.0, f"Extracted {total_raw} raw frames. Scoring sharpness and movement...")
 
     def on_filter_tick(curr: int, total: int):
         if should_stop and should_stop():
@@ -225,7 +225,7 @@ def extract_frames(
     kept = select_frames(
         scores,
         blur_threshold=config.blur_threshold,
-        max_hash_distance=config.max_hash_distance,
+        min_movement=config.min_movement,
     )
     dropped_blur = sum(1 for s in scores if s.sharpness < config.blur_threshold)
     dropped_dup = max(0, len(scores) - dropped_blur - len(kept))
