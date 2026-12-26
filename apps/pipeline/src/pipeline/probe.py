@@ -69,7 +69,8 @@ def probe_video(path: str | Path) -> VideoInfo:
         except Exception:
             creation_time = None
 
-    turned = re.search(r"displaymatrix: rotation of (-?\d+(?:\.\d+)?)", text)
+    # "displaymatrix" in FFmpeg 6, "Display Matrix" in FFmpeg 9.
+    turned = re.search(r"display ?matrix: rotation of (-?\d+(?:\.\d+)?)", text, re.I)
     rotation = float(turned.group(1)) if turned else 0.0
 
     if duration is None and width is None:
