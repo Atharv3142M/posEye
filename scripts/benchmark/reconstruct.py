@@ -3,10 +3,10 @@
 python reconstruct.py video.mp4 video.SRT <new work dir> --fps 3 --distance 6 --preset balanced \
     [--reference images_30fps.txt] [--engine-arg=--end-with=opensfm]
 
-Writes <work>/result.json. With --reference (COLMAP images.txt whose names are 30 fps time indexes, as in
-JB3D) it also reports how far the solved cameras are from the reference cameras.
+Writes <work>/result.json. `--measure <work> [images_30fps.txt]` reads the files again without a new run.
+With --reference (COLMAP images.txt whose names are 30 fps time indexes, as in JB3D) it also reports how far the solved cameras are from the reference cameras.
 """
-import argparse, json, subprocess, time
+import argparse, json, subprocess, sys, time
 from pathlib import Path
 
 import cv2
@@ -103,7 +103,7 @@ def main():
     args += [x for e in a.engine_arg for x in e.split("=", 1)]
     log = (a.work / "engine.log").open("w")
     # The peak is the container's own cgroup counter, read after the engine exits.
-    script = 'bash /code/run.sh --project-path /datasets code "$@"; s=$?; cat /sys/fs/cgroup/memory.peak > /datasets/peak; exit $s'
+    script = 'bash /code/run.sh --project-path /datasets code "$@"; s=$?; cat /sys/fs/cgroup/memory.peak /sys/fs/cgroup/memory/memory.max_usage_in_bytes > /datasets/peak 2>/dev/null; exit $s'
     code = subprocess.run(["docker", "run", "--rm", "-v", f"{a.work / 'odm'}:/datasets", "--entrypoint", "bash", IMAGE,
                            "-c", script, "-", *args], stdout=log, stderr=log).returncode
     t2 = time.monotonic()
@@ -111,21 +111,30 @@ def main():
     res = {"video": a.video.name, "fps": a.fps, "maxHashDistance": a.distance, "keepList": a.keep and a.keep.name, "preset": a.preset, "engineArgs": args,
            "sampled": ex.raw_count, "blurred": ex.dropped_blur, "duplicates": ex.dropped_dup, "kept": len(ex.frames), "maxGapSeconds": round(max(np.diff(idx)) / a.fps, 2),
            "geotagged": ex.geotagged, "extractSeconds": round(t1 - t0), "engineSeconds": round(t2 - t1), "engineExit": code}
-    peak = a.work / "odm" / "peak"
-    if peak.exists():
+    (a.work / "run.json").write_text(json.dumps({"result": res, "keptSamples": idx}))
+    measure(a.work, a.reference)
+
+
+def measure(work, reference=None):
+    """Read the engine's files again; needs no new run."""
+    run = json.loads((work / "run.json").read_text())
+    res, idx = run["result"], run["keptSamples"]
+    project = work / "odm" / "code"
+    peak = work / "odm" / "peak"
+    if peak.exists() and peak.read_text().strip():
         res["enginePeakGB"] = round(int(peak.read_text()) / 2**30, 2)
-    recon = project / "opensfm" / "reconstruction.json"
+    recon = project / "opensfm" / "reconstruction.topocentric.json"
     if recon.exists():
         parts = json.loads(recon.read_text())
         parts.sort(key=lambda r: -len(r["shots"]))
         res["aligned"] = sum(len(r["shots"]) for r in parts)
         res["components"] = len(parts)
         res["sparsePoints"] = sum(len(r["points"]) for r in parts)
-        if a.reference:
-            ref = reference_centres(a.reference)
+        if reference:
+            ref = reference_centres(reference)
             pairs = []
             for name, c in camera_centres(parts[0]).items():
-                k = round(idx[int(Path(name).stem.split("_")[1]) - 1] / a.fps * 30)
+                k = round(idx[int(Path(name).stem.split("_")[1]) - 1] / res["fps"] * 30)
                 if k in ref:
                     pairs.append((c, ref[k]))
             err, scale = similarity_error(np.array([p[0] for p in pairs]), np.array([p[1] for p in pairs]))
@@ -143,9 +152,12 @@ def main():
     if laz.exists():
         head = laz.open("rb").read(255)
         res["densePoints"] = int.from_bytes(head[247:255] if head[25] >= 4 else head[107:111], "little")
-    (a.work / "result.json").write_text(json.dumps(res, indent=1))
+    (work / "result.json").write_text(json.dumps(res, indent=1))
     print(json.dumps(res, indent=1))
 
 
 if __name__ == "__main__":
-    main()
+    if sys.argv[1:2] == ["--measure"]:
+        measure(*map(Path, sys.argv[2:4]))
+    else:
+        main()
