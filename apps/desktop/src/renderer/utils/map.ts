@@ -4,7 +4,7 @@ export type MapFrame = { name: string; timeS: number | null; gps: XY | null; sol
 
 export type MapData = {
   crs: { name: string | null; epsg: number | null; unit: string; unitToMetre: number; trueNorthDeg: number; gpsDatum: boolean };
-  orthophoto: { width: number; height: number; pixelSize: number; left: number; top: number; tileSize: number; levels: number } | null;
+  orthophoto: { width: number; height: number; pixelWidth: number; pixelHeight: number; left: number; top: number; tileSize: number; levels: number } | null;
   orthophotoProblem: string | null;
   track: XY[][];
   frames: MapFrame[];
@@ -19,7 +19,7 @@ export function mapExtent(data: MapData): [XY, XY] {
   const points: XY[] = data.track.flat();
   for (const f of data.frames) for (const p of [f.gps, f.solved]) if (p) points.push(p);
   const o = data.orthophoto;
-  if (o) points.push([o.left, o.top], [o.left + o.width * o.pixelSize, o.top - o.height * o.pixelSize]);
+  if (o) points.push([o.left, o.top], [o.left + o.width * o.pixelWidth, o.top - o.height * o.pixelHeight]);
   const lo: XY = [Infinity, Infinity], hi: XY = [-Infinity, -Infinity];
   for (const [x, y] of points) {
     lo[0] = Math.min(lo[0], x); lo[1] = Math.min(lo[1], y);
@@ -39,7 +39,7 @@ export function stepFrame(frames: MapFrame[], current: string | null, step: 1 | 
 
 const unitName = (unit: string) => (/^met(re|er)$/i.test(unit) ? "m" : unit);
 
-export const formatPosition = ([x, y]: XY, unit: string) => `E ${x.toFixed(2)}, N ${y.toFixed(2)} ${unitName(unit)}`;
+export const formatPosition = ([x, y]: XY, unit: string) => `E\u00a0${x.toFixed(2)}, N\u00a0${y.toFixed(2)}\u00a0${unitName(unit)}`;
 
 export function formatPixelSize(size: number, unit: string, unitToMetre: number): string {
   const m = size * unitToMetre;

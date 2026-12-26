@@ -54,10 +54,10 @@ def _describe_orthophoto(path: Path) -> tuple[CRS, dict[str, Any]]:
                 raise MapUnavailable("The orthophoto has no position.")
             if src.count < 3 or src.dtypes[0] != "uint8":
                 raise MapUnavailable("The orthophoto is not an ordinary colour picture.")
-            if t.b or t.d or t.a <= 0 or not math.isclose(t.a, -t.e, rel_tol=1e-6):
+            if t.b or t.d or t.a <= 0 or not math.isclose(t.a, -t.e, rel_tol=0.01):  # ODM fits whole pixels into the area, so they are off by a hair
                 raise MapUnavailable("The orthophoto is rotated or has uneven pixels.")
             return crs, {
-                "width": src.width, "height": src.height, "pixelSize": t.a, "left": t.c, "top": t.f, "tileSize": TILE,
+                "width": src.width, "height": src.height, "pixelWidth": t.a, "pixelHeight": -t.e, "left": t.c, "top": t.f, "tileSize": TILE,
                 "levels": max(0, math.ceil(math.log2(max(src.width, src.height) / TILE))),
             }
     except RasterioError as exc:
@@ -69,11 +69,12 @@ def _describe_crs(crs: CRS, x: float, y: float) -> dict[str, Any]:
         raise MapUnavailable("The project's coordinate system is not a flat one, so distances cannot be drawn.")
     unit, metres = crs.linear_units_factor
     wkt = crs.to_wkt()
-    name = re.match(r'\w+\["([^"]+)"', wkt)
+    epsg = crs.to_epsg()
+    name = re.match(r'\w+\["([^"]+)"', CRS.from_epsg(epsg).to_wkt() if epsg else wkt)  # a PROJ string carries no name
     (lon,), (lat,) = reproject(crs, GEOGRAPHIC, [x], [y])
     (x0, x1), (y0, y1) = reproject(GEOGRAPHIC, crs, [lon, lon], [lat, lat + 1e-4])
     return {
-        "name": name.group(1) if name else None, "epsg": crs.to_epsg(), "unit": unit, "unitToMetre": metres,
+        "name": name.group(1) if name else None, "epsg": epsg, "unit": unit, "unitToMetre": metres,
         # Clockwise angle from grid north, which is up on this map, to true north.
         "trueNorthDeg": round(math.degrees(math.atan2(x1 - x0, y1 - y0)), 3),
         "gpsDatum": bool(re.search(r"WGS[ _]?(19)?84", wkt)),
@@ -174,7 +175,7 @@ def describe_map(work_dir: Path, *, srt_path: Path | None = None, manifest: dict
     track = _track(telemetry, crs, metres) if telemetry else []
 
     if ortho:
-        centre = (ortho["left"] + ortho["width"] * ortho["pixelSize"] / 2, ortho["top"] - ortho["height"] * ortho["pixelSize"] / 2)
+        centre = (ortho["left"] + ortho["width"] * ortho["pixelWidth"] / 2, ortho["top"] - ortho["height"] * ortho["pixelHeight"] / 2)
     else:
         centre = next((f["solved"] or f["gps"] for f in frames if f["solved"] or f["gps"]), None) or (track and track[0][0])
         if not centre:

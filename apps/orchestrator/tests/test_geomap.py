@@ -130,7 +130,7 @@ def test_tiles_show_the_picture_at_its_place_and_leave_the_export_untouched(proj
     source = project / "odm" / "odm_orthophoto" / "odm_orthophoto.tif"
     before = file_sha256(source)
     ortho = geomap.describe_map(project)["orthophoto"]
-    assert (ortho["width"], ortho["height"], ortho["levels"], ortho["pixelSize"]) == (700, 500, 2, 0.05)
+    assert (ortho["width"], ortho["height"], ortho["levels"], ortho["pixelWidth"], ortho["pixelHeight"]) == (700, 500, 2, 0.05, 0.05)
 
     first = _pixels(project, 0, 0, 0)
     assert first.shape == (256, 256, 4)
@@ -147,6 +147,20 @@ def test_tiles_show_the_picture_at_its_place_and_leave_the_export_untouched(proj
         assert geomap.tile(project, *outside) is None, outside
 
     assert file_sha256(source) == before and [p.name for p in source.parent.iterdir()] == [source.name]
+
+
+def test_the_hair_uneven_pixels_of_a_real_orthophoto_are_kept_as_they_are(project):
+    real = Affine(0.07999876116168081, 0, 475950.8998834018, 0, -0.07999678242684914, 4046331.751714586)  # Path5, Fast
+    _ortho(project / "odm" / "odm_orthophoto" / "odm_orthophoto.tif", transform=real)
+    ortho = geomap.describe_map(project)["orthophoto"]
+    assert (ortho["pixelWidth"], ortho["pixelHeight"], ortho["left"], ortho["top"]) == (real.a, -real.e, real.c, real.f)
+
+
+def test_a_project_without_an_orthophoto_still_names_its_coordinate_system(project):
+    shutil.rmtree(project / "odm" / "odm_orthophoto")
+    found = geomap.describe_map(project)
+    assert found["orthophoto"] is None and found["orthophotoProblem"] is None
+    assert found["crs"]["name"] == "WGS 84 / UTM zone 52N"
 
 
 @pytest.mark.parametrize("change, reason", [

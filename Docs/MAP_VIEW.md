@@ -4,6 +4,9 @@ A finished project that has a position on Earth can be shown as a flat map: **3D
 
 Everything is drawn in the project's own coordinate system, the one the exported GeoTIFF uses. The orthophoto is never reprojected or moved: at full zoom one of its pixels is one screen pixel.
 
+![A frame selected on the map, with its GPS and camera positions](screenshots/1.2/map-frame.jpg)
+*[Path5](https://zenodo.org/records/17990832) (CC BY 4.0) at Fast.*
+
 ## What each layer rests on
 
 | Layer | Source | What it can tell you |
@@ -19,7 +22,7 @@ The inspector names the coordinate system, its EPSG code and unit, the pixel siz
 ## What it does not show
 
 - **Projects without GPS or control points.** ODM gives them made-up coordinates, so the Map button is off.
-- **An orthophoto that is rotated, has uneven pixels, has no position or is not an 8-bit colour picture.** The map says so and shows positions only.
+- **An orthophoto that is rotated, has clearly uneven pixels, has no position or is not an 8-bit colour picture.** The map says so and shows positions only.
 - **The flight path of an older project whose telemetry file is gone or has changed.** From this version on each project keeps its own copy, `telemetry.srt`.
 - Drone GPS uses WGS 84. In a system on another datum the conversion uses only what ships with posEye, without local correction grids, and can be metres off. The inspector says so.
 

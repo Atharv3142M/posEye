@@ -106,7 +106,7 @@ function MapInspector({ map, rows, selected, onSelect, control }: MapInspectorPr
           <dt>System</dt><dd>{crs.name ?? "Unnamed"}</dd>
           {crs.epsg && <><dt>Code</dt><dd>EPSG:{crs.epsg}</dd></>}
           <dt>Unit</dt><dd>{crs.unit}</dd>
-          {orthophoto && <><dt>Orthophoto pixel</dt><dd>{formatPixelSize(orthophoto.pixelSize, crs.unit, crs.unitToMetre)}</dd></>}
+          {orthophoto && <><dt>Orthophoto pixel</dt><dd>{formatPixelSize(orthophoto.pixelWidth, crs.unit, crs.unitToMetre)}</dd></>}
         </dl>
         <div className="stack muted" style={{ gap: 6, marginTop: 8 }}>
           <p>{northStatement(crs.trueNorthDeg)}</p>

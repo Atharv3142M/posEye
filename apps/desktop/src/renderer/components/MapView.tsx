@@ -11,9 +11,11 @@ const latLng = ([x, y]: XY) => L.latLng(y, x);
 
 /** Flat map in the project's own coordinates: at zoom `levels` one orthophoto pixel is one screen pixel, and nothing is reprojected. */
 function projectCrs(data: MapData): { crs: L.CRS; levels: number } {
-  const { left, top, pixelSize, levels } = data.orthophoto ?? { left: mapExtent(data)[0][0], top: mapExtent(data)[1][1], pixelSize: 0.05 / data.crs.unitToMetre, levels: 5 };
+  const size = 0.05 / data.crs.unitToMetre;
+  const [lo, hi] = mapExtent(data);
+  const { left, top, pixelWidth, pixelHeight, levels } = data.orthophoto ?? { left: lo[0], top: hi[1], pixelWidth: size, pixelHeight: size, levels: 5 };
   const crs = L.extend({}, L.CRS.Simple, {
-    transformation: new L.Transformation(1 / pixelSize, -left / pixelSize, -1 / pixelSize, top / pixelSize),
+    transformation: new L.Transformation(1 / pixelWidth, -left / pixelWidth, -1 / pixelHeight, top / pixelHeight),
     scale: (zoom: number) => 2 ** (zoom - levels),
     zoom: (scale: number) => Math.log2(scale) + levels,
     distance: (a: L.LatLng, b: L.LatLng) => Math.hypot(a.lng - b.lng, a.lat - b.lat) * data.crs.unitToMetre, // for the scale bar
@@ -34,6 +36,7 @@ type Props = {
 export default function MapView({ jobId, data, layers, selected, fitKey, onSelect, onCoords }: Props) {
   const box = useRef<HTMLDivElement>(null);
   const [map, setMap] = useState<L.Map | null>(null);
+  const [far, setFar] = useState(true); // frames are drawn small while they would hide the path
   const [tileError, setTileError] = useState(false);
   const [attempt, setAttempt] = useState(0);
 
@@ -48,6 +51,7 @@ export default function MapView({ jobId, data, layers, selected, fitKey, onSelec
     L.control.scale({ position: "bottomleft", imperial: false, maxWidth: 140 }).addTo(made);
     made.on("mousemove", (e: L.LeafletMouseEvent) => onCoords(formatPosition([e.latlng.lng, e.latlng.lat], data.crs.unit)));
     made.on("mouseout", () => onCoords("—"));
+    made.on("zoomend", () => setFar(made.getZoom() < levels - 2));
     const resize = new ResizeObserver(() => made.invalidateSize({ pan: false }));
     resize.observe(box.current!);
     setMap(made);
@@ -63,11 +67,13 @@ export default function MapView({ jobId, data, layers, selected, fitKey, onSelec
   useEffect(() => {
     const o = data.orthophoto;
     if (!map || !o || !layers.ortho) return;
+    // On a scaled display, draw each tile at half size and take the next finer level, so the picture stays sharp.
+    const finer = window.devicePixelRatio > 1 ? 1 : 0;
     const layer = L.tileLayer("", {
-      tileSize: o.tileSize, minZoom: -6, minNativeZoom: 0, maxNativeZoom: o.levels, maxZoom: o.levels + 4, noWrap: true,
-      bounds: L.latLngBounds(latLng([o.left, o.top - o.height * o.pixelSize]), latLng([o.left + o.width * o.pixelSize, o.top])),
+      tileSize: o.tileSize / 2 ** finer, minZoom: -6, minNativeZoom: -finer, maxNativeZoom: o.levels - finer, maxZoom: o.levels + 4, noWrap: true,
+      bounds: L.latLngBounds(latLng([o.left, o.top - o.height * o.pixelHeight]), latLng([o.left + o.width * o.pixelWidth, o.top])),
     });
-    layer.getTileUrl = ({ x, y, z }: L.Coords) => `${apiBaseSync()}/jobs/${jobId}/map/tiles/${o.levels - z}/${x}/${y}`;
+    layer.getTileUrl = ({ x, y, z }: L.Coords) => `${apiBaseSync()}/jobs/${jobId}/map/tiles/${o.levels - finer - z}/${x}/${y}`;
     layer.on("tileerror", () => setTileError(true));
     layer.addTo(map);
     return () => { layer.remove(); };
@@ -78,8 +84,8 @@ export default function MapView({ jobId, data, layers, selected, fitKey, onSelec
     const lines = data.track.map((line) => line.map(latLng));
     // A dark edge keeps the line readable on bright ground.
     const group = L.layerGroup([
-      L.polyline(lines, { color: "#0b0d10", weight: 5, opacity: 0.7, interactive: false }),
-      L.polyline(lines, { color: "#7fd4ff", weight: 2.5, interactive: false }),
+      L.polyline(lines, { color: "#0b0d10", weight: 8, opacity: 0.7, interactive: false }),
+      L.polyline(lines, { color: "#7fd4ff", weight: 5, interactive: false }),
     ]).addTo(map);
     return () => { group.remove(); };
   }, [map, data, layers.track]);
@@ -95,7 +101,7 @@ export default function MapView({ jobId, data, layers, selected, fitKey, onSelec
       if (!at) return;
       const active = f.name === selected;
       L.circleMarker(latLng(at), {
-        radius: active ? 8 : 5, weight: 2, color: active ? "#ffffff" : "#0b0d10",
+        radius: active ? 8 : far ? 2 : 5, weight: active ? 2 : far ? 1 : 2, color: active ? "#ffffff" : "#0b0d10",
         fillColor: active ? "#f56a1d" : "#ffffff", fillOpacity: f.solved || active ? 1 : 0.15, dashArray: f.solved ? undefined : "3 3",
       }).on("click", () => onSelect(f.name)).addTo(group);
     };
@@ -104,7 +110,7 @@ export default function MapView({ jobId, data, layers, selected, fitKey, onSelec
     if (chosen) { connect(chosen, "#f56a1d"); dot(chosen); }
     group.addTo(map);
     return () => { group.remove(); };
-  }, [map, data, selected, layers.frames, layers.offsets, onSelect]);
+  }, [map, data, selected, layers.frames, layers.offsets, onSelect, far]);
 
   useEffect(() => {
     const frame = data.frames.find((f) => f.name === selected);

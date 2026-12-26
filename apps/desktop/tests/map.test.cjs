@@ -12,7 +12,7 @@ const frame = (name, gps, solved) => ({ name, timeS: null, gps, solved, offsetM:
 const frames = [frame("a", [1, 2], [5, 6]), frame("b", null, null), frame("c", [9, -3], null)];
 
 test("the map opens on everything it draws, and the picture hangs down from its top left corner", () => {
-  const ortho = { width: 100, height: 200, pixelSize: 0.5, left: 0, top: 50, tileSize: 256, levels: 0 };
+  const ortho = { width: 100, height: 200, pixelWidth: 0.5, pixelHeight: 0.5, left: 0, top: 50, tileSize: 256, levels: 0 };
   assert.deepEqual(mapExtent({ orthophoto: ortho, track: [[[-4, 0], [70, 1]]], frames }), [[-4, -50], [70, 50]]);
   assert.deepEqual(mapExtent({ orthophoto: null, track: [], frames }), [[1, -3], [9, 6]]);
 });
@@ -27,7 +27,7 @@ test("stepping through frames skips those without any position and wraps", () =>
 });
 
 test("units are named as they are, never assumed to be metres", () => {
-  assert.equal(formatPosition([1, 2.345], "metre"), "E 1.00, N 2.35 m");
+  assert.equal(formatPosition([1, 2.345], "metre").replaceAll("\u00a0", " "), "E 1.00, N 2.35 m");
   assert.match(formatPosition([1, 2], "US survey foot"), /US survey foot$/);
   assert.equal(formatPixelSize(0.05, "metre", 1), "5.0 cm");
   assert.equal(formatPixelSize(0.2, "US survey foot", 0.3048), "0.200 US survey foot");
