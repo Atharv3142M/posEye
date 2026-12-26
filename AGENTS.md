@@ -55,8 +55,8 @@ Orchestrator (FastAPI on :8765)
 ### Component Map
 | Component | Path | Technology |
 |---|---|---|
-| Frame extraction | `apps/pipeline/src/pipeline/` | Python 3.10+, ffmpeg, OpenCV, piexif |
-| Orchestrator API | `apps/orchestrator/src/orchestrator/` | Python 3.10+, FastAPI, uvicorn |
+| Frame extraction | `apps/pipeline/src/pipeline/` | Python 3.11+, ffmpeg, OpenCV, piexif |
+| Orchestrator API | `apps/orchestrator/src/orchestrator/` | Python 3.11+, FastAPI, uvicorn |
 | NodeODM client | `apps/orchestrator/src/orchestrator/nodeodm.py` | Python, httpx |
 | Mesh converter | `apps/orchestrator/src/orchestrator/convert.py` | Python, trimesh, pygltflib |
 | Electron main | `apps/desktop/electron/main.cjs` | Node.js / Electron 45 |

@@ -24,7 +24,7 @@ function Find-Python {
             $ver = & $exe @testArgs 2>&1
             if ($LASTEXITCODE -eq 0 -and $ver -match "Python 3\.(\d+)") {
                 $minor = [int]$Matches[1]
-                if ($minor -ge 10) {
+                if ($minor -ge 11) {
                     Write-Host "Found $ver using $exe $args_"
                     return @{ Exe = $exe; Args = $args_ }
                 }
@@ -39,7 +39,7 @@ function Find-Python {
 if (-not (Test-Path ".venv")) {
     $py = Find-Python
     if ($null -eq $py) {
-        Write-Error "Python 3.10+ not found. Install Python 3.10 or newer and ensure it is on PATH."
+        Write-Error "Python 3.11+ not found. Install Python 3.11 or newer and ensure it is on PATH."
         exit 1
     }
     $venvArgs = @()

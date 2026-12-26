@@ -8,7 +8,7 @@
   [![Release](https://img.shields.io/badge/release-v0.1.9-blue.svg)](https://github.com/Atharv3142M/posEye/releases/tag/v0.1.9)
   [![Platform](https://img.shields.io/badge/platform-Windows%2010%20%7C%2011%20x64-lightgrey.svg)](https://github.com/Atharv3142M/posEye)
   [![License](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
-  [![Python](https://img.shields.io/badge/python-3.10%2B-blue.svg)](https://www.python.org/)
+  [![Python](https://img.shields.io/badge/python-3.11%2B-blue.svg)](https://www.python.org/)
   [![Photogrammetry Engine](https://img.shields.io/badge/engine-OpenDroneMap%203.6.2-orange.svg)](https://opendronemap.org/)
 </div>
 
@@ -252,7 +252,7 @@ For full technical derivation and datum transformations, refer to [Docs/GEOREFER
 
 ### Development Environment Setup
 
-Ensure Python 3.10+, Node.js 22.12+, and PowerShell 7+ are available.
+Ensure Python 3.11+, Node.js 22.12+, and PowerShell 7+ are available.
 
 ```powershell
 # 1. Clone repository
