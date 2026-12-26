@@ -1,0 +1,6 @@
+# Everything CI needs to test and build the backend. Regenerate the lock after changing any dependency:
+#   uv pip compile scripts/requirements-ci.in apps/pipeline/pyproject.toml apps/orchestrator/pyproject.toml --python-version 3.11 --python-platform windows --generate-hashes --no-emit-index-url -o scripts/requirements-windows.lock
+setuptools
+wheel
+pytest
+pyinstaller
