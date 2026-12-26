@@ -2,6 +2,8 @@ from __future__ import annotations
 
 
 
+import asyncio
+
 import collections
 
 import json
@@ -43,7 +45,7 @@ from pydantic import BaseModel
 
 from orchestrator.gcp import GCP_FILE_NAME, MANIFEST_NAME, build_gcp_text, read_manifest, validate_gcp_file
 
-from orchestrator.jobs import GcpSubmissionConflict, JobStore, export_files, point_cloud_file
+from orchestrator.jobs import GcpSubmissionConflict, JobStore, ResumeConflict, export_files, point_cloud_file
 
 from orchestrator.manifest import ManifestError, compare
 
@@ -376,6 +378,8 @@ class JobOut(BaseModel):
     gcp: dict = {}
 
     reproduces: str | None = None
+
+    resumeFrom: str | None = None  # "queue", "frames", "engine" or "archive"; None when it can only start again
 
 
 
@@ -790,6 +794,27 @@ def compare_jobs(job_id: str, other_id: str) -> dict:
     return compare(_manifest(first), _manifest(second))
 
 
+def _require_free_space() -> None:
+    free = shutil.disk_usage(JOBS_ROOT).free
+    if free < MIN_FREE_BYTES:
+        raise HTTPException(507, f"Only {free / 1e9:.1f} GB is free on the projects drive. Free at least {MIN_FREE_BYTES / 1e9:.0f} GB and try again.")
+
+
+@app.post("/jobs/{job_id}/resume", response_model=JobOut, dependencies=[Depends(verify_api_token)])
+def resume_job(job_id: str) -> JobOut:
+    """Continue a stopped project from its last finished step, in the same project. /reproduce and POST /jobs start over."""
+    job = store.get(job_id)
+    if not job:
+        raise HTTPException(404, "Unknown job")
+    _require_free_space()
+    try:
+        store.claim_resume(job)
+    except ResumeConflict as exc:
+        raise HTTPException(409, str(exc)) from exc
+    threading.Thread(target=store.run_resumed, args=(job,), name=f"poseye-worker-{job.id}", daemon=True).start()
+    return _out(job)
+
+
 def _start_job(body: CreateJob, reproduces: dict | None = None) -> JobOut:
 
     video = Path(body.videoPath)
@@ -806,11 +831,7 @@ def _start_job(body: CreateJob, reproduces: dict | None = None) -> JobOut:
 
 
 
-    free = shutil.disk_usage(JOBS_ROOT).free
-
-    if free < MIN_FREE_BYTES:
-
-        raise HTTPException(507, f"Only {free / 1e9:.1f} GB is free on the projects drive. Free at least {MIN_FREE_BYTES / 1e9:.0f} GB and try again.")
+    _require_free_space()
 
     if body.captureStart and body.captureEnd:
 
@@ -827,10 +848,6 @@ def _start_job(body: CreateJob, reproduces: dict | None = None) -> JobOut:
         except ValueError as ve:
 
             raise HTTPException(400, f"Invalid capture timestamp format: {ve}")
-
-
-
-    import asyncio
 
 
 
@@ -1324,8 +1341,6 @@ async def job_events(websocket: WebSocket, job_id: str) -> None:
 
         try:
 
-            import asyncio
-
             msg = await asyncio.wait_for(websocket.receive_json(), timeout=5.0)
 
             if isinstance(msg, dict) and msg.get("type") == "auth" and msg.get("token") == API_TOKEN:
@@ -1346,6 +1361,7 @@ async def job_events(websocket: WebSocket, job_id: str) -> None:
 
 
 
+    job.loop = asyncio.get_running_loop()  # a project loaded from disk has none yet, and would send no live events
     queue = store.subscribe(job)
 
     try:
@@ -1356,7 +1372,8 @@ async def job_events(websocket: WebSocket, job_id: str) -> None:
 
             await websocket.send_json(event.as_dict())
 
-            if event.stage in {"ready", "error", "cancelled", "interrupted"}:
+            # A resumed job replays the end of its earlier attempt too; only the newest event ends the stream.
+            if event.stage in {"ready", "error", "cancelled", "interrupted"} and event is job.events[-1]:
 
                 break
 
@@ -1467,6 +1484,8 @@ def _out(job) -> JobOut:
         gcp=job.gcp,
 
         reproduces=job.reproduces.get("projectId"),
+
+        resumeFrom=store.resume_point(job),
 
     )
 

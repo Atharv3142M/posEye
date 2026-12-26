@@ -8,7 +8,7 @@ import { toast } from "../components/Toast";
 import { ExportSession, type ExportResult } from "../utils/gcpTagger";
 import { useProject } from "../hooks/useProject";
 import { useJobEvents } from "../hooks/useWebSocket";
-import { hasEnded, QUALITY, STAGES, stoppedAt } from "../utils/stages";
+import { hasEnded, QUALITY, RESUME, STAGES, stoppedAt } from "../utils/stages";
 
 type StagedFrames = { framesDir: string; frames: Array<{ name: string; width: number; height: number }> };
 
@@ -104,7 +104,9 @@ export default function Processing() {
   const { id } = useParams();
   const nav = useNavigate();
   const { job, error, refresh } = useProject(id);
-  const { events, latest } = useJobEvents(id);
+  const [attempt, setAttempt] = useState(0);
+  const [resuming, setResuming] = useState(false);
+  const { events, latest } = useJobEvents(id, attempt);
   const log = useRef<HTMLDivElement>(null);
   const [now, setNow] = useState(Date.now());
 
@@ -140,7 +142,7 @@ export default function Processing() {
   }, [stage, id, nav, job?.hasModel]);
 
   async function cancel() {
-    if (!window.confirm("Cancel this project?\n\nReconstruction cannot be resumed; you would have to start again from the video.")) return;
+    if (!window.confirm("Cancel this project?\n\nPrepared frames are kept, so you can resume later. A reconstruction that is running now would start from its beginning.")) return;
     try {
       await fetchJson(`/jobs/${id}/cancel`, { method: "POST" });
     } catch (err) {
@@ -149,8 +151,21 @@ export default function Processing() {
     await refresh();
   }
 
-  const started = new Date(job?.startedAt || job?.createdAt || now).getTime();
-  const elapsed = ended ? job?.durationSeconds : Math.max(0, (now - started) / 1000);
+  async function resume() {
+    setResuming(true);
+    try {
+      await fetchJson(`/jobs/${id}/resume`, { method: "POST" });
+      await refresh();
+      setAttempt((n) => n + 1);
+    } catch (err) {
+      toast(`Could not resume. ${errorText(err)}`, "err");
+      await refresh();
+    } finally {
+      setResuming(false);
+    }
+  }
+
+  const elapsed = ended ? job?.durationSeconds : job?.startedAt ? Math.max(0, (now - new Date(job.startedAt).getTime()) / 1000) : undefined;
   const extract = job?.extract;
   const kept = extract?.retainedFrames ?? job?.frameCount;
   const facts: Array<[string, string | number | null | undefined]> = [
@@ -193,7 +208,9 @@ export default function Processing() {
         {ended && stage !== "ready" && (
           <div className={`notice${stage === "cancelled" ? "" : " is-danger"}`} role="alert">
             <p className="path">{stage === "cancelled" ? "This project was cancelled before it finished." : job.error || latest?.message || job.message}</p>
+            {job.resumeFrom && <p style={{ marginTop: 8 }}>{RESUME[job.resumeFrom]}</p>}
             <div className="row" style={{ marginTop: 10 }}>
+              {job.resumeFrom && <Button variant="primary" disabled={resuming} onClick={() => void resume()}>{resuming ? "Resuming…" : "Resume"}</Button>}
               <Button onClick={() => nav("/projects/new", { state: { again: job } })}>Start again with these settings</Button>
               <Link to={`/logs/${id}`}>View log</Link>
               {job.errorCode && <span className="muted small">Error code {job.errorCode}</span>}

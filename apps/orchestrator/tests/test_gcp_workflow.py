@@ -195,7 +195,6 @@ def test_automatic_path_unchanged(env):
     assert env.extract.calls == 1
     assert len(_FakeNodeODM.calls) == 1 and _FakeNodeODM.calls[0]["extras"] == []
     assert "awaiting_gcp" not in [e.stage for e in job.events]
-    assert not (job.work_dir / "extract" / MANIFEST_NAME).exists()
     assert job.gcp == {} and job.pause_for_gcp is False
     assert job.georeferencing["metricScaleStatus"] == "approximate_consumer_gps"
 

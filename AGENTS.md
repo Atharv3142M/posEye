@@ -47,7 +47,7 @@ Drone Video + SRT telemetry
 └─────────────────────────────────────────────────────────┘
 
 Orchestrator (FastAPI on :8765)
-  - POST /jobs, GET /jobs/{id}, WS /jobs/{id}/events
+  - POST /jobs, POST /jobs/{id}/resume, GET /jobs/{id}, WS /jobs/{id}/events
   - runs Stages 1→2→3 sequentially in thread pool
   - emits stage/percent/message events to WebSocket
 ```

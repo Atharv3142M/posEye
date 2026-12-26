@@ -104,7 +104,8 @@ def test_startup_recovery(tmp_path: Path):
     assert loaded_job is not None
     assert loaded_job.stage == "interrupted"
     assert loaded_job.error_code == "INTERRUPTED"
-    assert "closed while this project was processing" in loaded_job.message
+    assert "closed before this project was finished" in loaded_job.message
+    assert reloaded_store.resume_point(loaded_job) is None  # saved by a version without checkpoints
 
 
 def test_missing_video():

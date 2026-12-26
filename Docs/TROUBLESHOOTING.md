@@ -114,6 +114,11 @@ This guide addresses common setup, runtime, reconstruction, and visualization is
      ```
   2. Choose **Fast** or **Balanced** instead of **High**, or a lower frame rate. posEye does not limit engine memory itself.
 
+### Symptom: A project was interrupted, failed or cancelled
+- Open the project. If **Resume** is shown, posEye still has finished work to continue from and says which. It checks that work first.
+- To keep a reconstruction the engine is still computing, resume it before you start another project.
+- **Start again with these settings** makes a new project from the video. It is the only choice when no step was finished, when frames or input files changed, or when the project was made by an earlier version.
+
 ### Symptom: Reconstruction Stalls Without Progress Updates
 - **Cause:** Large high-resolution image sets require extended processing time during feature matching.
 - **Resolution:**

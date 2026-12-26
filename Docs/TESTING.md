@@ -17,6 +17,7 @@ The Python test suite covers:
 - **FastAPI REST Endpoints:** Job lifecycle (`/jobs`), health check contracts (`/health`, `/system/status`), diagnostics (`/system/diagnostics`), and log retrieval (`/logs`).
 - **3D Mesh Conversion:** Trimesh OBJ-to-GLB conversion, deep binary GLB structure validation, non-empty vertex buffer checks, and texture completeness.
 - **State Machine Lifecycle:** Terminal immutability (`ready`, `error`, `cancelled`, `interrupted`), monotonic progress enforcement, and thread-safe cancellation.
+- **Resume (`test_resume.py`):** Which finished work may be reused, and that changed frames, inputs, versions or options are refused.
 - **Archive Security (Zip-Slip):** Canonical path validation preventing directory traversal, absolute paths, drive letters, UNC paths, and zip bombs.
 - **GPU Hardware Subsystem:** NVIDIA SMI multi-path discovery, exact pinned image checking (`opendronemap/nodeodm:3.6.2-gpu`), container CUDA execution checks, and graceful CPU fallback.
 - **Source Encoding Regression Gate (`test_source_encoding.py`):** Enforces that all Python files are clean UTF-8 without NUL bytes or UTF-16 BOMs.

@@ -16,7 +16,7 @@ import orchestrator.jobs as jobs_mod
 import orchestrator.main as main_mod
 from orchestrator.convert import ConvertError, safe_extract_zip
 from orchestrator.jobs import JobStore, _inspect_georeferencing
-from orchestrator.nodeodm import NodeODMClient, NodeODMError, TaskInfo
+from orchestrator.nodeodm import NodeODMClient, NodeODMError, TaskInfo, TaskLost
 
 
 def _info(code: int, progress: float = 0) -> TaskInfo:
@@ -67,6 +67,7 @@ class _Engine:
 
     def __init__(self):
         self.created, self.cancelled, self.zip_paths = [], [], []
+        self.status = 20
         self.hold = threading.Event()
         self.hold.set()
 
@@ -85,6 +86,9 @@ class _Engine:
                 raise NodeODMError("Job canceled")
         progress("reconstructing", 100.0, "end")
         return SimpleNamespace(gpu_sift_detected=False)
+
+    def task_info(self, uuid):
+        return TaskInfo(uuid, self.status, 0, "", {})
 
     def cancel_task(self, uuid):
         self.cancelled.append(uuid)
@@ -158,6 +162,42 @@ def test_engine_task_left_by_an_interrupted_job_is_stopped_before_the_next_one(e
     store.run_job(store.create(tmp_path / "v.mp4"))
     assert engine.cancelled == ["orphan"]
     assert store.get(old.name).nodeodm_uuid is None
+
+
+def test_finished_engine_work_of_a_stopped_job_is_kept(engine, tmp_path):
+    old = tmp_path / "aaaaaaaaaaaa"
+    old.mkdir()
+    (old / "job.json").write_text(json.dumps({"id": old.name, "stage": "error", "nodeodmUuid": "done"}), encoding="utf-8")
+    engine.status = 40
+    store = JobStore(tmp_path)
+    store.run_job(store.create(tmp_path / "v.mp4"))
+    assert engine.cancelled == [] and store.get(old.name).nodeodm_uuid == "done"
+
+
+def test_waiting_jobs_run_in_the_order_they_arrived(engine, tmp_path):
+    store = JobStore(tmp_path)
+    engine.hold.clear()
+    jobs = [store.create(tmp_path / f"{n}.mp4") for n in range(6)]
+    workers = []
+    for position, job in enumerate(jobs):
+        workers.append(threading.Thread(target=store.run_job, args=(job,), daemon=True))
+        workers[-1].start()
+        deadline = time.monotonic() + 5
+        while len(store._line) <= position and time.monotonic() < deadline:
+            time.sleep(0.005)
+    time.sleep(0.05)
+    assert "Waiting for 5 other projects" in jobs[5].message
+    engine.hold.set()
+    for w in workers:
+        w.join(10)
+    assert [p.parts[-3] for p in engine.created] == [j.id for j in jobs]
+
+
+def test_unknown_task_is_reported_even_though_the_engine_answers_200(monkeypatch):
+    answer = httpx.Response(200, json={"error": "u not found"}, request=httpx.Request("GET", "http://x"))
+    monkeypatch.setattr(httpx.Client, "get", lambda self, url, **kw: answer)
+    with pytest.raises(TaskLost, match="no longer knows"):
+        NodeODMClient("http://nodeodm.test").wait("u", poll_s=0)
 
 
 def test_restart_keeps_error_code_and_update_time(tmp_path):

@@ -10,12 +10,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **Resume.** A project that was interrupted, failed or cancelled can continue from its last finished step: the finished reconstruction, the work the engine still has, or the prepared frames. posEye first checks that these files and the input files are unchanged, and never starts again from the video by itself; that stays a separate button. Projects stopped by an earlier version can only start again. See [how it decides](Docs/PROJECT_MANIFEST.md#resuming).
 - **Project record.** Every project now keeps `project_manifest.json`: input hashes, video timing, telemetry coverage, why each frame was kept or dropped, settings, engine version and options, and hashes of the exported files. It holds no coordinates or folder paths. Projects from earlier versions still open; what they never recorded is shown as not recorded. See [the format](Docs/PROJECT_MANIFEST.md).
 - **Run again and compare.** Repeats a finished project from the same files and settings, stops if a file has changed, and shows what is the same.
 
 - **Telemetry warnings before a run**: heights above take-off only, coordinates rounded to about 11 m, and an SRT whose length does not fit the video.
 
 ### Fixed
+- **A project could wait forever at "Reconstruct"** when the engine had lost its work, for example after its container was replaced. It now stops with a reason and can be resumed.
+- The progress screen stood still for a project that continued after posEye was reopened, such as one paused for ground control points.
+- Waiting projects run in the order they were added. The order used to be random.
+- An app that closed while the 3D model was being prepared could show the project as completed without its coordinate system. It is now shown as interrupted and can be resumed.
 - **Mavic Air 2 and Air 2S heights were treated as elevations.** These drones write height above take-off under the same name the Mavic 2 uses for absolute altitude, which put a model tens to hundreds of metres below its true elevation. It is no longer written as altitude, so such a model has no real elevations.
 - **Drones that log once a second gave several stills the same position.** Positions are now interpolated. In a test with four flights the median error of the lookup fell from 3 to 6 m to about 0.5 m, or about 3 m where the drone rounds its coordinates.
 - Height above take-off is now read from older DJI files, and the clock of the first Mavic Pro firmware.
