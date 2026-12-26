@@ -36,8 +36,8 @@ Test PC: Windows 11 Home 10.0.26200, 16 threads, 48 GB RAM (23 GB available to D
 | P0-01 First launch | **Partly verified** | Packaged app, Docker Desktop stopped, one launch: ready in 26 s. Also verified: Docker already running, second launch, engine container stopped while in use, Retry pressed three times (one recovery). Image absent, and a download cut partway then retried, both reached ready without a restart, on Linux from source (below). **Missing:** the same on a clean Windows PC ([issue 13](https://github.com/Atharv3142M/posEye/issues/13)). |
 | P0-02 Install, upgrade, uninstall | **Partly verified** | Published v0.1.9 installed, a project made in it, then upgraded, opened, uninstalled and reinstalled: project files unchanged. The new app also ended the backend v0.1.9 leaves running. **Missing:** clean PC, signature ([issue 15](https://github.com/Atharv3142M/posEye/issues/15)). |
 | P0-03 Real flight | **Verified, quality limited** | Path5, below. |
-| P0-04 Project safety | **Partly verified** | Cancel stops the engine task. Closing leaves no process and frees port 8765. Missing Docker, Windows containers, occupied port and low disk: unit tests only. |
-| P0-05 Integrity | **Blocked on owner** | Licence ([issue 14](https://github.com/Atharv3142M/posEye/issues/14)). Build inputs are now pinned: Python packages by hash, FFmpeg by version and hash, CI actions by commit, the engine image by digest. Pillow fix still to come ([issue 16](https://github.com/Atharv3142M/posEye/issues/16)). |
+| P0-04 Project safety | **Partly verified** | Cancel stops the engine task. Closing leaves no process and frees port 8765. Windows container mode: the installed app explains it (CI, Windows Server). Missing Docker, occupied port and low disk: unit tests only. |
+| P0-05 Integrity | **Partly verified** | Licence: GPLv3, decided by the owner on 2026-12-26 ([issue 14](https://github.com/Atharv3142M/posEye/issues/14)). Build inputs are now pinned: Python packages by hash, FFmpeg by version and hash, CI actions by commit, the engine image by digest. Pillow fix still to come ([issue 16](https://github.com/Atharv3142M/posEye/issues/16)). |
 
 ### Real flight: Path5 (4K, 64 s, one straight pass at about 13 m/s, 40 m up)
 
@@ -87,12 +87,11 @@ Automated: 177 Python tests passed and 1 skipped, 64 desktop tests passed, type 
 - Python: a masks test left a fake `ultralytics` in `sys.modules`, so later status checks raised `ValueError`.
 - Desktop: Electron 42 and later download on first use, not during `npm ci`. Parallel test files unpacked `electron.exe` while the Draco test launched it (`error_code=18`, process could not be created). Not a sandbox or GPU fault, which is why `diag/electron-sandbox` could not reproduce it: it unpacked first.
 
-CI now also installs the built installer on Windows Server, runs the app with its sandbox on, closes it, uninstalls it and checks that the project folder stays.
+CI now also installs the built installer on Windows Server, runs the app with its sandbox on, closes it, uninstalls it and checks that the project folder stays. First pass: [run 51945536992](https://github.com/Atharv3142M/posEye/actions/runs/51945536992). That runner has Docker in Windows container mode, and the installed app said so and explained how to switch.
 
 ### Decisions for the owner
 
-1. **Licence** ([issue 14](https://github.com/Atharv3142M/posEye/issues/14)). `LICENSE` and the notices say GPLv3, the README says MIT. Every copyright holder has to agree. This comes first: signing depends on it.
-2. **Signing** ([issue 15](https://github.com/Atharv3142M/posEye/issues/15)). [SignPath Foundation](https://signpath.org/terms) signs open source projects for free. Read on 2026-12-26, it asks for:
+1. **Signing** ([issue 15](https://github.com/Atharv3142M/posEye/issues/15)). [SignPath Foundation](https://signpath.org/terms) signs open source projects for free. Read on 2026-12-26, it asks for:
    - an OSI-approved licence for every component, no commercial dual licensing and no proprietary parts;
    - a project already released in the form to be signed, and actively maintained;
    - two-factor sign-in for every team member, and a person who approves each signing request;
@@ -100,7 +99,7 @@ CI now also installs the built installer on Windows Server, runs the app with it
    - builds that can be verified from source.
 
    Windows would show **SignPath Foundation** as the publisher. Acceptance is their decision.
-3. **Clean Windows 11 test** ([issue 13](https://github.com/Atharv3142M/posEye/issues/13)). Needs a PC or VM without developer tools.
+2. **Clean Windows 11 test** ([issue 13](https://github.com/Atharv3142M/posEye/issues/13)). Needs a PC or VM without developer tools.
 
 ## Windows evidence record
 

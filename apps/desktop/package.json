@@ -2,6 +2,7 @@
   "name": "poseye-desktop",
   "version": "1.0.0-rc.1",
   "private": true,
+  "license": "GPL-3.0-only",
   "description": "posEye \u2014 Single-Pass Drone Video to Accurate 3D Model Generation System",
   "main": "electron/main.cjs",
   "scripts": {

@@ -7,7 +7,7 @@
   [![CI Pipeline](https://github.com/Atharv3142M/posEye/actions/workflows/ci.yml/badge.svg)](https://github.com/Atharv3142M/posEye/actions/workflows/ci.yml)
   [![Release](https://img.shields.io/badge/release-v0.1.9-blue.svg)](https://github.com/Atharv3142M/posEye/releases/tag/v0.1.9)
   [![Platform](https://img.shields.io/badge/platform-Windows%2010%20%7C%2011%20x64-lightgrey.svg)](https://github.com/Atharv3142M/posEye)
-  [![License](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
+  [![License](https://img.shields.io/badge/license-GPLv3-blue.svg)](LICENSE)
   [![Python](https://img.shields.io/badge/python-3.11%2B-blue.svg)](https://www.python.org/)
   [![Photogrammetry Engine](https://img.shields.io/badge/engine-OpenDroneMap%203.6.2-orange.svg)](https://opendronemap.org/)
 </div>
@@ -330,7 +330,7 @@ posEye/
 ├── third_party/               Pre-compiled static binaries (ffmpeg.exe, posEye.Orchestrator.exe)
 ├── CHANGELOG.md               Comprehensive project release history
 ├── CONTRIBUTING.md            Contribution guidelines and coding standards
-├── LICENSE                    MIT open-source license
+├── LICENSE                    GNU GPL v3 license text
 ├── posEye.ico                 Windows multi-resolution application icon (16x16 to 256x256)
 ├── posEye.png                 Official project logo
 ├── pytest.ini                 Pytest test runner configuration
@@ -373,7 +373,7 @@ For vulnerability disclosure procedures, refer to [SECURITY.md](SECURITY.md).
 
 ## License & Attribution
 
-posEye is released under the [MIT License](LICENSE).
+posEye is released under the [GNU General Public License v3.0](LICENSE).
 
 posEye incorporates open-source photogrammetry and media technologies:
 - **OpenDroneMap (ODM) / NodeODM:** GNU Affero General Public License v3 (downloaded separately as a Docker image).

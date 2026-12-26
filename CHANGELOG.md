@@ -26,6 +26,7 @@ Release candidate for testing. See [release notes](Docs/RELEASE_NOTES_v1.0.0-rc.
 - New interface: Projects is the home screen, inputs are checked before a run starts, and the 3D view has one inspector. Light and dark themes.
 - Electron 32 (no longer supported) to Electron 45.
 - Documentation no longer states accuracy figures that were never measured.
+- The README now states the licence in the `LICENSE` file: GNU GPL v3. It wrongly said MIT.
 - The reconstruction engine is downloaded by digest, so it is always the build that was tested.
 
 ### Security
