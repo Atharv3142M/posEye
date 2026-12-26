@@ -504,3 +504,21 @@ def test_legacy_saved_job_accuracy_still_readable(tmp_path: Path):
                                                   "percent": 100.0, "accuracy": legacy}), encoding="utf-8")
     job = JobStore(tmp_path).get("job_legacy")
     assert job is not None and job.accuracy == legacy
+
+
+def test_point_cloud_export_is_the_full_cloud_not_a_preview_tile(tmp_path: Path):
+    client = TestClient(app)
+    job = store.create(tmp_path / "flight.mp4")
+    odm = job.work_dir / "odm"
+    tiles = odm / "entwine_pointcloud" / "ept-data"
+    tiles.mkdir(parents=True)
+    (tiles / "0-0-0-0.laz").write_bytes(b"one tile")
+
+    assert client.get(f"/jobs/{job.id}").json()["assets"]["laz"] is False
+    assert client.get(f"/jobs/{job.id}/assets/model.laz").status_code == 404
+
+    cloud = odm / "odm_georeferencing" / "odm_georeferenced_model.laz"
+    cloud.parent.mkdir()
+    cloud.write_bytes(b"the full cloud")
+    assert client.get(f"/jobs/{job.id}").json()["assets"]["laz"] is True
+    assert client.get(f"/jobs/{job.id}/assets/model.laz").content == b"the full cloud"
