@@ -10,7 +10,9 @@ posEye incorporates, bundles, or interfaces with several open-source and third-p
 - **Component:** `ffmpeg.exe` (bundled in application `resources/`)
 - **License:** GNU General Public License v3.0. The bundled gyan.dev "essentials" build is configured with `--enable-gpl --enable-version3`, so the LGPL does not apply to it.
 - **Origin / Source:** Compiled from official sources via [gyan.dev](https://www.gyan.dev/ffmpeg/builds/) / [FFmpeg Project](https://ffmpeg.org).
-- **Notice:** FFmpeg is a trademark of Fabrice Bellard, originator of the FFmpeg project. Source code and compilation scripts for the distributed build are available at https://ffmpeg.org and https://www.gyan.dev/ffmpeg/builds/.
+- **Notice:** FFmpeg is a trademark of Fabrice Bellard, originator of the FFmpeg project. Source code and compilation scripts for the distributed build are available at the links below.
+- **Exact build:** [`ffmpeg-9.1-essentials_build.zip`](https://www.gyan.dev/ffmpeg/builds/packages/ffmpeg-9.1-essentials_build.zip), `ffmpeg.exe` SHA-256 `ED8F66CB877087A96F5BBB40A2944F0E764F2AD8870D5CB647360D912E62BC07`. Its source is [FFmpeg commit 74e4393595](https://github.com/FFmpeg/FFmpeg/commit/74e4393595); the build's own README lists its configuration and libraries.
+- **When the build changes:** update this entry together with `FFMPEG_VERSION` and `FFMPEG_SHA256` in `.github/workflows/ci.yml`.
 
 ### PyInstaller Bootloader (Compiled Orchestrator)
 - **Component:** `posEye.Orchestrator.exe` (bundled in application `resources/`)
