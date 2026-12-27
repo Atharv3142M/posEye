@@ -126,7 +126,7 @@
             <div class="chapter-body">
               <p class="chapter-num">03 Inspect</p>
               <h2>Walk around it.</h2>
-              <p>The textured mesh is written as a GLB file and opens in posEye's viewer, where you can orbit, zoom and measure between points. This model opens in the browser lab from the same angle.</p>
+              <p>The textured mesh is written as a GLB file and opens in posEye's viewer, where you can orbit, zoom and switch display modes. This model opens in the browser lab from the same angle.</p>
               <p><a class="button primary" href="./viewer/?model=castle">Open this model in the 3D Lab</a></p>
             </div>
             <figure class="chapter-still">
@@ -144,11 +144,12 @@
         <h2 id="outputs-title">What a run leaves on disk.</h2>
         <p class="outputs-lede">Each finished posEye job writes its results into the project folder. The names below are the files the pipeline produces.</p>
 
+        <div class="outputs-layout">
         <ol class="file-list">
           <li>
             <span class="file-name">model.glb</span>
             <strong>Textured 3D mesh</strong>
-            <span>Opens in the built-in viewer for orbiting and measuring, and in most 3D tools.</span>
+            <span>Opens in the built-in viewer for orbiting and inspecting, and in most 3D tools.</span>
           </li>
           <li>
             <span class="file-name">model.laz</span>
@@ -161,6 +162,12 @@
             <span>A top-down image map. Georeferenced when the flight's SRT telemetry was supplied.</span>
           </li>
         </ol>
+          <figure class="output-figure">
+            <img src="./media/still-inspect.webp" width="1200" height="800" loading="lazy"
+              alt="Rendered view of the Manorbier Castle mesh, a third-party model used as the demo.">
+            <figcaption>Manorbier Castle mesh, rendered from a third-party model. Not a posEye output.</figcaption>
+          </figure>
+        </div>
         <p class="outputs-note">No sample outputs from a posEye run are published yet, so none are pictured. The castle above is a third-party model.</p>
       </div>
     </section>

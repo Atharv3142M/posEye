@@ -14,6 +14,8 @@ const routes = [
 
 for (const route of routes) {
   test(`${route.name} matches its baseline`, async ({ page }) => {
+    // Answer GitHub API calls with a fixed failure so the download page always shows its static fallback.
+    await page.route('https://api.github.com/**', (r) => r.fulfill({ status: 503, contentType: 'application/json', body: '{}' }));
     await page.goto(route.path, { waitUntil: 'load' });
     await page.evaluate(() => document.fonts.ready);
     // Scroll once so lazy images load, then return to the top.

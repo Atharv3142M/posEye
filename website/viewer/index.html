@@ -52,7 +52,7 @@
           <p class="eyebrow">Browser WebGL / Draco GLB Inspector</p>
           <h1>Interactive 3D Lab.</h1>
         </div>
-        <p class="lead">Orbit, switch display modes and measure photogrammetry models in the browser. The samples here were made with other software; the desktop app opens your own posEye runs.</p>
+        <p class="lead">Orbit and switch display modes for photogrammetry models in the browser. The samples here were made with other software; the desktop app opens your own posEye runs.</p>
       </div>
     </section>
 
@@ -80,7 +80,6 @@
           <div class="control-group">
             <h2>03 / Tools &amp; Stage</h2>
             <div class="btn-stack">
-              <button id="btn-measure" class="ctrl-btn" type="button" aria-pressed="false">Enable Surface Measure</button>
               <button id="btn-reset-cam" class="ctrl-btn" type="button">Reset Camera (R)</button>
               <button id="btn-stage-theme" class="ctrl-btn" type="button" aria-pressed="false">Switch to Mineral Paper Stage</button>
             </div>
@@ -103,7 +102,6 @@
         <div id="viewer-stage" class="viewer-stage stage-frame is-dark">
           <div class="viewer-hud">
             <span id="hud-model-title" class="viewer-chip">Manorbier Castle (third-party photogrammetry demo)</span>
-            <span id="measure-readout" class="viewer-chip" aria-live="polite">Measurement off</span>
           </div>
           <canvas id="lab-canvas" class="stage-canvas" aria-label="Interactive Three.js 3D viewport"></canvas>
           <div id="viewer-loader" class="stage-loader" aria-live="polite">
