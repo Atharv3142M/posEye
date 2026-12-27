@@ -44,6 +44,7 @@ from pydantic import BaseModel, Field, FiniteFloat
 
 
 from orchestrator import annotations
+from orchestrator import history
 from orchestrator import tagdraft
 from orchestrator.checkpoints import check_independent
 from orchestrator.gcp import CHECK_FILE_NAME, GCP_FILE_NAME, MANIFEST_NAME, build_gcp_text, read_manifest, validate_gcp_file
@@ -1334,6 +1335,11 @@ def _drawing_without_meaning(_request: Request, exc: annotations.AnnotationError
     return JSONResponse({"detail": str(exc)}, 422)
 
 
+@app.exception_handler(history.HistoryError)
+def _pair_not_comparable(_request: Request, exc: history.HistoryError) -> JSONResponse:
+    return JSONResponse({"detail": str(exc)}, 409)
+
+
 @app.exception_handler(annotations.AnnotationsUnusable)
 def _drawings_unusable(_request: Request, exc: annotations.AnnotationsUnusable) -> JSONResponse:
     return JSONResponse({"detail": str(exc)}, 409)
@@ -1415,6 +1421,22 @@ def remove_drawing(job_id: str, item_id: str) -> dict:
     except KeyError as exc:
         raise HTTPException(404, "This measurement no longer exists") from exc
     return {"ok": True}
+
+
+def _pair_dirs(job_id: str, other_id: str) -> tuple[Path, Path]:
+    """The earlier and later project of one site, both finished and georeferenced."""
+    return _map_job(job_id).work_dir, _map_job(other_id).work_dir
+
+
+@app.post("/jobs/{job_id}/compare/{other_id}", dependencies=[Depends(verify_api_token)])
+def compare_projects(job_id: str, other_id: str) -> dict:
+    """Change in surface heights from this earlier project to the later one, and the volume of each area saved here. Nothing is saved."""
+    return history.compare(*_pair_dirs(job_id, other_id))
+
+
+@app.get("/jobs/{job_id}/compare/{other_id}/change.png", dependencies=[Depends(verify_api_token)])
+def compare_heatmap(job_id: str, other_id: str) -> Response:
+    return Response(history.heatmap(*_pair_dirs(job_id, other_id)), media_type="image/png", headers={"Cache-Control": "private, max-age=3600"})
 
 
 @app.get("/jobs/{job_id}/map/heights/{layer}/{style}", dependencies=[Depends(verify_api_token)])

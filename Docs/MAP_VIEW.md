@@ -86,6 +86,15 @@ Choose **Note**, **Line** or **Area** above the map and click. Enter, a double-c
 - In the app, an area's inspector has a Volume section: choose the surface, the base, work out, then keep or discard.
 - Not done: a survey-grade uncertainty, a cut-and-fill map, comparison between two flights (site history), and any check against surveyed volumes.
 
+### Site history
+
+`POST /jobs/{id}/compare/{other}` compares an earlier project (`id`) with a later one (`other`) of the same site, on their DSMs. `GET /jobs/{id}/compare/{other}/change.png` gives the heatmap: red where the surface rose, blue where it fell, clear within the threshold. Nothing is saved.
+
+- **Refused, with the reason**: different coordinate systems, units that are not metres, cell sizes more than 2% apart (different scale), less than 100 m2 of overlap, a project without a DSM, and a second surface that lines up better 1 m or more away than where it is (checked on 0.5 m squares, in both directions, with the mean height difference removed).
+- **Change**: later minus earlier on 1 m squares over the overlap. Changes under 14 cm (ASSUMED threshold, the same stand-in as the volumes) count as nothing. Fill and cut are reported in m3, with the noise that could hide below the threshold.
+- **Areas**: each area saved in the earlier project gets its volume between the two surfaces, using the same rules as Volumes.
+- Not done: the app does not show this yet, nothing is saved per comparison, and it has not been run on two real flights of one site (none is known). Two runs of one flight is the no-change test still to do.
+
 ### Export
 
 **Save all as**, below the list:

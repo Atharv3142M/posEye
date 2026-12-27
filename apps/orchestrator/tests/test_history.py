@@ -1,0 +1,154 @@
+"""Site history: two projects of one site compared cell by cell, and the pairs that must be refused."""
+from __future__ import annotations
+
+import io
+import math
+from pathlib import Path
+
+import numpy as np
+import pytest
+import rasterio
+from PIL import Image
+from rasterio.crs import CRS
+from rasterio.transform import from_origin
+
+from orchestrator import annotations, history
+
+UTM = CRS.from_epsg(32652)
+LEFT, TOP, CELL = 476000.0, 4046100.0, 0.5
+ROWS, COLUMNS = 300, 400  # 150 m by 200 m
+PROVENANCE = {"savedBy": "test", "project": {"id": "t", "name": "t"}, "inputs": {}, "outputs": []}
+
+
+def _ground(x, y):
+    """Rolling ground with features of several sizes, so that a shifted copy does not look the same."""
+    return 100 + 3 * np.sin(x / 7.0) + 2 * np.cos(y / 5.0) + 0.5 * np.sin(x / 2.3 + y / 3.1)
+
+
+def _project(root: Path, z: np.ndarray, *, left=LEFT, top=TOP, cell=CELL, crs=UTM, name="dsm.tif") -> Path:
+    work = root / "project"
+    (work / "odm" / "odm_georeferencing").mkdir(parents=True, exist_ok=True)
+    (work / "odm" / "odm_georeferencing" / "proj.txt").write_text(crs.to_string(), encoding="utf-8")
+    path = work / "odm" / "odm_dem" / name
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with rasterio.open(path, "w", driver="GTiff", height=z.shape[0], width=z.shape[1], count=1, dtype="float32", crs=crs,
+                       transform=from_origin(left, top, cell, cell), nodata=-9999.0) as dst:
+        dst.write(z.astype("float32"), 1)
+    return work
+
+
+def _grid(left=LEFT, top=TOP, cell=CELL, rows=ROWS, columns=COLUMNS):
+    r, c = np.mgrid[:rows, :columns] + 0.5
+    return left + c * cell, top - r * cell
+
+
+def _surface(**shift) -> np.ndarray:
+    x, y = _grid(**shift) if shift else _grid()
+    return _ground(x, y)
+
+
+def _pair(tmp_path, before: np.ndarray, after: np.ndarray, **after_kw) -> tuple[Path, Path]:
+    return _project(tmp_path / "before", before), _project(tmp_path / "after", after, **after_kw)
+
+
+def test_identical_surfaces_show_no_change(tmp_path):
+    z = _surface()
+    before, after = _pair(tmp_path, z, z.copy())
+    found = history.compare(before, after)
+    assert found["change"]["fillM3"] == 0 and found["change"]["cutM3"] == 0 and found["change"]["netM3"] == 0
+    assert found["alignment"]["offsetM"] == [0.0, 0.0]
+
+
+def test_engine_noise_below_the_threshold_is_not_a_change(tmp_path):
+    rng = np.random.default_rng(1)
+    z = _surface()
+    before, after = _pair(tmp_path, z, z + rng.normal(0, 0.05, z.shape))
+    change = history.compare(before, after)["change"]
+    assert abs(change["netM3"]) < change["noiseM3"], "noise of 5 cm does not add up to a volume"
+
+
+def test_a_stockpile_is_fill_and_its_volume_is_its_height_times_its_area(tmp_path):
+    z = _surface()
+    raised = z.copy()
+    x, y = _grid()
+    inside = (np.abs(x - (LEFT + 100)) < 10) & (np.abs(y - (TOP - 75)) < 10)  # 20 m by 20 m
+    raised[inside] += 1.0
+    before, after = _pair(tmp_path, z, raised)
+    change = history.compare(before, after)["change"]
+    assert change["fillM3"] == pytest.approx(400.0, rel=0.02)
+    assert change["cutM3"] == pytest.approx(0.0, abs=1e-6)
+
+
+def test_an_excavation_is_cut(tmp_path):
+    z = _surface()
+    dug = z.copy()
+    x, y = _grid()
+    dug[(np.abs(x - (LEFT + 100)) < 5) & (np.abs(y - (TOP - 75)) < 5)] -= 0.5  # 10 m by 10 m at 0.5 m deep
+    before, after = _pair(tmp_path, z, dug)
+    change = history.compare(before, after)["change"]
+    assert change["cutM3"] == pytest.approx(50.0, rel=0.02) and change["fillM3"] == pytest.approx(0.0, abs=1e-6)
+
+
+def test_a_second_flight_moved_on_the_ground_is_refused(tmp_path):
+    z = _surface()
+    x, y = _grid()
+    shifted = _ground(x - 1.0, y)  # the same ground, but the engine placed every height 1 m east of where it is
+    before, after = _pair(tmp_path, z, shifted)
+    with pytest.raises(history.HistoryError, match="does not line up"):
+        history.compare(before, after)
+
+
+def test_another_coordinate_system_is_refused(tmp_path):
+    z = _surface()
+    before, after = _pair(tmp_path, z, z, crs=CRS.from_epsg(32633))
+    with pytest.raises(history.HistoryError, match="coordinate systems"):
+        history.compare(before, after)
+
+
+def test_another_scale_is_refused(tmp_path):
+    z = _surface()
+    before = _project(tmp_path / "before", z)
+    after = _project(tmp_path / "after", z[::2, ::2], cell=2 * CELL)
+    with pytest.raises(history.HistoryError, match="different cell sizes"):
+        history.compare(before, after)
+
+
+def test_flights_that_do_not_overlap_are_refused(tmp_path):
+    z = _surface()
+    before, after = _pair(tmp_path, z, z, left=LEFT + 5000)
+    with pytest.raises(history.HistoryError, match="hardly overlap"):
+        history.compare(before, after)
+
+
+def test_a_project_without_a_surface_is_refused(tmp_path):
+    z = _surface()
+    before, after = _pair(tmp_path, z, z, name="dtm.tif")
+    with pytest.raises(history.HistoryError, match="no surface heights"):
+        history.compare(before, after)
+
+
+def test_areas_saved_in_the_earlier_flight_get_their_volume_in_the_later_one(tmp_path):
+    z = _surface()
+    raised = z.copy()
+    x, y = _grid()
+    raised[(np.abs(x - (LEFT + 100)) < 10) & (np.abs(y - (TOP - 75)) < 10)] += 1.0
+    before, after = _pair(tmp_path, z, raised)
+    crs = history.project_grid(before)[0]
+    square = [(LEFT + 80, TOP - 55), (LEFT + 120, TOP - 55), (LEFT + 120, TOP - 95), (LEFT + 80, TOP - 95)]  # 40 m by 40 m around the stockpile
+    annotations.add(before, crs, PROVENANCE, "area", square)
+    (area,) = history.compare(before, after)["areas"]
+    assert area["name"] == "Area 1"
+    assert area["fillM3"] == pytest.approx(400.0, rel=0.02)
+
+
+def test_the_heatmap_is_red_where_it_rose_and_clear_where_it_did_not(tmp_path):
+    z = _surface()
+    raised = z.copy()
+    x, y = _grid()
+    raised[(np.abs(x - (LEFT + 100)) < 10) & (np.abs(y - (TOP - 75)) < 10)] += 1.0
+    before, after = _pair(tmp_path, z, raised)
+    pixels = np.asarray(Image.open(io.BytesIO(history.heatmap(before, after))))
+    rows, columns = np.nonzero(pixels[..., 3])
+    assert rows.size and (pixels[rows, columns, 0] > pixels[rows, columns, 2]).all(), "the stockpile is red"
+    assert pixels.shape[:2] == (ROWS * CELL, COLUMNS * CELL), "one pixel per metre, the square the change is measured on"
+    assert pixels[0, 0, 3] == 0, "unchanged ground is clear"
