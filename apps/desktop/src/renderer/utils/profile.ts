@@ -1,7 +1,7 @@
 import type { XY } from "./map";
 
-/** The stored heights along a straight line on the map, `step` metres apart. */
-export type Profile = { length: number; step: number; dsm: (number | null)[] | null; dtm: (number | null)[] | null };
+/** The stored heights along a line on the map, and how far along it each of them lies, in metres. */
+export type Profile = { length: number; distance: number[]; dsm: (number | null)[] | null; dtm: (number | null)[] | null };
 
 /** Contour spacings to choose from, in metres. */
 export const INTERVALS = [0.25, 0.5, 1, 2, 5, 10, 20, 50, 100];
@@ -37,16 +37,29 @@ export function profilePath(heights: (number | null)[], x: (index: number) => nu
   return path;
 }
 
-export const along = ([a, b]: [XY, XY], share: number): XY => [a[0] + (b[0] - a[0]) * share, a[1] + (b[1] - a[1]) * share];
+/** The place that lies this share of the whole length along a line. */
+export function along(line: XY[], share: number): XY {
+  const legs = line.slice(1).map((p, i) => Math.hypot(p[0] - line[i][0], p[1] - line[i][1]));
+  let left = share * legs.reduce((sum, leg) => sum + leg, 0);
+  const i = Math.max(0, legs.findIndex((leg, at) => at === legs.length - 1 || left <= leg || ((left -= leg), false)));
+  const [a, b] = [line[i], line[i + 1]], part = Math.min(1, left / legs[i]);
+  return [a[0] + (b[0] - a[0]) * part, a[1] + (b[1] - a[1]) * part];
+}
+
+/** The sample nearest to a place `at` metres along the line. */
+export function nearestSample(distance: number[], at: number): number {
+  let lo = 0, hi = distance.length - 1;
+  while (hi - lo > 1) { const mid = (lo + hi) >> 1; if (distance[mid] <= at) lo = mid; else hi = mid; }
+  return at - distance[lo] <= distance[hi] - at ? lo : hi;
+}
 
 /** One row per sample. Empty fields where a file has no height. */
-export function profileCsv(profile: Profile, line: [XY, XY], epsg: number | null): string {
+export function profileCsv(profile: Profile, line: XY[], epsg: number | null): string {
   const crs = epsg ? `_epsg${epsg}` : "";
   const rows = [`distance_m,easting${crs},northing${crs},surface_m,ground_m`];
-  const last = Math.max(profile.dsm?.length ?? 0, profile.dtm?.length ?? 0) - 1;
-  for (let i = 0; i <= last; i++) {
-    const [x, y] = along(line, last ? i / last : 0);
-    rows.push([(i * profile.step).toFixed(3), x.toFixed(3), y.toFixed(3), profile.dsm?.[i]?.toFixed(3) ?? "", profile.dtm?.[i]?.toFixed(3) ?? ""].join(","));
-  }
+  profile.distance.forEach((d, i) => {
+    const [x, y] = along(line, d / profile.length);
+    rows.push([d.toFixed(3), x.toFixed(3), y.toFixed(3), profile.dsm?.[i]?.toFixed(3) ?? "", profile.dtm?.[i]?.toFixed(3) ?? ""].join(","));
+  });
   return rows.join("\r\n") + "\r\n";
 }

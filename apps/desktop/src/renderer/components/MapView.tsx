@@ -3,10 +3,11 @@ import L from "leaflet";
 import "leaflet/dist/leaflet.css";
 import { apiBaseSync } from "../api";
 import { formatPosition, contourLayer, framePosition, heightZoom, mapExtent, viewTarget, type HeightLayer, type Heights, type MapData, type Selection, type XY } from "../utils/map";
+import type { Drawing, Kind } from "../utils/measure";
 import Button from "./Button";
 
 export type MapPicture = "ortho" | HeightLayer | "none";
-export type MapLayers = { picture: MapPicture; slope: boolean; shaded: boolean; contours: boolean; interval: number; track: boolean; frames: boolean; offsets: boolean };
+export type MapLayers = { picture: MapPicture; slope: boolean; shaded: boolean; contours: boolean; interval: number; track: boolean; frames: boolean; offsets: boolean; drawings: boolean };
 
 const latLng = ([x, y]: XY) => L.latLng(y, x);
 
@@ -43,25 +44,44 @@ function Legend({ heights: { colors, low, high, slopeColors, slopeTop, smoothM }
   );
 }
 
+/** A and B, the ends of the elevation profile below the map. */
+function lineEnds(at: L.LatLng[], group: L.LayerGroup) {
+  [at[0], ...(at.length > 1 ? [at[at.length - 1]] : [])].forEach((end, i) =>
+    L.marker(end, { interactive: false, keyboard: false, icon: L.divIcon({ className: "line-end", html: "AB"[i], iconSize: [20, 20] }) }).addTo(group));
+}
+
 type Props = {
   jobId: string;
   data: MapData;
   layers: MapLayers;
   selected: Selection | null;
   fitKey: number;
-  line: XY[]; // the ends of the elevation profile, as far as they were clicked
+  items: Drawing[];
+  open: Drawing | null;
+  tool: Kind | null; // what the pointer draws; without one it selects
+  points: XY[]; // of the drawing that is not finished
   mark: XY | null;
-  drawing: boolean;
   onSelect: (selection: Selection) => void;
+  onPoint: (at: XY) => void;
+  onFinish: () => void;
+  onOpen: (id: string) => void;
   onCoords: (text: string) => void;
 };
 
-export default function MapView({ jobId, data, layers, selected, fitKey, line, mark, drawing, onSelect, onCoords }: Props) {
+export default function MapView({ jobId, data, layers, selected, fitKey, items, open, tool, points, mark, onSelect, onPoint, onFinish, onOpen, onCoords }: Props) {
   const box = useRef<HTMLDivElement>(null);
   const [map, setMap] = useState<L.Map | null>(null);
   const [far, setFar] = useState(true); // frames are drawn small while they would hide the path
   const [tileError, setTileError] = useState(false);
   const [attempt, setAttempt] = useState(0);
+  const click = useRef<(selection: Selection, e: L.LeafletMouseEvent) => void>(() => {});
+  const finish = useRef(onFinish);
+  finish.current = () => { if (tool) onFinish(); };
+  click.current = (selection, { latlng, originalEvent }) => {
+    if (!tool) onSelect(selection);
+    // The second click of a double-click ends the drawing and is not another point.
+    else if (!(originalEvent.detail > 1)) onPoint([latlng.lng, latlng.lat]);
+  };
 
   useEffect(() => {
     const { crs, levels } = projectCrs(data);
@@ -73,14 +93,15 @@ export default function MapView({ jobId, data, layers, selected, fitKey, line, m
     L.control.zoom({ position: "bottomright" }).addTo(made);
     L.control.scale({ position: "bottomleft", imperial: false, maxWidth: 140 }).addTo(made);
     made.on("mousemove", (e: L.LeafletMouseEvent) => onCoords(formatPosition([e.latlng.lng, e.latlng.lat], data.crs.unit)));
-    made.on("click", (e: L.LeafletMouseEvent) => onSelect({ at: [e.latlng.lng, e.latlng.lat] }));
+    made.on("click", (e: L.LeafletMouseEvent) => click.current({ at: [e.latlng.lng, e.latlng.lat] }, e));
+    made.on("dblclick", () => finish.current());
     made.on("mouseout", () => onCoords("—"));
     made.on("zoomend", () => setFar(made.getZoom() < levels - 2));
     const resize = new ResizeObserver(() => made.invalidateSize({ pan: false }));
     resize.observe(box.current!);
     setMap(made);
     return () => { resize.disconnect(); made.remove(); setMap(null); };
-  }, [data, onCoords, onSelect]);
+  }, [data, onCoords]);
 
   useEffect(() => {
     if (!map) return;
@@ -134,14 +155,16 @@ export default function MapView({ jobId, data, layers, selected, fitKey, line, m
   }, [map, data, jobId, layers.picture, layers.slope, layers.shaded, layers.contours, layers.interval, attempt]);
 
   useEffect(() => {
-    if (!map || !line.length) return;
-    const points = line.map(latLng);
-    const group = L.layerGroup();
-    if (points.length > 1) for (const [color, weight] of [["#ffffff", 6], ["#f56a1d", 3]] as const) L.polyline(points, { color, weight, interactive: false }).addTo(group);
-    points.forEach((at, i) => L.marker(at, { interactive: false, keyboard: false, icon: L.divIcon({ className: "line-end", html: "AB"[i], iconSize: [20, 20] }) }).addTo(group));
+    if (!map || !points.length) return;
+    const at = points.map(latLng), group = L.layerGroup();
+    for (const [color, weight] of [["#ffffff", 6], ["#f56a1d", 3]] as const) {
+      L.polyline(tool === "area" ? [...at, at[0]] : at, { color, weight, interactive: false }).addTo(group);
+      at.forEach((corner) => L.circleMarker(corner, { radius: weight - 1, color, fillColor: color, weight: 2, fillOpacity: 1, interactive: false }).addTo(group));
+    }
+    if (tool === "line") lineEnds(at, group);
     group.addTo(map);
     return () => { group.remove(); };
-  }, [map, line]);
+  }, [map, points, tool]);
 
   useEffect(() => {
     if (!map || !mark) return;
@@ -149,7 +172,32 @@ export default function MapView({ jobId, data, layers, selected, fitKey, line, m
     return () => { dot.remove(); };
   }, [map, mark]);
 
-  useEffect(() => { box.current?.classList.toggle("drawing", drawing); }, [map, drawing]);
+  useEffect(() => { box.current?.classList.toggle("drawing", Boolean(tool)); }, [map, tool]);
+
+  const drawings = layers.drawings ? items : items.filter((item) => item === open);
+  useEffect(() => {
+    if (!map) return;
+    const group = L.layerGroup();
+    for (const { id, type, name, points } of drawings) {
+      const at = points.map(latLng), color = id === open?.id ? "#f56a1d" : "#d62fa0";
+      const on = { interactive: !tool, bubblingMouseEvents: false };
+      // Only an area's outline can be clicked: the places inside it stay selectable.
+      const path = type === "area" ? [...at, at[0]] : at;
+      if (type === "area") L.polygon(at, { stroke: false, fillColor: color, fillOpacity: 0.2, interactive: false }).addTo(group);
+      const shape = type === "note" ? L.circleMarker(at[0], { radius: 7, weight: 3, color: "#ffffff", fillColor: color, fillOpacity: 1, ...on }) : L.polyline(path, { color: "#ffffff", weight: 7, ...on });
+      const label = document.createElement("span"); // as text: a name is never read as HTML
+      label.textContent = name;
+      shape.on("click", () => onOpen(id)).bindTooltip(label, { permanent: true, interactive: !tool, direction: type === "note" ? "right" : "center", offset: [type === "note" ? 8 : 0, 0], className: "drawing-name" }).addTo(group);
+      if (type !== "note") L.polyline(path, { color, weight: 3, interactive: false }).addTo(group);
+      if (type === "line" && id === open?.id) lineEnds(at, group);
+    }
+    group.addTo(map);
+    return () => { group.remove(); };
+  }, [map, layers.drawings, items, open, tool, onOpen]);
+
+  useEffect(() => {
+    if (map && open && !map.getBounds().intersects(L.latLngBounds(open.points.map(latLng)))) map.panTo(L.latLngBounds(open.points.map(latLng)).getCenter());
+  }, [map, open?.id]);
 
   useEffect(() => {
     if (!map || !layers.track) return;
@@ -176,7 +224,7 @@ export default function MapView({ jobId, data, layers, selected, fitKey, line, m
       L.circleMarker(latLng(at), {
         radius: active ? 8 : far ? 2 : 5, weight: active ? 2 : far ? 1 : 2, color: active ? "#ffffff" : "#0b0d10",
         fillColor: active ? "#f56a1d" : "#ffffff", fillOpacity: f.solved || active ? 1 : 0.15, dashArray: f.solved ? undefined : "3 3", bubblingMouseEvents: false,
-      }).on("click", () => onSelect({ frame: f.name })).addTo(group);
+      }).on("click", (e: L.LeafletMouseEvent) => click.current({ frame: f.name }, e)).addTo(group);
     };
     const chosen = data.frames.find((f) => f.name === name);
     if (layers.frames) data.frames.filter((f) => f !== chosen).forEach(dot);
@@ -187,7 +235,7 @@ export default function MapView({ jobId, data, layers, selected, fitKey, line, m
     }
     group.addTo(map);
     return () => { group.remove(); };
-  }, [map, data, selected, layers.frames, layers.offsets, onSelect, far]);
+  }, [map, data, selected, layers.frames, layers.offsets, far]);
 
   useEffect(() => {
     const at = selected && viewTarget(data.frames, selected)?.at;
@@ -196,7 +244,13 @@ export default function MapView({ jobId, data, layers, selected, fitKey, line, m
 
   return (
     <>
-      <div ref={box} className="map" role="application" aria-label="Map. Arrow keys move it, plus and minus zoom." />
+      <div ref={box} className="map" role="application" aria-label={`Map. Arrow keys move it, plus and minus zoom.${tool ? " Space places a point in the middle, Enter finishes, Backspace removes the last point, Escape cancels." : ""}`}
+        onKeyDown={(e) => {
+          if (e.key !== " " || !tool || !map) return;
+          e.preventDefault();
+          const { lat, lng } = map.getCenter();
+          onPoint([lng, lat]);
+        }} />
       <div className="north" aria-hidden="true">
         <svg width="16" height="22" viewBox="0 0 16 22"><path d="M8 1l6 19-6-4-6 4z" fill="currentColor" /></svg>
         Grid N

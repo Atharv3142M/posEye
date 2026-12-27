@@ -177,11 +177,25 @@ async function checkResume({ launch, ffmpeg, folder, until, enginePort = 3000 })
       `(() => { const l = [...document.querySelectorAll(".inspector label")].find((x) => x.innerText.startsWith("Surface heights")); l?.click(); return Boolean(l); })()`));
     await until("heights on the map", 30000, () => app.evaluate(
       `[...document.querySelectorAll(".leaflet-tile-loaded")].some((t) => t.src.includes("/map/heights/dsm") && t.naturalWidth === 256) && Boolean(document.querySelector(".legend"))`));
-    const profile = await api("GET", `/jobs/${a.id}/map/profile?x0=649186.05&y0=5318237.05&x1=649188.05&y1=5318237.05`);
+    const { profile } = await api("POST", `/jobs/${a.id}/map/measure`, { type: "line", points: [[649186.05, 5318237.05], [649188.05, 5318237.05]] });
     assert.ok(profile.dsm.length === 21 && profile.dsm.every((z) => z === 512.5), JSON.stringify(profile));
     console.log("the map shows the heights, and none where the file is empty");
     const press = (label) => app.evaluate(
       `(() => { const b = [...document.querySelectorAll("button")].find((x) => x.innerText === ${JSON.stringify(label)} && !x.disabled); b?.click(); return Boolean(b); })()`);
+    assert.ok(await press("Area"), "an area can be drawn");
+    const click = (x, y) => app.evaluate(`(() => { const m = document.querySelector(".map"), r = m.getBoundingClientRect();
+      for (const type of ["mousedown", "mouseup", "click"]) m.dispatchEvent(new MouseEvent(type, { bubbles: true, detail: 1, clientX: r.left + r.width / 2 + ${x}, clientY: r.top + r.height / 2 + ${y} })); })()`);
+    for (const [x, y] of [[-40, -40], [40, -40], [40, 40], [-40, 40]]) await click(x, y);
+    await until("the area kept with the project", 20000, async () => (await press("Done"), (await api("GET", `/jobs/${a.id}/map/annotations`)).length === 1));
+    const [area] = await api("GET", `/jobs/${a.id}/map/annotations`);
+    assert.ok(area.points.length === 4 && area.measured.areaM2 > 0, JSON.stringify(area));
+    const { measured } = await api("POST", `/jobs/${a.id}/map/measure`, { type: "area", points: [[649186, 5318235], [649190, 5318235], [649190, 5318238], [649186, 5318238]] });
+    assert.ok(measured.areaM2 === 12 && Math.abs(measured.dsm.areaM2 - 12) < 1e-9, JSON.stringify(measured));
+    await until("the area in the list", 20000, () => app.evaluate(`document.querySelector(".drawings")?.innerText.includes("Area 1")`));
+    const head = await app.evaluate(`(async () => { const { apiBase, apiToken } = await window.dt.env();
+      const r = await fetch(apiBase + "/jobs/${a.id}/assets/measurements.gpkg", { headers: { Authorization: "Bearer " + apiToken } }); return (await r.text()).slice(0, 15); })()`);
+    assert.equal(head, "SQLite format 3", "the packaged service can write a GeoPackage");
+    console.log("an area drawn on the map was measured, kept and exported");
     assert.ok(await press("Next"), "a frame can be selected on the map");
     assert.ok(await press("3D"));
     await until("the selected frame beside the 3D model", 60000, () => app.evaluate(

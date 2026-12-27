@@ -5,6 +5,8 @@ import { toast } from "../components/Toast";
 import Button from "../components/Button";
 import GcpAlignmentWarning from "../components/GcpAlignmentWarning";
 import ProfilePanel from "../components/ProfilePanel";
+import Measurements from "../components/Measurements";
+import { FEWEST, formatArea, formatLength, type Drawing, type Kind, type Measurement } from "../utils/measure";
 import { INTERVALS, defaultInterval } from "../utils/profile";
 import MapView, { type MapLayers, type MapPicture } from "../components/MapView";
 import ThreeViewer, { type MeasureResult, type ModelStats, type ModelLoadPhase, type ThreeViewerHandle } from "../components/ThreeViewer";
@@ -95,6 +97,8 @@ function HeightFacts({ jobId, at }: { jobId: string; at: XY }) {
   );
 }
 
+const NONE: Drawing[] = [];
+
 type SelectionProps = { jobId: string; map: MapData; selected: Selection | null; onSelect: (selection: Selection | null) => void };
 
 /** The frame or place selected on the map and in the 3D view. */
@@ -136,12 +140,13 @@ function SelectionSection({ jobId, map, selected, onSelect, hint }: SelectionPro
   );
 }
 
-type MapInspectorProps = SelectionProps & { pictures: ReactNode; rows: ReactNode; control: boolean };
+type MapInspectorProps = SelectionProps & { drawings: ReactNode; pictures: ReactNode; rows: ReactNode; control: boolean };
 
-function MapInspector({ jobId, map, pictures, rows, selected, onSelect, control }: MapInspectorProps) {
+function MapInspector({ jobId, map, drawings, pictures, rows, selected, onSelect, control }: MapInspectorProps) {
   const { crs, orthophoto, offsets } = map;
   return (
     <aside className="inspector" aria-label="Inspector">
+      {drawings}
       <section className="section">
         <h2>Picture</h2>
         <div className="stack" role="radiogroup" aria-label="Picture" style={{ gap: 8 }}>{pictures}</div>
@@ -201,12 +206,17 @@ function ProjectViewer({ id }: { id: string }) {
   const [view, setView] = useState<"3d" | "map">("3d");
   const [map, setMap] = useState<MapData | null>(null);
   const [mapError, setMapError] = useState<string | null>(null);
-  const [mapLayers, setMapLayers] = useState<MapLayers>({ picture: "ortho", slope: false, shaded: true, contours: false, interval: 1, track: true, frames: true, offsets: false });
+  const [mapLayers, setMapLayers] = useState<MapLayers>({ picture: "ortho", slope: false, shaded: true, contours: false, interval: 1, track: true, frames: true, offsets: false, drawings: true });
   const [selection, setSelection] = useState<Selection | null>(null);
   const [shift, setShift] = useState<XY | null>(null); // from the model's coordinates to the map's
   const shown = useRef<Selection | null>(null); // the selection the 3D view already went to
-  const [drawing, setDrawing] = useState(false); // the pointer draws a profile instead of selecting
-  const [line, setLine] = useState<XY[]>([]);
+  const [tool, setTool] = useState<Kind | null>(null); // the pointer draws this instead of selecting
+  const [points, setPoints] = useState<XY[]>([]);
+  const [items, setItems] = useState<Drawing[] | null>(null);
+  const [itemsError, setItemsError] = useState<string | null>(null);
+  const [openId, setOpenId] = useState<string | null>(null);
+  const [found, setFound] = useState<{ of: XY[]; result?: Measurement; error?: string } | null>(null);
+  const saving = useRef(false);
   const [mark, setMark] = useState<XY | null>(null);
   const [mapFit, setMapFit] = useState(0);
   const [mapCoords, setMapCoords] = useState("—");
@@ -244,20 +254,63 @@ function ProjectViewer({ id }: { id: string }) {
     if (target && !viewer.current?.show(target)) toast("The 3D model does not reach this place.", "err");
   }, [onMap, shift, map, selection]);
 
-  const drawingNow = useRef(drawing);
-  drawingNow.current = drawing;
-  const onMapClick = useCallback((clicked: Selection) => {
-    const at = drawingNow.current && map ? viewTarget(map.frames, clicked)?.at : null;
-    if (at) setLine((had) => (had.length === 1 && Math.hypot(at[0] - had[0][0], at[1] - had[0][1]) > 0 ? [had[0], at] : [at]));
-    else setSelection(clicked);
-  }, [map]);
-  const stopDrawing = () => { setDrawing(false); setLine([]); };
   useEffect(() => {
-    if (!onMap || !drawing) return;
-    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") setLine([]); };
+    if (!map || items || itemsError) return;
+    fetchJson<Drawing[]>(`/jobs/${id}/map/annotations`).then(setItems).catch((err) => setItemsError(errorText(err)));
+  }, [id, map, items, itemsError]);
+
+  const open = items?.find((item) => item.id === openId) ?? null;
+  // What is being drawn, else the open line, whose profile is not kept.
+  const kind = tool ?? (open?.type === "line" ? "line" : null);
+  const shape = tool ? points : open?.type === "line" ? open.points : null;
+  useEffect(() => {
+    if (!onMap || !kind || kind === "note" || !shape || shape.length < FEWEST[kind]) return;
+    let current = true;
+    fetchJson<Measurement>(`/jobs/${id}/map/measure`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ type: kind, points: shape }) })
+      .then((result) => current && setFound({ of: shape, result })).catch((err) => current && setFound({ of: shape, error: errorText(err) }));
+    return () => { current = false; };
+  }, [id, onMap, kind, shape]);
+  const measured = found?.of === shape ? found : null;
+
+  const choose = useCallback((next: Kind | null) => { setTool(next); setPoints([]); if (next) setOpenId(null); }, []);
+  const keep = useCallback((type: Kind, at: XY[]) => {
+    if (saving.current) return;
+    saving.current = true;
+    fetchJson<Drawing>(`/jobs/${id}/map/annotations`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ type, points: at }) })
+      .then((item) => { setItems((had) => [...(had ?? []), item]); choose(null); setOpenId(item.id); setInspector(true); })
+      .catch((err) => toast(`Could not keep this ${type}. ${errorText(err)}`, "err"))
+      .finally(() => { saving.current = false; });
+  }, [id, choose]);
+  const onPoint = useCallback((at: XY) => {
+    if (tool === "note") keep("note", [at]);
+    else setPoints((had) => (had.length && had[had.length - 1][0] === at[0] && had[had.length - 1][1] === at[1] ? had : [...had, at]));
+  }, [tool, keep]);
+  const finish = useCallback(() => { if (tool && points.length >= FEWEST[tool]) keep(tool, points); }, [tool, points, keep]);
+  useEffect(() => {
+    if (!onMap || !tool) return;
+    const onKey = (e: KeyboardEvent) => {
+      const on = e.target instanceof Element ? e.target : document.body;
+      if (e.key === "Escape") { if (points.length) setPoints([]); else choose(null); }
+      else if (on.closest("input, textarea, select")) return;
+      else if (e.key === "Backspace") setPoints((had) => had.slice(0, -1));
+      else if (e.key === "Enter" && !on.closest("button, summary, a")) finish();
+    };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [onMap, drawing]);
+  }, [onMap, tool, points, finish, choose]);
+
+  // Keeps the same points, so that a new name does not read the profile again.
+  const onItem = useCallback((item: Drawing) => setItems((had) => had && had.map((old) => (old.id === item.id ? { ...item, points: old.points } : old))), []);
+  async function deleteItem(item: Drawing) {
+    if (!window.confirm(`Delete “${item.name}”?\n\nThis cannot be undone.`)) return;
+    try {
+      await fetchJson(`/jobs/${id}/map/annotations/${item.id}`, { method: "DELETE" });
+      setItems((had) => had && had.filter((old) => old.id !== item.id));
+      setOpenId(null);
+    } catch (err) {
+      toast(`Could not delete “${item.name}”. ${errorText(err)}`, "err");
+    }
+  }
 
   const onPick = useCallback((at: XY, height: number) => setSelection({ at, height }), []);
 
@@ -316,7 +369,7 @@ function ProjectViewer({ id }: { id: string }) {
       <span className={available ? undefined : "muted"}>{label}<small>{available ? note : missing}</small></span>
     </label>
   );
-  const mapRow = (key: "slope" | "shaded" | "contours" | "track" | "frames" | "offsets", label: string, available: boolean, note: string, missing?: string) =>
+  const mapRow = (key: "drawings" | "slope" | "shaded" | "contours" | "track" | "frames" | "offsets", label: string, available: boolean, note: string, missing?: string) =>
     checkRow(label, mapLayers[key], (on) => setMapLayers({ ...mapLayers, [key]: on }), available, note, missing);
 
   return (
@@ -339,8 +392,9 @@ function ProjectViewer({ id }: { id: string }) {
           <button type="button" disabled={!ready} aria-pressed={measuring} onClick={() => setMeasuring(true)}>Measure</button>
         </div>}
         {onMap && <div className="segmented" role="group" aria-label="Pointer tool">
-          <button type="button" aria-pressed={!drawing} onClick={stopDrawing}>Select</button>
-          <button type="button" disabled={!hasHeights} title={map && !hasHeights ? "The engine made no height files for this project" : undefined} aria-pressed={drawing} onClick={() => setDrawing(true)}>Profile</button>
+          {([[null, "Select"], ["note", "Note"], ["line", "Line"], ["area", "Area"]] as const).map(([key, label]) => (
+            <button key={label} type="button" disabled={!items && key !== null} aria-pressed={tool === key} onClick={() => choose(key)}>{label}</button>
+          ))}
         </div>}
         {onMap
           ? <Button variant="ghost" disabled={!map} onClick={() => setMapFit(mapFit + 1)} title="Fit the whole flight in view">Fit</Button>
@@ -374,7 +428,19 @@ function ProjectViewer({ id }: { id: string }) {
         {onMap && (
           <div className="map-column">
             <div className="viewport">
-              {map && <MapView jobId={id} data={map} layers={mapLayers} selected={selection} fitKey={mapFit} line={line} mark={mark} drawing={drawing} onSelect={onMapClick} onCoords={setMapCoords} />}
+              {map && <MapView jobId={id} data={map} layers={mapLayers} selected={selection} fitKey={mapFit} items={items ?? NONE} open={open} tool={tool} points={points} mark={mark}
+                onSelect={setSelection} onPoint={onPoint} onFinish={finish} onOpen={setOpenId} onCoords={setMapCoords} />}
+              {tool && map && (
+                <div className="float row" role="status">
+                  {tool === "note" ? "Click where the note goes."
+                    : !points.length ? `Click the first ${tool === "line" ? "point" : "corner"}.`
+                    : points.length < FEWEST[tool] ? `Click the next ${tool === "line" ? "point" : "corner"}.`
+                    : measured?.error ?? <strong>{measured?.result ? (tool === "line" ? formatLength(measured.result.measured.lengthM!) : formatArea(measured.result.measured.areaM2!)) : "Measuring"}</strong>}
+                  {tool !== "note" && points.length >= FEWEST[tool] && <Button variant="primary" disabled={Boolean(measured?.error)} title="Keep it with the project (Enter or double-click)" onClick={finish}>Done</Button>}
+                  {points.length > 0 && <Button variant="ghost" title="Remove the last point (Backspace)" onClick={() => setPoints(points.slice(0, -1))}>Undo</Button>}
+                  <Button variant="ghost" title="Stop drawing (Esc)" onClick={() => choose(null)}>Cancel</Button>
+                </div>
+              )}
               {!map && !mapError && <div className="float" role="status">Reading positions<div className="track unknown"><i /></div></div>}
               {mapError && (
                 <div className="float" role="alert">
@@ -384,7 +450,7 @@ function ProjectViewer({ id }: { id: string }) {
                 </div>
               )}
             </div>
-            {drawing && map && <ProfilePanel jobId={id} name={name} epsg={map.crs.epsg} line={line} onHover={setMark} onClear={() => setLine([])} />}
+            {kind === "line" && shape && map && hasHeights && <ProfilePanel name={open ? `${name}-${open.name}` : name} epsg={map.crs.epsg} line={shape} profile={measured?.result?.profile ?? null} error={measured?.error} onHover={setMark} />}
           </div>
         )}
         {/* Stays loaded behind the map: reading a large model again takes long. */}
@@ -451,7 +517,10 @@ function ProjectViewer({ id }: { id: string }) {
         </div>
 
         {inspector && onMap && map && (
-          <MapInspector jobId={id} map={map} pictures={
+          <MapInspector jobId={id} map={map} drawings={
+            <Measurements jobId={id} items={items} error={itemsError} openId={openId} basis={scale?.short} onRetry={() => setItemsError(null)} onOpen={(next) => { choose(null); setOpenId(next); }}
+              onChange={onItem} onDelete={(item) => void deleteItem(item)} onExport={(ext) => save(`measurements.${ext}`, `${name}_measurements.${ext}`)} />
+          } pictures={
             <>
               {pictureRow("ortho", "Orthophoto", Boolean(map.orthophoto), "Made from the frames by the engine", map.orthophotoProblem ?? undefined)}
               {pictureRow("dsm", "Surface heights", Boolean(map.heights.dsm), "DSM: the highest points, with trees and buildings", map.heights.problems.dsm ?? "Made at Balanced quality and above")}
@@ -462,6 +531,7 @@ function ProjectViewer({ id }: { id: string }) {
             </>
           } rows={
             <>
+              {mapRow("drawings", "Notes and measurements", Boolean(items?.length), "Everything drawn on this map", "Nothing has been drawn yet")}
               {mapRow("contours", "Contour lines", hasHeights, `Of the ${contourLayer(map.heights, mapLayers.picture) === "dtm" ? "ground" : "surface"} heights. Every fifth line is thicker`, "Needs surface or ground heights")}
               {hasHeights && mapLayers.contours && (
                 <label className="row indent">
@@ -524,7 +594,7 @@ function ProjectViewer({ id }: { id: string }) {
         {onMap ? (
           <>
             <span>{map && (mapCoords === "—" ? "Point at the map to read coordinates" : mapCoords)}</span>
-            <span>{map && (drawing ? "Click the start and the end of the profile. Drag to move, scroll to zoom." : "Drag to move, scroll to zoom, click a frame or a place to select it.")}</span>
+            <span>{map && (tool && tool !== "note" ? "Drag to move, scroll to zoom. Enter or double-click finishes, Backspace removes the last point, Esc cancels." : "Drag to move, scroll to zoom, click a frame or a place to select it.")}</span>
           </>
         ) : (
           <>
