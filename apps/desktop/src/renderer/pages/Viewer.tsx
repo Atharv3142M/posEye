@@ -4,11 +4,11 @@ import { apiBaseSync, downloadAsset, errorText, fetchJson, formatDateTime, forma
 import { toast } from "../components/Toast";
 import Button from "../components/Button";
 import GcpAlignmentWarning from "../components/GcpAlignmentWarning";
-import MapView, { type MapLayers } from "../components/MapView";
+import MapView, { type MapLayers, type MapPicture } from "../components/MapView";
 import ThreeViewer, { type MeasureResult, type ModelStats, type ModelLoadPhase, type ThreeViewerHandle } from "../components/ThreeViewer";
 import { useProject } from "../hooks/useProject";
 import { comparisonRows, comparisonSummary, type Comparison } from "../utils/comparison";
-import { formatDirection, formatPixelSize, formatPosition, framePosition, modelShift, northStatement, stepFrame, viewTarget, type MapData, type Selection, type XY } from "../utils/map";
+import { formatDirection, formatPixelSize, formatPosition, framePosition, heightStatement, modelShift, northStatement, stepFrame, viewTarget, type MapData, type PlaceHeights, type Selection, type XY } from "../utils/map";
 import { QUALITY } from "../utils/stages";
 
 const LOADING: Partial<Record<ModelLoadPhase, string>> = {
@@ -69,10 +69,33 @@ function RepeatCheck({ job }: { job: Job }) {
   );
 }
 
-type SelectionProps = { map: MapData; selected: Selection | null; onSelect: (selection: Selection | null) => void };
+/** The engine's heights at a selected place, as stored in its files. */
+function HeightFacts({ jobId, at }: { jobId: string; at: XY }) {
+  const [found, setFound] = useState<PlaceHeights | "failed" | null>(null);
+  const [x, y] = at;
+  useEffect(() => {
+    let current = true;
+    setFound(null);
+    fetchJson<PlaceHeights>(`/jobs/${jobId}/map/heights?x=${x}&y=${y}`).then((h) => current && setFound(h)).catch(() => current && setFound("failed"));
+    return () => { current = false; };
+  }, [jobId, x, y]);
+  if (!found) return null;
+  if (found === "failed") return <><dt>Heights</dt><dd>Could not be read</dd></>;
+  const { dsm, dtm } = found;
+  if (dsm == null && dtm == null) return <><dt>Heights</dt><dd>None here</dd></>;
+  return (
+    <>
+      {dsm != null && <><dt>Surface</dt><dd>{dsm.toFixed(2)} m</dd></>}
+      {dtm != null && <><dt>Ground</dt><dd>{dtm.toFixed(2)} m</dd></>}
+      {dsm != null && dtm != null && <><dt>Surface above ground</dt><dd>{(dsm - dtm).toFixed(2)} m</dd></>}
+    </>
+  );
+}
+
+type SelectionProps = { jobId: string; map: MapData; selected: Selection | null; onSelect: (selection: Selection | null) => void };
 
 /** The frame or place selected on the map and in the 3D view. */
-function SelectionSection({ map, selected, onSelect, hint }: SelectionProps & { hint: string }) {
+function SelectionSection({ jobId, map, selected, onSelect, hint }: SelectionProps & { hint: string }) {
   const { crs, frames } = map;
   const name = selected && "frame" in selected ? selected.frame : null;
   const frame = frames.find((f) => f.name === name);
@@ -89,7 +112,12 @@ function SelectionSection({ map, selected, onSelect, hint }: SelectionProps & { 
       </div>
       <div aria-live="polite">
         {!selected && <p className="muted">{placed ? `${placed} of ${frames.length} frames were placed by the engine.` : "The engine reported no camera positions."} {hint}</p>}
-        {selected && "at" in selected && <dl className="facts"><dt>Position</dt><dd>{formatPosition(selected.at, crs.unit)}</dd></dl>}
+        {selected && "at" in selected && (
+          <dl className="facts">
+            <dt>Position</dt><dd>{formatPosition(selected.at, crs.unit)}</dd>
+            {(map.heights.dsm || map.heights.dtm) && <HeightFacts jobId={jobId} at={selected.at} />}
+          </dl>
+        )}
         {frame && (
           <dl className="facts">
             <dt>File</dt><dd>{frame.name}</dd>
@@ -105,17 +133,21 @@ function SelectionSection({ map, selected, onSelect, hint }: SelectionProps & { 
   );
 }
 
-type MapInspectorProps = SelectionProps & { rows: ReactNode; control: boolean };
+type MapInspectorProps = SelectionProps & { pictures: ReactNode; rows: ReactNode; control: boolean };
 
-function MapInspector({ map, rows, selected, onSelect, control }: MapInspectorProps) {
+function MapInspector({ jobId, map, pictures, rows, selected, onSelect, control }: MapInspectorProps) {
   const { crs, orthophoto, offsets } = map;
   return (
     <aside className="inspector" aria-label="Inspector">
       <section className="section">
-        <h2>Layers</h2>
+        <h2>Picture</h2>
+        <div className="stack" role="radiogroup" aria-label="Picture" style={{ gap: 8 }}>{pictures}</div>
+      </section>
+      <section className="section">
+        <h2>Drawn on top</h2>
         <div className="stack" style={{ gap: 8 }}>{rows}</div>
       </section>
-      <SelectionSection map={map} selected={selected} onSelect={onSelect} hint="Click one, or any place on the map. The 3D view goes there when you open it." />
+      <SelectionSection jobId={jobId} map={map} selected={selected} onSelect={onSelect} hint="Click one, or any place on the map. The 3D view goes there when you open it." />
       <section className="section">
         <h2>Coordinates</h2>
         <dl className="facts">
@@ -133,6 +165,8 @@ function MapInspector({ map, rows, selected, onSelect, control }: MapInspectorPr
         <h2>How sure is this</h2>
         <div className="stack muted" style={{ gap: 6 }}>
           <p>{control ? "The orthophoto and cameras were placed with ground control points. Their accuracy was not checked independently." : "Everything here is placed with the drone’s own GPS, which can be metres off. It has not been checked against surveyed points."}</p>
+          {(map.heights.dsm || map.heights.dtm) && <p>{heightStatement(map.heights, control)}</p>}
+          {map.heights.dtm && <p>The engine decides by shape which points are ground, and fills in the ground below trees and buildings from what lies around them.</p>}
           {offsets && <p>Cameras lie {offsets.medianM.toFixed(2)} m from their GPS position in the middle case, {offsets.maxM.toFixed(2)} m at most. This compares two estimates and is not accuracy. One part of the flight far off the path can mean a bent model.</p>}
         </div>
       </section>
@@ -163,7 +197,7 @@ function ProjectViewer({ id }: { id: string }) {
   const [view, setView] = useState<"3d" | "map">("3d");
   const [map, setMap] = useState<MapData | null>(null);
   const [mapError, setMapError] = useState<string | null>(null);
-  const [mapLayers, setMapLayers] = useState<MapLayers>({ ortho: true, track: true, frames: true, offsets: false });
+  const [mapLayers, setMapLayers] = useState<MapLayers>({ picture: "ortho", shaded: true, track: true, frames: true, offsets: false });
   const [selection, setSelection] = useState<Selection | null>(null);
   const [shift, setShift] = useState<XY | null>(null); // from the model's coordinates to the map's
   const shown = useRef<Selection | null>(null); // the selection the 3D view already went to
@@ -182,7 +216,10 @@ function ProjectViewer({ id }: { id: string }) {
   const wantsMap = onMap || Boolean(ready && job?.isGeoreferenced); // the 3D view needs the positions too
   useEffect(() => {
     if (!wantsMap || map || mapError) return;
-    fetchJson<MapData>(`/jobs/${id}/map`).then((data) => setMap((had) => had ?? data)).catch((err) => setMapError(errorText(err)));
+    fetchJson<MapData>(`/jobs/${id}/map`).then((data) => {
+      setMap((had) => had ?? data);
+      if (!data.orthophoto) setMapLayers((had) => (had.picture === "ortho" ? { ...had, picture: "none" } : had));
+    }).catch((err) => setMapError(errorText(err)));
   }, [id, wantsMap, map, mapError]);
 
   useEffect(() => {
@@ -249,7 +286,13 @@ function ProjectViewer({ id }: { id: string }) {
   );
   const layerRow = (key: keyof typeof layers, label: string, available: boolean | undefined, note?: string) =>
     checkRow(label, layers[key], (on) => setLayers({ ...layers, [key]: on }), available, note);
-  const mapRow = (key: keyof MapLayers, label: string, available: boolean, note: string, missing?: string) =>
+  const pictureRow = (picture: MapPicture, label: string, available: boolean, note?: string, missing?: string) => (
+    <label className="check">
+      <input type="radio" name="picture" checked={mapLayers.picture === picture} disabled={!available} onChange={() => setMapLayers({ ...mapLayers, picture })} />
+      <span className={available ? undefined : "muted"}>{label}<small>{available ? note : missing}</small></span>
+    </label>
+  );
+  const mapRow = (key: "shaded" | "track" | "frames" | "offsets", label: string, available: boolean, note: string, missing?: string) =>
     checkRow(label, mapLayers[key], (on) => setMapLayers({ ...mapLayers, [key]: on }), available, note, missing);
 
   return (
@@ -377,9 +420,16 @@ function ProjectViewer({ id }: { id: string }) {
         </div>
 
         {inspector && onMap && map && (
-          <MapInspector map={map} rows={
+          <MapInspector jobId={id} map={map} pictures={
             <>
-              {mapRow("ortho", "Orthophoto", Boolean(map.orthophoto), "Made from the frames by the engine")}
+              {pictureRow("ortho", "Orthophoto", Boolean(map.orthophoto), "Made from the frames by the engine", map.orthophotoProblem ?? undefined)}
+              {pictureRow("dsm", "Surface heights", Boolean(map.heights.dsm), "DSM: the highest points, with trees and buildings", map.heights.problems.dsm ?? "Made at Balanced quality and above")}
+              {pictureRow("dtm", "Ground heights", Boolean(map.heights.dtm), "DTM: the ground alone, as the engine estimates it", map.heights.problems.dtm ?? "Made at High quality and above")}
+              {pictureRow("none", "No picture", true)}
+              {(map.heights.dsm || map.heights.dtm) && mapRow("shaded", "Shade the heights", mapLayers.picture === "dsm" || mapLayers.picture === "dtm", "Light from the north-west. Level ground keeps the colour of the legend", "Choose surface or ground heights first")}
+            </>
+          } rows={
+            <>
               {mapRow("track", "Flight path", map.track.length > 0, "From the drone’s telemetry file", "The telemetry file is no longer there, or has no positions")}
               {mapRow("frames", "Frames used", map.frames.some(framePosition), "White: placed by the engine. Dashed: not placed, shown at its GPS position", "No frame has a position")}
               {mapRow("offsets", "GPS to camera", Boolean(map.offsets), "A line from each frame’s GPS position to where the engine placed it", "Needs both positions")}
@@ -396,7 +446,7 @@ function ProjectViewer({ id }: { id: string }) {
                 {layerRow("ortho", "Orthophoto", job.assets?.orthophoto, "Placed approximately under the model")}
               </div>
             </section>
-            {shift && map && <SelectionSection map={map} selected={selection} onSelect={setSelection} hint="Step through them to look from each camera, or double-click the model to go to a place. The map shows the same one." />}
+            {shift && map && <SelectionSection jobId={id} map={map} selected={selection} onSelect={setSelection} hint="Step through them to look from each camera, or double-click the model to go to a place. The map shows the same one." />}
             {job.hasModel && <section className="section">
               <h2>Scale and position</h2>
               <GcpAlignmentWarning job={job} />

@@ -35,15 +35,18 @@ function zip(files) {
   return Buffer.concat([...parts, directory, end]);
 }
 
-/** A 64 x 64 orange orthophoto, 0.1 m a pixel, in EPSG:32632. */
-function geoTiff() {
-  const size = 64, pixels = Buffer.alloc(size * size * 3, Buffer.from([245, 106, 29]));
+/** 64 x 64 pixels of 0.1 m in EPSG:32632: an orange orthophoto, or heights of `level` metres with an empty top row. */
+function geoTiff(level) {
+  const size = 64, heights = level !== undefined;
+  const pixels = heights
+    ? Buffer.from(new Float32Array(size * size).fill(level).fill(-9999, 0, size).buffer)
+    : Buffer.alloc(size * size * 3, Buffer.from([245, 106, 29]));
   const doubles = (...v) => Buffer.from(new Float64Array(v).buffer), shorts = (...v) => Buffer.from(new Uint16Array(v).buffer);
   const tags = [ // tag, type (3 = 16 bit, 4 = 32 bit, 12 = double), count, value or data
-    [256, 4, 1, size], [257, 4, 1, size], [258, 3, 3, shorts(8, 8, 8)], [259, 3, 1, 1], [262, 3, 1, 2], [273, 4, 1, 8],
-    [277, 3, 1, 3], [278, 4, 1, size], [279, 4, 1, pixels.length],
+    [256, 4, 1, size], [257, 4, 1, size], heights ? [258, 3, 1, 32] : [258, 3, 3, shorts(8, 8, 8)], [259, 3, 1, 1], [262, 3, 1, heights ? 1 : 2], [273, 4, 1, 8],
+    [277, 3, 1, heights ? 1 : 3], [278, 4, 1, size], [279, 4, 1, pixels.length], ...(heights ? [[339, 3, 1, 3]] : []),
     [33550, 12, 3, doubles(0.1, 0.1, 0)], [33922, 12, 6, doubles(0, 0, 0, 649185, 5318240, 0)],
-    [34735, 3, 16, shorts(1, 1, 0, 3, 1024, 0, 1, 1, 1025, 0, 1, 1, 3072, 0, 1, 32632)],
+    [34735, 3, 16, shorts(1, 1, 0, 3, 1024, 0, 1, 1, 1025, 0, 1, 1, 3072, 0, 1, 32632)], ...(heights ? [[42113, 2, 6, Buffer.from("-9999\0")]] : []),
   ];
   const at = 8 + pixels.length, index = Buffer.alloc(2 + tags.length * 12 + 4), extra = [];
   let next = at + index.length;
@@ -63,6 +66,7 @@ function geoTiff() {
 
 const RESULT = zip({
   "odm_orthophoto/odm_orthophoto.tif": geoTiff(),
+  "odm_dem/dsm.tif": geoTiff(512.5),
   "odm_texturing/odm_textured_model_geo.obj": "v 0 0 0\nv 9 0 0\nv 9 9 1\nv 0 9 0\nf 1 2 3\nf 1 3 4\n",
   "odm_georeferencing/coords.txt": "WGS84 UTM 32N\n649185 5318233\n",
   "odm_georeferencing/proj.txt": "+proj=utm +zone=32 +datum=WGS84 +units=m +no_defs",
@@ -166,6 +170,14 @@ async function checkResume({ launch, ffmpeg, folder, until, enginePort = 3000 })
     assert.ok(map.frames.length >= 8 && map.frames.every((f) => f.gps && f.timeS != null), JSON.stringify(map.frames[0]));
     assert.ok(Math.hypot(map.track[0][0][0] - 649187.87, map.track[0][0][1] - 5318235.61) < 0.01, `48 N 11 E became ${map.track[0][0]}`);
     console.log("the map shows the orthophoto, the flight path and every frame");
+    const place = await api("GET", `/jobs/${a.id}/map/heights?x=649187.05&y=5318237.05`);
+    assert.deepEqual(place, { dsm: 512.5, dtm: null });
+    assert.equal((await api("GET", `/jobs/${a.id}/map/heights?x=649187.05&y=5318239.95`)).dsm, null, "an empty cell has no height");
+    assert.ok(await app.evaluate(
+      `(() => { const l = [...document.querySelectorAll(".inspector label")].find((x) => x.innerText.startsWith("Surface heights")); l?.click(); return Boolean(l); })()`));
+    await until("heights on the map", 30000, () => app.evaluate(
+      `[...document.querySelectorAll(".leaflet-tile-loaded")].some((t) => t.src.includes("/map/heights/dsm") && t.naturalWidth === 256) && Boolean(document.querySelector(".legend"))`));
+    console.log("the map shows the heights, and none where the file is empty");
     const press = (label) => app.evaluate(
       `(() => { const b = [...document.querySelectorAll("button")].find((x) => x.innerText === ${JSON.stringify(label)} && !x.disabled); b?.click(); return Boolean(b); })()`);
     assert.ok(await press("Next"), "a frame can be selected on the map");

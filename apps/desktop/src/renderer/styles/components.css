@@ -172,6 +172,10 @@ input[type="text"], input[type="number"], input[type="search"], textarea, select
 .map .leaflet-bar a:hover { background: var(--raised); }
 .map .leaflet-bar a.leaflet-disabled { color: var(--text-3); }
 .north { position: absolute; top: 12px; right: 12px; display: grid; justify-items: center; gap: 2px; padding: 6px 8px; font-size: 11px; color: var(--text); background: var(--panel); border: 1px solid var(--line-strong); border-radius: var(--radius); pointer-events: none; }
+.legend { position: absolute; bottom: 44px; left: 10px; width: 190px; display: grid; grid-template-columns: 1fr 1fr; gap: 5px; padding: 8px 10px; font-size: 12px; color: var(--text); background: var(--panel); border: 1px solid var(--line-strong); border-radius: var(--radius); pointer-events: none; font-variant-numeric: tabular-nums; }
+.legend > :is(strong, i) { grid-column: 1 / -1; font-weight: 500; }
+.legend i { height: 10px; border-radius: 2px; }
+.legend span:last-child { text-align: right; }
 .menu { position: relative; }
 .menu > summary { list-style: none; }
 .menu > summary::-webkit-details-marker { display: none; }

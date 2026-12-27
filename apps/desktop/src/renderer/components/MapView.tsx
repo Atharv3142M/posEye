@@ -2,15 +2,16 @@ import { useEffect, useRef, useState } from "react";
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
 import { apiBaseSync } from "../api";
-import { formatPosition, framePosition, mapExtent, viewTarget, type MapData, type Selection, type XY } from "../utils/map";
+import { formatPosition, framePosition, heightZoom, mapExtent, viewTarget, type HeightLayer, type Heights, type MapData, type Selection, type XY } from "../utils/map";
 import Button from "./Button";
 
-export type MapLayers = { ortho: boolean; track: boolean; frames: boolean; offsets: boolean };
+export type MapPicture = "ortho" | HeightLayer | "none";
+export type MapLayers = { picture: MapPicture; shaded: boolean; track: boolean; frames: boolean; offsets: boolean };
 
 const latLng = ([x, y]: XY) => L.latLng(y, x);
 
 /** Flat map in the project's own coordinates: at zoom `levels` one orthophoto pixel is one screen pixel, and nothing is reprojected. */
-function projectCrs(data: MapData): { crs: L.CRS; levels: number } {
+function projectCrs(data: MapData): { crs: L.CRS; levels: number; left: number; top: number; pixelWidth: number; pixelHeight: number } {
   const size = 0.05 / data.crs.unitToMetre;
   const [lo, hi] = mapExtent(data);
   const { left, top, pixelWidth, pixelHeight, levels } = data.orthophoto ?? { left: lo[0], top: hi[1], pixelWidth: size, pixelHeight: size, levels: 5 };
@@ -20,7 +21,18 @@ function projectCrs(data: MapData): { crs: L.CRS; levels: number } {
     zoom: (scale: number) => Math.log2(scale) + levels,
     distance: (a: L.LatLng, b: L.LatLng) => Math.hypot(a.lng - b.lng, a.lat - b.lat) * data.crs.unitToMetre, // for the scale bar
   });
-  return { crs, levels };
+  return { crs, levels, left, top, pixelWidth, pixelHeight };
+}
+
+/** Heights below and above the range take the colours at its ends. */
+function Legend({ heights: { colors, low, high }, layer }: { heights: Heights; layer: HeightLayer }) {
+  return (
+    <div className="legend" role="img" aria-label={`Colours run from ${low.toFixed(1)} m, dark violet, to ${high.toFixed(1)} m, yellow.`}>
+      <strong>{layer === "dsm" ? "Surface height" : "Ground height"}</strong>
+      <i style={{ background: `linear-gradient(to right, ${colors.join(", ")})` }} />
+      <span>≤ {low.toFixed(1)} m</span><span>≥ {high.toFixed(1)} m</span>
+    </div>
+  );
 }
 
 type Props = {
@@ -67,7 +79,7 @@ export default function MapView({ jobId, data, layers, selected, fitKey, onSelec
 
   useEffect(() => {
     const o = data.orthophoto;
-    if (!map || !o || !layers.ortho) return;
+    if (!map || !o || layers.picture !== "ortho") return;
     // On a scaled display, draw each tile at half size and take the next finer level, so the picture stays sharp.
     const finer = window.devicePixelRatio > 1 ? 1 : 0;
     const layer = L.tileLayer("", {
@@ -78,7 +90,28 @@ export default function MapView({ jobId, data, layers, selected, fitKey, onSelec
     layer.on("tileerror", () => setTileError(true));
     layer.addTo(map);
     return () => { layer.remove(); };
-  }, [map, data, jobId, layers.ortho, attempt]);
+  }, [map, data, jobId, layers.picture, attempt]);
+
+  useEffect(() => {
+    const { picture, shaded } = layers;
+    const area = picture === "dsm" || picture === "dtm" ? data.heights[picture] : null;
+    if (!map || !area) return;
+    const { levels, left, top, pixelWidth, pixelHeight } = projectCrs(data);
+    const finer = window.devicePixelRatio > 1 ? 1 : 0;
+    const size = 256 / 2 ** finer;
+    const layer = L.tileLayer("", {
+      tileSize: size, minZoom: -6, maxNativeZoom: heightZoom(levels, pixelWidth, area.cell) - finer, maxZoom: levels + 4, noWrap: true,
+      bounds: L.latLngBounds(latLng([area.left, area.bottom]), latLng([area.right, area.top])),
+    });
+    layer.getTileUrl = ({ x, y, z }: L.Coords) => {
+      const width = size * 2 ** (levels - z) * pixelWidth, height = size * 2 ** (levels - z) * pixelHeight;
+      const query = new URLSearchParams(Object.entries({ left: left + x * width, top: top - y * height, width, height, low: data.heights.low, high: data.heights.high, shaded }).map(([k, v]) => [k, String(v)]));
+      return `${apiBaseSync()}/jobs/${jobId}/map/heights/${picture}?${query}`;
+    };
+    layer.on("tileerror", () => setTileError(true));
+    layer.addTo(map);
+    return () => { layer.remove(); };
+  }, [map, data, jobId, layers.picture, layers.shaded, attempt]);
 
   useEffect(() => {
     if (!map || !layers.track) return;
@@ -130,10 +163,11 @@ export default function MapView({ jobId, data, layers, selected, fitKey, onSelec
         <svg width="16" height="22" viewBox="0 0 16 22"><path d="M8 1l6 19-6-4-6 4z" fill="currentColor" /></svg>
         Grid N
       </div>
-      {data.orthophotoProblem && <div className="float" role="status">{data.orthophotoProblem} The map shows positions only.</div>}
-      {layers.ortho && tileError && (
+      {(layers.picture === "dsm" || layers.picture === "dtm") && data.heights[layers.picture] && <Legend heights={data.heights} layer={layers.picture} />}
+      {data.orthophotoProblem && layers.picture === "none" && <div className="float" role="status">{data.orthophotoProblem} The map shows positions only.</div>}
+      {layers.picture !== "none" && tileError && (
         <div className="float" role="alert">
-          <p style={{ marginBottom: 8 }}>Part of the orthophoto could not be read.</p>
+          <p style={{ marginBottom: 8 }}>Part of the picture could not be read.</p>
           <Button onClick={() => { setTileError(false); setAttempt(attempt + 1); }}>Try again</Button>
         </div>
       )}

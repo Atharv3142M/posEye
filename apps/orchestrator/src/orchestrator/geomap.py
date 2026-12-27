@@ -179,8 +179,8 @@ def _frames(work_dir: Path, crs: CRS, metres: float, times: dict[str, float]) ->
     } for name in names]
 
 
-def describe_map(work_dir: Path, *, srt_path: Path | None = None, manifest: dict[str, Any] | None = None) -> dict[str, Any]:
-    """Everything the map draws except the picture itself. Positions are [x, y] in the project's CRS."""
+def project_grid(work_dir: Path) -> tuple[CRS, dict[str, Any] | None, str | None]:
+    """The project's CRS, its orthophoto's pixels, and why the orthophoto cannot be drawn."""
     ortho_path, ortho, problem = _orthophoto_file(work_dir), None, None
     crs = None
     if ortho_path:
@@ -195,6 +195,12 @@ def describe_map(work_dir: Path, *, srt_path: Path | None = None, manifest: dict
             raise MapUnavailable("The engine did not say which coordinate system this project uses.") from exc
     if not crs.is_projected:
         raise MapUnavailable("The project's coordinate system is not a flat one, so distances cannot be drawn.")
+    return crs, ortho, problem
+
+
+def describe_map(work_dir: Path, *, srt_path: Path | None = None, manifest: dict[str, Any] | None = None) -> dict[str, Any]:
+    """Everything the map draws except the picture itself. Positions are [x, y] in the project's CRS."""
+    crs, ortho, problem = project_grid(work_dir)
     metres = crs.linear_units_factor[1]
 
     manifest = manifest or {}

@@ -13,7 +13,20 @@ export type MapData = {
   track: XY[][];
   frames: MapFrame[];
   offsets: { count: number; medianM: number; maxM: number } | null;
+  heights: Heights;
 };
+
+/** A height file of the engine: the surface with trees and buildings (DSM), or the ground alone (DTM). */
+export type HeightLayer = "dsm" | "dtm";
+export type HeightArea = { cell: number; left: number; bottom: number; right: number; top: number };
+/** Always in metres. `low` to `high` is the range of the colours, the same for both files. */
+export type Heights = Record<HeightLayer, HeightArea | null> & {
+  problems: Partial<Record<HeightLayer, string>>;
+  colors: string[];
+  low: number; high: number;
+  droneAltitude: boolean | null; // null when the project does not say
+};
+export type PlaceHeights = Record<HeightLayer, number | null>;
 
 /** What is selected on the map and in the 3D view alike: a frame, or a place on the ground. */
 export type Selection = { frame: string } | { at: XY; height?: number };
@@ -30,12 +43,24 @@ export function mapExtent(data: MapData): [XY, XY] {
   for (const f of data.frames) for (const p of [f.gps, f.solved]) if (p) points.push(p);
   const o = data.orthophoto;
   if (o) points.push([o.left, o.top], [o.left + o.width * o.pixelWidth, o.top - o.height * o.pixelHeight]);
+  for (const h of [data.heights.dsm, data.heights.dtm]) if (h) points.push([h.left, h.top], [h.right, h.bottom]);
   const lo: XY = [Infinity, Infinity], hi: XY = [-Infinity, -Infinity];
   for (const [x, y] of points) {
     lo[0] = Math.min(lo[0], x); lo[1] = Math.min(lo[1], y);
     hi[0] = Math.max(hi[0], x); hi[1] = Math.max(hi[1], y);
   }
   return [lo, hi];
+}
+
+/** The finest zoom at which a height file still has a cell for every pixel; beyond it, the picture is only enlarged. */
+export const heightZoom = (levels: number, pixelWidth: number, cell: number) => Math.floor(levels - Math.log2(cell / pixelWidth) + 0.1);
+
+/** What the zero of the heights rests on. */
+export function heightStatement(heights: Heights, control: boolean): string {
+  if (control) return "Heights follow the ground control points and the height system those were measured in.";
+  if (heights.droneAltitude) return "Heights rest on the altitude the drone recorded. It does not name its height system and can be off by tens of metres. Compare heights within this project, not with other maps.";
+  if (heights.droneAltitude === false) return "The drone recorded no real altitude, so these are not elevations. Only the difference between two places means something.";
+  return "It is not recorded what these heights are measured from. Rely only on the difference between two places.";
 }
 
 /** Where the 3D view goes for a selection: into the camera the engine placed, else to the ground at the drone's own GPS. */
