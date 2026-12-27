@@ -47,7 +47,8 @@ function buildPath() {
 }
 
 function stoneMaterial(src, uniforms) {
-  const mat = new THREE.MeshBasicMaterial({ map: src.map || null, color: 0xffffff, side: THREE.DoubleSide });
+  // Lit stone: the GLB ships without normals, so they are computed at load (see createCastleScene).
+  const mat = new THREE.MeshStandardMaterial({ map: src.map || null, color: 0xffffff, roughness: 0.92, metalness: 0, side: THREE.DoubleSide });
   mat.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, uniforms);
     shader.vertexShader = shader.vertexShader
@@ -107,9 +108,16 @@ export async function createCastleScene(canvas, { maxPixelRatio = 1.5, viewShift
   renderer.setPixelRatio(pixelRatio);
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.setClearColor(0x111213, 1);
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 1.22;
 
   const scene = new THREE.Scene();
   scene.fog = new THREE.Fog(0x111213, 260, 520);
+  // Light: a cool sky fill, a low warm key raking in from the west, and no shadows (the stone is lit by form alone).
+  scene.add(new THREE.HemisphereLight(0xcfd9e6, 0x2a2319, 0.9));
+  const key = new THREE.DirectionalLight(0xffd6a8, 2.6);
+  key.position.set(-140, 70, 30);
+  scene.add(key);
   const camera = new THREE.PerspectiveCamera(32, 1, 1, 2000);
 
   const draco = new DRACOLoader();
@@ -142,6 +150,7 @@ export async function createCastleScene(canvas, { maxPixelRatio = 1.5, viewShift
   const v = new THREE.Vector3();
   model.traverse((obj) => {
     if (!obj.isMesh) return;
+    if (!obj.geometry.attributes.normal) obj.geometry.computeVertexNormals();
     const old = obj.material;
     obj.material = stoneMaterial(old, uniforms);
     old.dispose();

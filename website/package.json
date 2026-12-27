@@ -6,11 +6,16 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "test:visual": "playwright test",
+    "test:visual:update": "playwright test --update-snapshots"
   },
   "dependencies": {
     "gsap": "^3.13.0",
     "three": "^0.179.1",
     "vite": "^6.4.6"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.62.1"
   }
 }

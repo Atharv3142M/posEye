@@ -4,15 +4,20 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#F2EFE8">
-  <meta name="description" content="Interactive Three.js GLB inspector: orbit, switch display modes and measure photogrammetry models in the browser.">
+  <meta name="description" content="Interactive Three.js GLB inspector: orbit and switch display modes for photogrammetry models in the browser.">
   <title>3D Inspection Lab | posEye</title>
   <link rel="icon" type="image/png" href="../posEye-logo.png">
   <link rel="apple-touch-icon" href="../apple-touch-icon.png">
   <link rel="manifest" href="../site.webmanifest">
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,500..800&family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="../src/styles/base.css">
+  <link rel="canonical" href="https://atharv3142m.github.io/posEye/viewer/">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="posEye">
+  <meta property="og:title" content="3D Inspection Lab | posEye">
+  <meta property="og:description" content="Interactive Three.js GLB inspector: orbit and switch display modes for photogrammetry models in the browser.">
+  <meta property="og:url" content="https://atharv3142m.github.io/posEye/viewer/">
+  <meta property="og:image" content="https://atharv3142m.github.io/posEye/media/poster-1600.webp">
+  <meta name="twitter:card" content="summary_large_image">
 </head>
 <body>
   <a class="skip-link" href="#main-content">Skip to main content</a>
@@ -47,7 +52,7 @@
           <p class="eyebrow">Browser WebGL / Draco GLB Inspector</p>
           <h1>Interactive 3D Lab.</h1>
         </div>
-        <p class="lead">Orbit, switch display modes and measure photogrammetry models in the browser. The samples here were made with other software; the desktop app opens your own posEye runs.</p>
+        <p class="lead">Orbit and switch display modes for photogrammetry models in the browser. The samples here were made with other software; the desktop app opens your own posEye runs.</p>
       </div>
     </section>
 
@@ -75,7 +80,6 @@
           <div class="control-group">
             <h2>03 / Tools &amp; Stage</h2>
             <div class="btn-stack">
-              <button id="btn-measure" class="ctrl-btn" type="button" aria-pressed="false">Enable Surface Measure</button>
               <button id="btn-reset-cam" class="ctrl-btn" type="button">Reset Camera (R)</button>
               <button id="btn-stage-theme" class="ctrl-btn" type="button" aria-pressed="false">Switch to Mineral Paper Stage</button>
             </div>
@@ -98,7 +102,6 @@
         <div id="viewer-stage" class="viewer-stage stage-frame is-dark">
           <div class="viewer-hud">
             <span id="hud-model-title" class="viewer-chip">Manorbier Castle (third-party photogrammetry demo)</span>
-            <span id="measure-readout" class="viewer-chip" aria-live="polite">Measurement off</span>
           </div>
           <canvas id="lab-canvas" class="stage-canvas" aria-label="Interactive Three.js 3D viewport"></canvas>
           <div id="viewer-loader" class="stage-loader" aria-live="polite">
@@ -132,7 +135,7 @@
       </nav>
 
       <div class="footer-meta">
-        <span>Interactive orbit, zoom, pan, and surface point-to-point distance measurement.</span>
+        <span>Interactive orbit, zoom, pan, and display-mode switching.</span>
         <span>&copy; <span id="year">2026</span> posEye</span>
       </div>
     </div>

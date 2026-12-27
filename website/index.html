@@ -22,17 +22,13 @@
   <meta name="twitter:description" content="posEye turns drone video and its SRT telemetry into a 3D model on your Windows PC. Reconstruction runs locally; nothing is uploaded.">
   <meta name="twitter:image" content="https://atharv3142m.github.io/posEye/media/poster-1600.webp">
   <link rel="canonical" href="https://atharv3142m.github.io/posEye/">
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <!-- Fonts load without blocking the poster (LCP); fallbacks are metric-close system fonts. -->
-  <link rel="preload" as="style" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,500..800&family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap" onload="this.onload=null;this.rel='stylesheet'">
-  <noscript><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,500..800&family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap"></noscript>
   <link rel="preload" as="image" href="./media/poster-1600.webp" media="(min-width: 761px)" fetchpriority="high">
   <link rel="preload" as="image" href="./media/poster-800.webp" media="(max-width: 760px)" fetchpriority="high">
   <!-- Decide before layout whether the scroll scene will replace the chapter stills, so they are never fetched on desktop. home.js undoes this on failure. -->
   <script>try{if(matchMedia("(min-width: 1024px) and (hover: hover) and (pointer: fine)").matches&&!matchMedia("(prefers-reduced-motion: reduce)").matches&&!/[?&]static/.test(location.search))document.documentElement.classList.add("js-scene")}catch(e){}</script>
   <link rel="stylesheet" href="./src/styles/base.css">
   <link rel="stylesheet" href="./src/styles/home.css">
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"SoftwareApplication","name":"posEye","description":"Open-source Windows application that turns drone video and SRT telemetry into a georeferenced 3D model, processed locally.","applicationCategory":"MultimediaApplication","operatingSystem":"Windows 10, Windows 11","url":"https://atharv3142m.github.io/posEye/","license":"https://www.gnu.org/licenses/gpl-3.0.html","isAccessibleForFree":true,"offers":{"@type":"Offer","price":"0","priceCurrency":"USD"},"codeRepository":"https://github.com/Atharv3142M/posEye"}</script>
 </head>
 <body class="home">
   <a class="skip-link" href="#main-content">Skip to main content</a>
@@ -130,7 +126,7 @@
             <div class="chapter-body">
               <p class="chapter-num">03 Inspect</p>
               <h2>Walk around it.</h2>
-              <p>The textured mesh is written as a GLB file and opens in posEye's viewer, where you can orbit, zoom and measure between points. This model opens in the browser lab from the same angle.</p>
+              <p>The textured mesh is written as a GLB file and opens in posEye's viewer, where you can orbit, zoom and switch display modes. This model opens in the browser lab from the same angle.</p>
               <p><a class="button primary" href="./viewer/?model=castle">Open this model in the 3D Lab</a></p>
             </div>
             <figure class="chapter-still">
@@ -148,11 +144,12 @@
         <h2 id="outputs-title">What a run leaves on disk.</h2>
         <p class="outputs-lede">Each finished posEye job writes its results into the project folder. The names below are the files the pipeline produces.</p>
 
+        <div class="outputs-layout">
         <ol class="file-list">
           <li>
             <span class="file-name">model.glb</span>
             <strong>Textured 3D mesh</strong>
-            <span>Opens in the built-in viewer for orbiting and measuring, and in most 3D tools.</span>
+            <span>Opens in the built-in viewer for orbiting and inspecting, and in most 3D tools.</span>
           </li>
           <li>
             <span class="file-name">model.laz</span>
@@ -165,7 +162,19 @@
             <span>A top-down image map. Georeferenced when the flight's SRT telemetry was supplied.</span>
           </li>
         </ol>
-        <p class="outputs-note">No sample outputs from a posEye run are published yet, so none are pictured. The castle above is a third-party model.</p>
+          <figure class="output-figure">
+            <img src="./media/path5-orthophoto-1600.webp" width="1600" height="662" loading="lazy"
+              alt="Orthophoto crop of a riverside park, a red path and a weir, made by posEye from public drone footage. White areas have no data.">
+            <figcaption>
+              <strong>orthophoto.tif, crop.</strong> Made by posEye from the Path5 flight footage (Yeom, Seokwon, 2025,
+              <a href="https://doi.org/10.5281/zenodo.17990832" target="_blank" rel="noreferrer">doi.org/10.5281/zenodo.17990832</a>,
+              <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noreferrer">CC BY 4.0</a>).
+              Fast preset, 3 fps, NodeODM 3.6.2. Cropped and resized. Made with a development build from an unreleased
+              branch, not a released version. Positions are not checked against surveyed points. White is no data.
+            </figcaption>
+          </figure>
+        </div>
+        <p class="outputs-note">The picture is a crop from one development run. The 3D model from that run is not shown yet.</p>
       </div>
     </section>
 

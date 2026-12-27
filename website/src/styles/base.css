@@ -1,3 +1,5 @@
+@import './fonts.css';
+
 /* Survey field report palette: charcoal stage, warm off-white reading pages, one oxide accent. */
 :root {
   --paper: #F2EFE8;
@@ -366,8 +368,13 @@ svg {
 }
 
 /* Section Foundations */
+/* One vertical step for every section, home and subpages alike. */
+:root {
+  --section-y: clamp(88px, 10vw, 136px);
+}
+
 .section-pad {
-  padding: 96px 5.5%;
+  padding: var(--section-y) 5.5%;
 }
 
 .section-band {
@@ -409,6 +416,12 @@ svg {
   width: 100%;
   height: 100%;
   display: block;
+}
+
+/* The 3D Lab canvas is taken out of flow: its drawing-buffer height otherwise feeds back into the stage height. */
+.viewer-stage .stage-canvas {
+  position: absolute;
+  inset: 0;
 }
 
 .stage-loader {
@@ -477,7 +490,7 @@ svg {
 }
 
 .page-hero h1 {
-  font-size: clamp(34px, 4.8vw, 68px);
+  font-size: clamp(40px, 5.6vw, 84px);
   letter-spacing: -0.02em;
   line-height: 1.04;
   margin: 0;
@@ -493,9 +506,9 @@ svg {
 
 .tags span {
   font-size: 11px;
-  border: 1px solid var(--stage-line);
+  border: 1px solid var(--line-strong);
   padding: 6px 10px;
-  color: var(--stage-ink);
+  color: var(--ink);
 }
 
 .note {
@@ -516,7 +529,7 @@ svg {
 
 .principle-num {
   font: 600 12px/1 var(--font-mono);
-  color: var(--accent);
+  color: var(--accent-hover);
 }
 
 .principle-row h3 {
@@ -1099,3 +1112,9 @@ svg {
   gap: 12px;
   margin-top: 36px;
 }
+
+/* Reserve space for the GitHub release panel so the card does not jump when the API answer arrives. */
+#latest-release-panel #release-title { min-height: 1.2em; }
+#latest-release-panel #release-date { min-height: 1.4em; }
+#latest-release-panel #release-notes-content { min-height: 9.5em; }
+#latest-release-panel #release-downloads { min-height: 8rem; }

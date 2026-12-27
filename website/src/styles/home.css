@@ -125,9 +125,11 @@
 
 .hero-foot {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  justify-items: start;
   gap: 22px;
   margin-top: 28px;
-  max-width: 560px;
+  max-width: 640px;
 }
 
 .hero-lede {
@@ -287,7 +289,7 @@
   }
 
   .hero-foot {
-    grid-template-columns: minmax(0, 30ch) auto;
+    grid-template-columns: minmax(0, 1fr);
     align-items: end;
     column-gap: 48px;
     max-width: none;
@@ -399,6 +401,50 @@
   max-width: 52ch;
   color: var(--muted);
   font-size: 18px;
+}
+
+.outputs-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 56px;
+  align-items: start;
+  margin-top: 64px;
+}
+
+.outputs-layout .file-list {
+  margin: 0;
+}
+
+.outputs-layout .file-list li {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+}
+
+.outputs-layout .file-name {
+  grid-column: 1 / -1;
+}
+
+/* The real posEye result leads the section, full width, above the file list. */
+.output-figure {
+  margin: 0;
+  order: -1;
+}
+
+.output-figure figcaption {
+  max-width: 80ch;
+}
+
+.output-figure img {
+  display: block;
+  width: 100%;
+  height: auto;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}
+
+.output-figure figcaption {
+  margin-top: 12px;
+  font: 400 12px/1.5 var(--font-mono);
+  color: var(--muted);
 }
 
 .file-list {
@@ -536,4 +582,56 @@
     transform: scaleX(var(--p, 0));
     z-index: 3;
   }
+}
+
+@media (max-width: 860px) {
+  .outputs-layout {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 32px;
+  }
+
+  .output-figure {
+    position: static;
+  }
+}
+
+/* Visual pass 3: larger display type for the last two sections, readable requirement text, more room before the closing call. */
+.before h2,
+.closing h2 {
+  font-size: clamp(44px, 6.4vw, 96px);
+  line-height: 0.95;
+  max-width: 14ch;
+}
+
+.requirements dt {
+  font-size: 13px;
+}
+
+.requirements dd {
+  font-size: 17px;
+  line-height: 1.55;
+  max-width: 38ch;
+}
+
+.before {
+  padding: 128px 0;
+}
+
+.closing {
+  padding: 144px 0;
+}
+
+.closing p {
+  font-size: 20px;
+  max-width: 42ch;
+  margin: 22px 0 40px;
+}
+
+/* Section rhythm: the shared --section-y step (base.css) for the three paper and stage sections below the scene. */
+
+.outputs,
+.before,
+.closing {
+  padding-top: var(--section-y);
+  padding-bottom: var(--section-y);
 }
