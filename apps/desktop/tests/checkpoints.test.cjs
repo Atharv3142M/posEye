@@ -39,7 +39,7 @@ test("the errors are shown per axis with their signs, and unmeasured points are 
 });
 
 test("a model placed by GPS alone warns about the height system", () => {
-  assert.match(render(job({}, { pointCount: 0 })), /height error includes the difference/);
+  assert.match(render(job({}, { pointCount: 0 })), /height error includes any difference/);
 });
 
 test("a check that failed says why and shows no numbers", () => {

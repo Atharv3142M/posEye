@@ -1559,6 +1559,10 @@ async def job_events(websocket: WebSocket, job_id: str) -> None:
             # A resumed job replays the end of its earlier attempt too; only the newest event ends the stream.
             if event.stage in {"ready", "error", "cancelled", "interrupted"} and event is job.events[-1]:
 
+                # Without this the connection drops, and the page connects again every second for the same events.
+
+                await websocket.close()
+
                 break
 
     except WebSocketDisconnect:

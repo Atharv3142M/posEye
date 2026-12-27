@@ -28,6 +28,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `NODEODM_URL`, the way around a busy port 3000, was only used for the engine check. Projects still went to port 3000.
 - **A project could wait forever at "Reconstruct"** when the engine had lost its work, for example after its container was replaced. It now stops with a reason and can be resumed.
 - The progress screen stood still for a project that continued after posEye was reopened, such as one paused for ground control points.
+- **The progress page did not open the 3D model when a project finished**, and asked the service for all its events again every second. The service now closes the event stream properly.
 - Waiting projects run in the order they were added. The order used to be random.
 - An app that closed while the 3D model was being prepared could show the project as completed without its coordinate system. It is now shown as interrupted and can be resumed.
 - **Mavic Air 2 and Air 2S heights were treated as elevations.** These drones write height above take-off under the same name the Mavic 2 uses for absolute altitude, which put a model tens to hundreds of metres below its true elevation. It is no longer written as altitude, so such a model has no real elevations.

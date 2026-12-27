@@ -32,7 +32,7 @@ export function checkNotes(result: CheckResult, job: Pick<Job, "gcp">): string[]
     `The engine did not get these points. The error is where the model puts them minus where the survey does.`,
     ...(stats.count < submitted ? [`${submitted - stats.count} of ${submitted} could not be measured and ${submitted - stats.count === 1 ? "is" : "are"} not in the totals.`] : []),
     `Setting the marks alone can cause up to about ${metres(Math.max(marking, 0.01))} of it. Errors of the survey are included too.`,
-    ...(job.gcp?.pointCount ? [] : ["The drone’s GPS placed this model. If the drone and the survey use different height systems, the height error includes the difference."]),
+    ...(job.gcp?.pointCount ? [] : ["The drone’s GPS placed this model. The height error includes any difference between the drone’s heights and the survey’s. It can exceed 100 m if the drone recorded no real altitude."]),
     ...(stats.count < 30 ? [`With ${points(stats.count)} this is an indication for this model, near these points. Mapping standards ask for at least 30.`] : []),
   ];
 }

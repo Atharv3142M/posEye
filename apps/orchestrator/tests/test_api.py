@@ -391,6 +391,16 @@ def test_websocket_authentication(monkeypatch, tmp_path: Path):
         assert data["stage"] == "queued"
 
 
+def test_the_event_stream_of_a_finished_project_is_closed_properly(tmp_path: Path):
+    """Without a close the page saw a dropped connection, connected again every second and never opened the model."""
+    job = store.create(tmp_path / "flight.mp4")
+    store._emit(job, "cancelled", 0.0, "Cancelled")
+    with TestClient(app).websocket_connect(f"/jobs/{job.id}/events") as ws:
+        while ws.receive_json()["stage"] != "cancelled":
+            pass
+        assert ws.receive() == {"type": "websocket.close", "code": 1000, "reason": ""}
+
+
 def test_create_job_timestamp_validation(tmp_path: Path):
     client = TestClient(app)
     vid = tmp_path / "valid.mp4"

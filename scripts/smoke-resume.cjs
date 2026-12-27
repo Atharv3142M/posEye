@@ -225,6 +225,7 @@ async function checkResume({ launch, ffmpeg, folder, until, enginePort = 3000 })
       observations: targets.flatMap((t, i) => marked.map((m) => { const [px, py] = seen(m, t); return { pointId: `CHECK${i + 1}`, frame: m.name, px, py }; })),
     });
     assert.ok(exported.ok && exported.path === null && exported.checkPath, JSON.stringify(exported));
+    await app.evaluate(`location.hash = "#/processing/${c.id}"`);
     await api("POST", `/jobs/${c.id}/gcp`, { gcpPath: "", checkPath: exported.checkPath });
     const checked = await reached(c.id, "ready");
     const sent = [...engine.tasks.values()].at(-1);
@@ -234,7 +235,7 @@ async function checkResume({ launch, ffmpeg, folder, until, enginePort = 3000 })
       assert.ok([p.dx + 0.1, p.dy - 0.2, p.dz - 0.3].every((d) => Math.abs(d) < 0.005), JSON.stringify(p));
     }
     assert.equal(checked.accuracy.checkpoints.count, 2);
-    await app.evaluate(`location.hash = "#/viewer/${c.id}"`);
+    await until("the model opened by itself", 20000, () => app.evaluate(`location.hash === "#/viewer/${c.id}"`));
     await until("the error at the checkpoints beside the model", 60000, () => app.evaluate(
       `/Error at checkpoints[\\s\\S]*0\\.37 m[\\s\\S]*CHECK2/.test(document.querySelector(".inspector")?.innerText)`));
     await api("DELETE", `/jobs/${c.id}`);
