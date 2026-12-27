@@ -392,6 +392,10 @@ const ThreeViewer = forwardRef<ThreeViewerHandle, ThreeViewerProps>(function Thr
       const cam = cameraRef.current;
       const controls = controlsRef.current;
       if (!cam || !controls) return;
+      // Drop any drag still coasting with damping, or the view drifts away from the saved one.
+      controls.enableDamping = false;
+      controls.update();
+      controls.enableDamping = true;
       cam.position.set(...view.pos);
       controls.target.set(...view.target);
       controls.update();
