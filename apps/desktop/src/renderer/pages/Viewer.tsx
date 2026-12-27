@@ -10,7 +10,7 @@ import Measurements from "../components/Measurements";
 import { FEWEST, formatArea, formatLength, type Drawing, type Kind, type Measurement } from "../utils/measure";
 import { INTERVALS, defaultInterval } from "../utils/profile";
 import MapView, { type MapLayers, type MapPicture } from "../components/MapView";
-import ThreeViewer, { type MeasureResult, type ModelStats, type ModelLoadPhase, type ThreeViewerHandle } from "../components/ThreeViewer";
+import ThreeViewer, { type MeasureResult, type ModelStats, type ModelLoadPhase, type PointSelection, type ThreeViewerHandle } from "../components/ThreeViewer";
 import { useProject } from "../hooks/useProject";
 import { checkResult, shortStatement } from "../utils/checkpoints";
 import { comparisonRows, comparisonSummary, type Comparison } from "../utils/comparison";
@@ -198,6 +198,8 @@ function ProjectViewer({ id }: { id: string }) {
   const [measuring, setMeasuring] = useState(false);
   const [layers, setLayers] = useState({ mesh: true, cloud: false, ortho: false });
   const [clip, setClip] = useState<{ low: number; high: number } | null>(null);
+  const [selecting, setSelecting] = useState(false);
+  const [pointSel, setPointSel] = useState<PointSelection | null>(null);
   // Saved camera views, kept per project in this browser; they hold scene coordinates from one model load.
   type SavedView = { name: string; pos: [number, number, number]; target: [number, number, number] };
   const viewsKey = `posEye.views.${id}`;
@@ -479,6 +481,8 @@ function ProjectViewer({ id }: { id: string }) {
             modelTransform={job?.georeferencing?.modelTransform ?? null}
             meshVisible={layers.mesh}
             clip={clip}
+            selectMode={selecting}
+            onSelection={setPointSel}
             cloudUrl={layers.cloud && !job?.assets?.laz ? assetUrl("cloud.json") : null}
             cloudStreamUrl={layers.cloud && job?.assets?.laz && id ? `${apiBaseSync()}/jobs/${id}/cloud` : null}
             onCloudProgress={(shown, total) => setCloudProgress({ shown, total })}
@@ -598,6 +602,22 @@ function ProjectViewer({ id }: { id: string }) {
                         <input type="range" min={0} max={size.y} step={size.y / 200} value={clip.high} onChange={(e) => setClip({ ...clip, high: Math.max(Number(e.target.value), clip.low) })} />
                       </label>
                     </>
+                  )}
+                </div>
+              )}
+              {job.hasModel && layers.cloud && (
+                <div className="stack" style={{ gap: 8, marginTop: 12 }}>
+                  <Button variant={selecting ? "primary" : "ghost"} aria-pressed={selecting} onClick={() => { setSelecting(!selecting); setPointSel(null); }}>
+                    {selecting ? "Stop selecting" : "Select points"}
+                  </Button>
+                  {selecting && <p className="muted">Drag a box over the points. Clipped points are not selected.</p>}
+                  {pointSel && (
+                    <p>
+                      {pointSel.count === 0
+                        ? "No points in that box."
+                        : `${pointSel.count.toLocaleString()} points, ${pointSel.size.x.toFixed(1)} by ${pointSel.size.z.toFixed(1)} ${unit} across, ${pointSel.heights.low.toFixed(1)} to ${pointSel.heights.high.toFixed(1)} ${unit} above the model base.`}
+                      {" "}<Button variant="ghost" onClick={() => setPointSel(null)}>Clear selection</Button>
+                    </p>
                   )}
                 </div>
               )}
