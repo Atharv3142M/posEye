@@ -147,6 +147,11 @@ class Job:
     loop: asyncio.AbstractEventLoop | None = None
 
 
+def point_cloud_file(odm: Path) -> Path | None:
+    """The full point cloud. ODM also writes many small preview tiles (entwine_pointcloud) that are LAZ files too."""
+    return next((p for p in sorted(odm.rglob("*.laz")) if "entwine_pointcloud" not in p.relative_to(odm).parts), None)
+
+
 def _inspect_georeferencing(unpacked: Path, geotagged_frames: int) -> tuple[bool, dict[str, Any]]:
     """Determine structured geospatial metadata from actual reconstruction outputs."""
     coords_txt = unpacked / "odm_georeferencing" / "coords.txt"
@@ -448,7 +453,7 @@ class JobStore:
             "hasModel": bool(job.glb_path and job.glb_path.is_file()),
             "assets": {
                 "glb": (job.work_dir / "model.glb").is_file(),
-                "laz": odm_dir.exists() and any(odm_dir.rglob("*.laz")),
+                "laz": point_cloud_file(odm_dir) is not None,
                 "orthophoto": odm_dir.exists() and any(odm_dir.rglob("*orthophoto*.tif")),
                 "dsm": odm_dir.exists() and any(odm_dir.rglob("*dsm*.tif")),
                 "dtm": odm_dir.exists() and any(odm_dir.rglob("*dtm*.tif")),

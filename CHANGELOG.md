@@ -14,6 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 Release candidate for testing. See [release notes](Docs/RELEASE_NOTES_v1.0.0-rc.1.md) and [open gates](Docs/RELEASE_PLAN_1.0.md).
 
 ### Fixed
+- **The LAZ export could be one small preview tile instead of the full point cloud.** On a real flight it held 41,906 of 6,240,239 points. The code was the same in every earlier version. Export again from a finished project to get the whole cloud.
 - **Quality presets had no effect.** The selected quality was sent to NodeODM in a form it ignores, so Fast, Balanced and High all ran with the engine's defaults. Results and run times will differ from earlier versions.
 - **GPS from many DJI and Autel drones was not read.** The DJI `longtitude` spelling, older DJI `GPS(...)` (longitude first), Matrice 300 and Autel formats are now parsed. Older versions could swap latitude and longitude for older DJI files.
 - **First launch needed a restart.** posEye now waits for Docker's Linux engine, gets the image, starts the container and becomes ready in one launch. Failures stay on screen with a reason and **Retry setup**.
@@ -26,6 +27,8 @@ Release candidate for testing. See [release notes](Docs/RELEASE_NOTES_v1.0.0-rc.
 - New interface: Projects is the home screen, inputs are checked before a run starts, and the 3D view has one inspector. Light and dark themes.
 - Electron 32 (no longer supported) to Electron 45.
 - Documentation no longer states accuracy figures that were never measured.
+- The README now states the licence in the `LICENSE` file: GNU GPL v3. It wrongly said MIT.
+- The reconstruction engine is downloaded by digest, so it is always the build that was tested.
 
 ### Security
 - Installer now includes the licence and third-party notices. CI publishes `SHA256SUMS.txt` and a manifest with the exact commit and dependency versions.

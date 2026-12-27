@@ -6,7 +6,7 @@
 
 | Stage | Build | Evidence required to advance |
 | --- | --- | --- |
-| 1.0 stable | Local-first Windows, standard video/SRT workflow, dependable viewer/exports and signed packaging. | Gates in [release plan](RELEASE_PLAN_1.0.md); five named pilots, at least four independently export once. |
+| 1.0 stable | Local-first Windows, standard video/SRT workflow, dependable viewer/exports and a verifiable installer (unsigned for 1.0). | Gates in [release plan](RELEASE_PLAN_1.0.md); five named pilots, at least four independently export once. |
 | 1.0.x / 1.1 | Patch feedback; add capture/input checks, camera fixtures, performance budgets and versioned job manifests. Improve job persistence based on reported failures. | At least three pilot users return within 30 days; document machine/runtime/export sizes and most frequent plain-language failures. |
 | Next opt-in beta | A trusted-LAN processing worker with one pinned engine adapter, explicit consent for transfers and local fallback. Evaluate repeat flights/site history before generalizing it. | Recurring jobs that exceed desktop resources, validated retry/cancellation, measured CPU/RAM/disk and throughput, security and license review. |
 | Hosted only if justified | Queues with idempotent jobs, bounded retries, per-worker resource budgets and backpressure, resumable uploads, retention/deletion and delivery of completed outputs. Explore paid team deployment or managed processing only with demonstrated demand. | Compare worker-hours/cloud cost with willingness to pay; have a viable support path and documented data terms. Leave city-scale workloads, arbitrary plugins, extra engines, and splats out of stable. |

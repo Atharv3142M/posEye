@@ -60,7 +60,7 @@ function trackPull(layers, event) {
  * Pull through the Docker Engine API: `docker pull` prints no byte counts without a terminal, so a slow
  * download could not be told from a stalled one. Docker cancels the pull when this connection closes.
  */
-function pullImage({ endpoint, image, onProgress = () => {}, stallMs = 300000 }) {
+function pullImage({ endpoint, image, digest, onProgress = () => {}, stallMs = 300000 }) {
   return new Promise((resolve, reject) => {
     const url = new URL(endpoint);
     const target = url.protocol === "npipe:" ? { socketPath: endpoint.replace(/^npipe:\/\//i, "") }
@@ -74,7 +74,7 @@ function pullImage({ endpoint, image, onProgress = () => {}, stallMs = 300000 })
     const layers = new Map();
     let failure = null;
     let stall;
-    const req = http.request({ ...target, method: "POST", path: `/images/create?fromImage=${encodeURIComponent(name)}&tag=${encodeURIComponent(tag)}` });
+    const req = http.request({ ...target, method: "POST", path: `/images/create?fromImage=${encodeURIComponent(name)}&tag=${encodeURIComponent(digest || tag)}` });
     const settle = (err) => {
       clearTimeout(stall);
       if (err) { req.destroy(); reject(err); } else resolve();

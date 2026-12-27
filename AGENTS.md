@@ -55,11 +55,11 @@ Orchestrator (FastAPI on :8765)
 ### Component Map
 | Component | Path | Technology |
 |---|---|---|
-| Frame extraction | `apps/pipeline/src/pipeline/` | Python 3.10+, ffmpeg, OpenCV, piexif |
-| Orchestrator API | `apps/orchestrator/src/orchestrator/` | Python 3.10+, FastAPI, uvicorn |
+| Frame extraction | `apps/pipeline/src/pipeline/` | Python 3.11+, ffmpeg, OpenCV, piexif |
+| Orchestrator API | `apps/orchestrator/src/orchestrator/` | Python 3.11+, FastAPI, uvicorn |
 | NodeODM client | `apps/orchestrator/src/orchestrator/nodeodm.py` | Python, httpx |
 | Mesh converter | `apps/orchestrator/src/orchestrator/convert.py` | Python, trimesh, pygltflib |
-| Electron main | `apps/desktop/electron/main.cjs` | Node.js / Electron 32 |
+| Electron main | `apps/desktop/electron/main.cjs` | Node.js / Electron 45 |
 | React UI | `apps/desktop/src/renderer/` | React 18, TypeScript, Three.js |
 | 3D viewer | `apps/desktop/src/renderer/components/ThreeViewer.tsx` | Three.js, GLTFLoader, OrbitControls |
 | Installer | `installer/posEye.iss` & NSIS | Inno Setup 6 / electron-builder |
@@ -83,7 +83,7 @@ Orchestrator (FastAPI on :8765)
 # Provision static FFmpeg binary (copies from local environment to third_party/ffmpeg.exe)
 .\scripts\fetch-ffmpeg.ps1
 
-# Run Python unit and integration tests (145 passed, 1 skipped without the results/test7.glb fixture)
+# Run Python unit and integration tests (1 skipped without the results/test7.glb fixture)
 .\.venv\Scripts\python.exe -m pytest apps\pipeline apps\orchestrator -v
 
 # Build standalone posEye.Orchestrator.exe (PyInstaller)
@@ -117,7 +117,7 @@ npm run dev:electron
 - [x] Error handling for missing files, unreadable video, port conflicts, cancellation
 - [x] Project state persisted to `job.json` and reloadable
 - [x] Exports available for GLB, LAZ point clouds, and GeoTIFF orthophotos
-- [x] Python suite: 145 passed, 1 fixture skip; Desktop suite: 48 tests (see Docs/RELEASE_QUALIFICATION_v0.2.0.md)
+- [x] Python and desktop suites pass; counts and dates are in Docs/RELEASE_PLAN_1.0.md
 - [x] Production build and NSIS installer generation succeed
 
 

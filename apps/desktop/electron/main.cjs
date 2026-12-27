@@ -33,7 +33,7 @@ const crypto = require("node:crypto");
 const { Readable } = require("node:stream");
 const { pipeline } = require("node:stream/promises");
 const { waitForDocker, createEngineSetup, withDockerOnPath, findDockerDesktop, pullImage, explainEngineError } = require("./docker_startup.cjs");
-const { planNodeOdm, provisionNodeOdm, isPosEyeManaged, buildDockerRunArgs } = require("./nodeodm_plan.cjs");
+const { planNodeOdm, provisionNodeOdm, isPosEyeManaged, buildDockerRunArgs, IMAGE_DIGESTS } = require("./nodeodm_plan.cjs");
 
 // Also inherited by the orchestrator, which looks for docker on PATH too.
 if (process.platform === "win32") process.env.PATH = withDockerOnPath(process.env.PATH, process.env);
@@ -653,6 +653,7 @@ async function _ensureNodeOdmInternal() {
       await pullImage({
         endpoint,
         image,
+        digest: IMAGE_DIGESTS[image],
         onProgress: ({ downloaded, total, percent }) => {
           if (Date.now() - lastUpdate < 500) return;
           lastUpdate = Date.now();
@@ -664,6 +665,7 @@ async function _ensureNodeOdmInternal() {
             : "Unpacking the reconstruction engine. This can take several minutes.") + lowDisk, percent);
         },
       });
+      await run("docker", ["tag", `${image.split(":")[0]}@${IMAGE_DIGESTS[image]}`, image]);
       log("info", `Successfully pulled ${image}`);
     },
     removeContainer: async (name) => {

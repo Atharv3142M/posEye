@@ -6,7 +6,7 @@ const net = require("node:net");
 const os = require("node:os");
 const path = require("node:path");
 const { withDockerOnPath, findDockerDesktop, trackPull, pullImage, explainEngineError, waitForDocker } = require("../electron/docker_startup.cjs");
-const { buildDockerRunArgs, planNodeOdm, provisionNodeOdm, DEFAULT_CPU_IMAGE } = require("../electron/nodeodm_plan.cjs");
+const { buildDockerRunArgs, planNodeOdm, provisionNodeOdm, DEFAULT_CPU_IMAGE, IMAGE_DIGESTS } = require("../electron/nodeodm_plan.cjs");
 const { isPortInUse, saveStream } = require("../electron/main.cjs");
 
 const ENV = { ProgramFiles: "C:\\Program Files", LOCALAPPDATA: "C:\\Users\\u\\AppData\\Local" };
@@ -100,6 +100,13 @@ test("pullImage reports progress, tolerates split JSON lines, and surfaces a mid
   const seen = [];
   await pullImage({ endpoint: ok, image: "opendronemap/nodeodm:3.6.2", onProgress: (p) => seen.push(p.percent) });
   assert.deepEqual(seen, [null, 50]);
+
+  const digest = IMAGE_DIGESTS[DEFAULT_CPU_IMAGE];
+  assert.match(digest, /^sha256:[0-9a-f]{64}$/);
+  let asked;
+  const pinned = await engine(t, (req, res) => { asked = new URL(req.url, "http://x").searchParams.get("tag"); res.end(); });
+  await pullImage({ endpoint: pinned, image: DEFAULT_CPU_IMAGE, digest });
+  assert.equal(asked, digest, "the engine is downloaded by digest, not by a tag that can move");
 
   const bad = await engine(t, (_req, res) => res.end('{"errorDetail":{"message":"unexpected EOF"},"error":"unexpected EOF"}\n'));
   await assert.rejects(pullImage({ endpoint: bad, image: "x/y:1" }), /unexpected EOF/);
