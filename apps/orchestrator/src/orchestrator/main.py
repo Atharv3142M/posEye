@@ -53,7 +53,7 @@ from orchestrator.manifest import ManifestError, compare
 from orchestrator.presets import detect_preset
 
 from orchestrator.system import jobs_root, system_diagnostics_report, system_status
-from orchestrator.terrain import describe_heights, height_tile, heights_at
+from orchestrator.terrain import describe_heights, height_profile, height_tile, heights_at
 
 
 
@@ -1205,16 +1205,25 @@ def map_heights_at(job_id: str, x: float = Query(allow_inf_nan=False), y: float 
     return heights_at(_map_job(job_id).work_dir, x, y)
 
 
-@app.get("/jobs/{job_id}/map/heights/{layer}", dependencies=[Depends(verify_api_token)])
+@app.get("/jobs/{job_id}/map/profile", dependencies=[Depends(verify_api_token)])
+def map_profile(
+    job_id: str, x0: float = Query(allow_inf_nan=False), y0: float = Query(allow_inf_nan=False),
+    x1: float = Query(allow_inf_nan=False), y1: float = Query(allow_inf_nan=False),
+) -> dict:
+    return height_profile(_map_job(job_id).work_dir, (x0, y0), (x1, y1))
+
+
+@app.get("/jobs/{job_id}/map/heights/{layer}/{style}", dependencies=[Depends(verify_api_token)])
 def map_height_tile(
-    job_id: str, layer: str,
+    job_id: str, layer: str, style: str,
     left: float = Query(allow_inf_nan=False), top: float = Query(allow_inf_nan=False),
     width: float = Query(gt=0, allow_inf_nan=False), height: float = Query(gt=0, allow_inf_nan=False),
-    low: float = Query(allow_inf_nan=False), high: float = Query(allow_inf_nan=False), shaded: bool = True,
+    low: float = Query(allow_inf_nan=False), high: float = Query(allow_inf_nan=False),
+    interval: float = Query(1, gt=0, allow_inf_nan=False),
 ) -> Response:
     if high <= low:
         raise HTTPException(422, "high must be above low")
-    png = height_tile(_map_job(job_id).work_dir, layer, left=left, top=top, width=width, height=height, low=low, high=high, shaded=shaded)
+    png = height_tile(_map_job(job_id).work_dir, layer, style, left=left, top=top, width=width, height=height, low=low, high=high, interval=interval)
     if png is None:
         raise HTTPException(404, "This project has no such heights")
     return Response(png, media_type="image/png", headers={"Cache-Control": "private, max-age=3600"})

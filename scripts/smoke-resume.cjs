@@ -171,12 +171,14 @@ async function checkResume({ launch, ffmpeg, folder, until, enginePort = 3000 })
     assert.ok(Math.hypot(map.track[0][0][0] - 649187.87, map.track[0][0][1] - 5318235.61) < 0.01, `48 N 11 E became ${map.track[0][0]}`);
     console.log("the map shows the orthophoto, the flight path and every frame");
     const place = await api("GET", `/jobs/${a.id}/map/heights?x=649187.05&y=5318237.05`);
-    assert.deepEqual(place, { dsm: 512.5, dtm: null });
-    assert.equal((await api("GET", `/jobs/${a.id}/map/heights?x=649187.05&y=5318239.95`)).dsm, null, "an empty cell has no height");
+    assert.deepEqual(place, { dsm: { height: 512.5, slopeDeg: 0 }, dtm: null });
+    assert.equal((await api("GET", `/jobs/${a.id}/map/heights?x=649187.05&y=5318239.95`)).dsm.height, null, "an empty cell has no height");
     assert.ok(await app.evaluate(
       `(() => { const l = [...document.querySelectorAll(".inspector label")].find((x) => x.innerText.startsWith("Surface heights")); l?.click(); return Boolean(l); })()`));
     await until("heights on the map", 30000, () => app.evaluate(
       `[...document.querySelectorAll(".leaflet-tile-loaded")].some((t) => t.src.includes("/map/heights/dsm") && t.naturalWidth === 256) && Boolean(document.querySelector(".legend"))`));
+    const profile = await api("GET", `/jobs/${a.id}/map/profile?x0=649186.05&y0=5318237.05&x1=649188.05&y1=5318237.05`);
+    assert.ok(profile.dsm.length === 21 && profile.dsm.every((z) => z === 512.5), JSON.stringify(profile));
     console.log("the map shows the heights, and none where the file is empty");
     const press = (label) => app.evaluate(
       `(() => { const b = [...document.querySelectorAll("button")].find((x) => x.innerText === ${JSON.stringify(label)} && !x.disabled); b?.click(); return Boolean(b); })()`);

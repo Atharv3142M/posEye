@@ -2,11 +2,11 @@ import { useEffect, useRef, useState } from "react";
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
 import { apiBaseSync } from "../api";
-import { formatPosition, framePosition, heightZoom, mapExtent, viewTarget, type HeightLayer, type Heights, type MapData, type Selection, type XY } from "../utils/map";
+import { formatPosition, contourLayer, framePosition, heightZoom, mapExtent, viewTarget, type HeightLayer, type Heights, type MapData, type Selection, type XY } from "../utils/map";
 import Button from "./Button";
 
 export type MapPicture = "ortho" | HeightLayer | "none";
-export type MapLayers = { picture: MapPicture; shaded: boolean; track: boolean; frames: boolean; offsets: boolean };
+export type MapLayers = { picture: MapPicture; slope: boolean; shaded: boolean; contours: boolean; interval: number; track: boolean; frames: boolean; offsets: boolean };
 
 const latLng = ([x, y]: XY) => L.latLng(y, x);
 
@@ -25,10 +25,18 @@ function projectCrs(data: MapData): { crs: L.CRS; levels: number; left: number; 
 }
 
 /** Heights below and above the range take the colours at its ends. */
-function Legend({ heights: { colors, low, high }, layer }: { heights: Heights; layer: HeightLayer }) {
+function Legend({ heights: { colors, low, high, slopeColors, slopeTop, smoothM }, layer, slope }: { heights: Heights; layer: HeightLayer; slope: boolean }) {
+  const of = layer === "dsm" ? "Surface" : "Ground";
+  if (slope) return (
+    <div className="legend" role="img" aria-label={`Colours run from level, pale, to ${slopeTop} degrees or steeper, dark brown.`}>
+      <strong>{of} slope over {smoothM} m</strong>
+      <i style={{ background: `linear-gradient(to right, ${slopeColors.join(", ")})` }} />
+      <span>0°</span><span>≥ {slopeTop}°</span>
+    </div>
+  );
   return (
     <div className="legend" role="img" aria-label={`Colours run from ${low.toFixed(1)} m, dark violet, to ${high.toFixed(1)} m, yellow.`}>
-      <strong>{layer === "dsm" ? "Surface height" : "Ground height"}</strong>
+      <strong>{of} height</strong>
       <i style={{ background: `linear-gradient(to right, ${colors.join(", ")})` }} />
       <span>≤ {low.toFixed(1)} m</span><span>≥ {high.toFixed(1)} m</span>
     </div>
@@ -41,11 +49,14 @@ type Props = {
   layers: MapLayers;
   selected: Selection | null;
   fitKey: number;
+  line: XY[]; // the ends of the elevation profile, as far as they were clicked
+  mark: XY | null;
+  drawing: boolean;
   onSelect: (selection: Selection) => void;
   onCoords: (text: string) => void;
 };
 
-export default function MapView({ jobId, data, layers, selected, fitKey, onSelect, onCoords }: Props) {
+export default function MapView({ jobId, data, layers, selected, fitKey, line, mark, drawing, onSelect, onCoords }: Props) {
   const box = useRef<HTMLDivElement>(null);
   const [map, setMap] = useState<L.Map | null>(null);
   const [far, setFar] = useState(true); // frames are drawn small while they would hide the path
@@ -92,28 +103,53 @@ export default function MapView({ jobId, data, layers, selected, fitKey, onSelec
     return () => { layer.remove(); };
   }, [map, data, jobId, layers.picture, attempt]);
 
-  useEffect(() => setTileError(false), [layers.picture]);
+  useEffect(() => setTileError(false), [layers.picture, layers.contours]);
 
   useEffect(() => {
-    const { picture, shaded } = layers;
-    const area = picture === "dsm" || picture === "dtm" ? data.heights[picture] : null;
-    if (!map || !area) return;
+    const { picture, slope, shaded, contours, interval } = layers;
+    if (!map) return;
     const { levels, left, top, pixelWidth, pixelHeight } = projectCrs(data);
     const finer = window.devicePixelRatio > 1 ? 1 : 0;
     const size = 256 / 2 ** finer;
-    const layer = L.tileLayer("", {
-      tileSize: size, minZoom: -6, maxNativeZoom: heightZoom(levels, pixelWidth, area.cell) - finer, maxZoom: levels + 4, noWrap: true,
-      bounds: L.latLngBounds(latLng([area.left, area.bottom]), latLng([area.right, area.top])),
-    });
-    layer.getTileUrl = ({ x, y, z }: L.Coords) => {
-      const width = size * 2 ** (levels - z) * pixelWidth, height = size * 2 ** (levels - z) * pixelHeight;
-      const query = new URLSearchParams(Object.entries({ left: left + x * width, top: top - y * height, width, height, low: data.heights.low, high: data.heights.high, shaded }).map(([k, v]) => [k, String(v)]));
-      return `${apiBaseSync()}/jobs/${jobId}/map/heights/${picture}?${query}`;
+    const shown: L.TileLayer[] = [];
+    const show = (file: HeightLayer, style: string, above: boolean) => {
+      const area = data.heights[file];
+      if (!area) return;
+      const layer = L.tileLayer("", {
+        tileSize: size, minZoom: -6, maxNativeZoom: above ? levels + 4 : heightZoom(levels, pixelWidth, area.cell) - finer, maxZoom: levels + 4, noWrap: true, zIndex: above ? 2 : 1,
+        bounds: L.latLngBounds(latLng([area.left, area.bottom]), latLng([area.right, area.top])),
+      });
+      layer.getTileUrl = ({ x, y, z }: L.Coords) => {
+        const width = size * 2 ** (levels - z) * pixelWidth, height = size * 2 ** (levels - z) * pixelHeight;
+        const query = new URLSearchParams(Object.entries({ left: left + x * width, top: top - y * height, width, height, low: data.heights.low, high: data.heights.high, interval }).map(([k, v]) => [k, String(v)]));
+        return `${apiBaseSync()}/jobs/${jobId}/map/heights/${file}/${style}?${query}`;
+      };
+      layer.on("tileerror", () => setTileError(true));
+      shown.push(layer.addTo(map));
     };
-    layer.on("tileerror", () => setTileError(true));
-    layer.addTo(map);
-    return () => { layer.remove(); };
-  }, [map, data, jobId, layers.picture, layers.shaded, attempt]);
+    if (picture === "dsm" || picture === "dtm") show(picture, slope ? "slope" : shaded ? "shaded" : "height", false);
+    const lines = contours && contourLayer(data.heights, picture);
+    if (lines) show(lines, "contours", true);
+    return () => shown.forEach((layer) => layer.remove());
+  }, [map, data, jobId, layers.picture, layers.slope, layers.shaded, layers.contours, layers.interval, attempt]);
+
+  useEffect(() => {
+    if (!map || !line.length) return;
+    const points = line.map(latLng);
+    const group = L.layerGroup();
+    if (points.length > 1) for (const [color, weight] of [["#ffffff", 6], ["#f56a1d", 3]] as const) L.polyline(points, { color, weight, interactive: false }).addTo(group);
+    points.forEach((at, i) => L.marker(at, { interactive: false, keyboard: false, icon: L.divIcon({ className: "line-end", html: "AB"[i], iconSize: [20, 20] }) }).addTo(group));
+    group.addTo(map);
+    return () => { group.remove(); };
+  }, [map, line]);
+
+  useEffect(() => {
+    if (!map || !mark) return;
+    const dot = L.circleMarker(latLng(mark), { radius: 6, weight: 2, color: "#0b0d10", fillColor: "#ffffff", fillOpacity: 1, interactive: false }).addTo(map);
+    return () => { dot.remove(); };
+  }, [map, mark]);
+
+  useEffect(() => { box.current?.classList.toggle("drawing", drawing); }, [map, drawing]);
 
   useEffect(() => {
     if (!map || !layers.track) return;
@@ -165,9 +201,9 @@ export default function MapView({ jobId, data, layers, selected, fitKey, onSelec
         <svg width="16" height="22" viewBox="0 0 16 22"><path d="M8 1l6 19-6-4-6 4z" fill="currentColor" /></svg>
         Grid N
       </div>
-      {(layers.picture === "dsm" || layers.picture === "dtm") && data.heights[layers.picture] && <Legend heights={data.heights} layer={layers.picture} />}
+      {(layers.picture === "dsm" || layers.picture === "dtm") && data.heights[layers.picture] && <Legend heights={data.heights} layer={layers.picture} slope={layers.slope} />}
       {data.orthophotoProblem && layers.picture === "none" && <div className="float" role="status">{data.orthophotoProblem} The map shows positions only.</div>}
-      {layers.picture !== "none" && tileError && (
+      {(layers.picture !== "none" || layers.contours) && tileError && (
         <div className="float" role="alert">
           <p style={{ marginBottom: 8 }}>Part of the picture could not be read.</p>
           <Button onClick={() => { setTileError(false); setAttempt(attempt + 1); }}>Try again</Button>

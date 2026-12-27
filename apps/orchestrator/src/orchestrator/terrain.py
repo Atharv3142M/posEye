@@ -1,4 +1,4 @@
-"""Heights on the 2D map: the engine's DSM and DTM as coloured, shaded tiles, and their exact values at one place.
+"""Heights on the 2D map: the engine's DSM and DTM as tiles of height, slope or contour lines, and their exact values at places.
 
 The files are only read. What each of them means is described in Docs/MAP_VIEW.md.
 """
@@ -21,9 +21,15 @@ from rasterio.vrt import WarpedVRT
 from orchestrator.geomap import DRIVER, TILE, MapUnavailable
 
 LAYERS = ("dsm", "dtm")
+STYLES = ("height", "shaded", "slope", "contours")
 # Viridis, low to high. Its hue changes with height as well as its brightness, so shading is not mistaken for height.
 COLORS = ("#440154", "#472d7b", "#3b528b", "#2c728e", "#21918c", "#28ae80", "#5ec962", "#addc30", "#fde725")
-_RGB = np.array([[int(c[i:i + 2], 16) for i in (1, 3, 5)] for c in COLORS], float)
+# Slope: light is level, dark is steep. One hue, so it is not mistaken for heights.
+SLOPE_COLORS = ("#fff5eb", "#fdd0a2", "#fd8d3c", "#d94801", "#7f2704")
+SLOPE_TOP = 45  # degrees that get the last colour
+SMOOTH_M = 1.0  # slope and contours of single 5 cm cells would show the noise of the engine, not the ground
+PROFILE_POINTS = 4000
+FULL_CELLS = 2500**2  # about 0.2 s and 60 MB for one tile
 _SUN = math.radians(45)  # light from the north-west, 45 degrees up, as gdaldem and QGIS do by default
 
 
@@ -79,74 +85,165 @@ def describe_heights(work_dir: Path, crs: CRS, manifest: dict[str, Any] | None =
     low, high = (float(v) for v in np.percentile(np.concatenate(samples), (2, 98))) if samples else (0.0, 0.0)
     references = ((((manifest or {}).get("inputs") or {}).get("telemetry")) or {}).get("altitudeReferences")
     return {
-        **layers, "problems": problems, "colors": COLORS,
+        **layers, "problems": problems, "colors": COLORS, "slopeColors": SLOPE_COLORS, "slopeTop": SLOPE_TOP, "smoothM": SMOOTH_M,
         "low": round(low, 2), "high": round(max(high, low + 0.1), 2),
         # Whether the drone recorded real altitudes. None when the project does not say.
         "droneAltitude": bool(references.get("absolute")) if references else None,
     }
 
 
-def _shade(z: np.ndarray, pixel_x: float, pixel_y: float) -> np.ndarray:
-    """Brightness from 0 to 1 by Horn's method. `z` has one more cell on every side, NaN where empty."""
-    centre = z[1:-1, 1:-1]
-    # An empty neighbour counts as level ground; otherwise every gap would get a rim.
-    near = {(r, c): np.where(np.isnan(n := z[1 + r:z.shape[0] - 1 + r, 1 + c:z.shape[1] - 1 + c]), centre, n) for r in (-1, 0, 1) for c in (-1, 0, 1)}
-    east = (near[-1, 1] + 2 * near[0, 1] + near[1, 1] - near[-1, -1] - 2 * near[0, -1] - near[1, -1]) / (8 * pixel_x)
-    north = (near[-1, -1] + 2 * near[-1, 0] + near[-1, 1] - near[1, -1] - 2 * near[1, 0] - near[1, 1]) / (8 * pixel_y)
-    facing = (east - north) * math.sqrt(0.5)  # how much the ground drops towards the north-west
-    return np.clip((math.sin(_SUN) + math.cos(_SUN) * facing) / np.sqrt(1 + east**2 + north**2), 0, 1)
-
-
-def _heights(path: Path, left: float, top: float, pixel_x: float, pixel_y: float) -> np.ndarray:
-    """One tile of heights with a margin of one pixel, NaN where empty."""
-    side = TILE + 2
+def _heights(path: Path, left: float, top: float, pixel_x: float, pixel_y: float, rows: int = TILE, columns: int = TILE, *, full: bool = False) -> np.ndarray:
+    """Heights averaged over each pixel, with a margin of one pixel, NaN where empty. `full` takes every cell while there are not too many."""
     with rasterio.open(path, driver=DRIVER) as src:
         finest = min(pixel_x / src.transform.a, pixel_y / -src.transform.e)
         # Smaller copies inside the file keep a zoomed-out tile from reading all of it. Half a step finer, then averaged.
+        # They hold single cells, not averages, which slopes are sensitive to.
         smaller = [i for i, factor in enumerate(src.overviews(1)) if factor <= finest / 2]
+        if full:
+            smaller = [i for i in smaller if rows * columns * (finest / src.overviews(1)[i]) ** 2 * 4 > FULL_CELLS]
     with rasterio.open(path, driver=DRIVER, **({"overview_level": smaller[-1]} if smaller else {})) as src:
-        with WarpedVRT(src, transform=from_origin(left - pixel_x, top + pixel_y, pixel_x, pixel_y), width=side, height=side,
+        with WarpedVRT(src, transform=from_origin(left - pixel_x, top + pixel_y, pixel_x, pixel_y), width=columns + 2, height=rows + 2,
                        resampling=Resampling.average if finest > 0.9 else Resampling.bilinear) as view:
             z = view.read(1, masked=True).astype(float).filled(np.nan)
     return np.where(np.isfinite(z), z, np.nan)
 
 
-def height_tile(work_dir: Path, layer: str, *, left: float, top: float, width: float, height: float, low: float, high: float, shaded: bool) -> bytes | None:
-    """A PNG of the heights in one rectangle of the project's CRS, clear where there are none. None without such a file.
+def _gradient(z: np.ndarray, pixel_x: float, pixel_y: float, *, gaps_level: bool = False) -> tuple[np.ndarray, np.ndarray]:
+    """Rise per metre to the east and to the north by Horn's method. `z` has one more cell on every side, NaN where empty."""
+    def near(row: int, column: int) -> np.ndarray:
+        beside = z[1 + row:z.shape[0] - 1 + row, 1 + column:z.shape[1] - 1 + column]
+        return np.where(np.isnan(beside), z[1:-1, 1:-1], beside) if gaps_level else beside
+
+    east = (near(-1, 1) + 2 * near(0, 1) + near(1, 1) - near(-1, -1) - 2 * near(0, -1) - near(1, -1)) / (8 * pixel_x)
+    north = (near(-1, -1) + 2 * near(-1, 0) + near(-1, 1) - near(1, -1) - 2 * near(1, 0) - near(1, 1)) / (8 * pixel_y)
+    return east, north
+
+
+def _shade(z: np.ndarray, pixel_x: float, pixel_y: float) -> np.ndarray:
+    """Brightness from 0 to 1."""
+    east, north = _gradient(z, pixel_x, pixel_y, gaps_level=True)  # otherwise every gap would get a rim
+    facing = (east - north) * math.sqrt(0.5)  # how much the ground drops towards the north-west
+    return np.clip((math.sin(_SUN) + math.cos(_SUN) * facing) / np.sqrt(1 + east**2 + north**2), 0, 1)
+
+
+def _smooth_cell(path: Path) -> float:
+    with rasterio.open(path, driver=DRIVER) as src:
+        return max(SMOOTH_M, src.transform.a, -src.transform.e)
+
+
+def _squares(path: Path, xs: np.ndarray, ys: np.ndarray, cell: float) -> tuple[np.ndarray, float, float]:
+    """Averaged heights in squares of `cell` metres around these places, with a margin, and the squares' top left corner.
+
+    The squares lie at multiples of `cell`, so every tile and every read-out sees the same ones.
+    """
+    left, top = math.floor(xs.min() / cell) * cell, math.ceil(ys.max() / cell) * cell
+    rows, columns = int((top - ys.min()) // cell) + 1, int((xs.max() - left) // cell) + 1
+    return _heights(path, left, top, cell, cell, rows, columns, full=True), left, top
+
+
+def _slope(path: Path, xs: np.ndarray, ys: np.ndarray, cell: float) -> np.ndarray:
+    """Degrees at every crossing of `ys` and `xs`. NaN where a neighbouring square is empty."""
+    z, left, top = _squares(path, xs, ys, cell)
+    degrees = np.degrees(np.arctan(np.hypot(*_gradient(z, cell, cell))))
+    return degrees[np.ix_(((top - ys) // cell).astype(int), ((xs - left) // cell).astype(int))]
+
+
+def _contour_heights(path: Path, xs: np.ndarray, ys: np.ndarray, cell: float) -> np.ndarray:
+    """Heights between the middles of the squares, so that lines run smoothly when zoomed in."""
+    z, left, top = _squares(path, np.array([xs[0] - cell, xs[-1] + cell]), np.array([ys[0] + cell, ys[-1] - cell]), cell)
+    # The margin is one more square, whose middle lies half a cell outside.
+    column, row = (xs - left) / cell + 0.5, (top - ys) / cell + 0.5
+    c, r = np.floor(column).astype(int), np.floor(row).astype(int)
+    fc, fr = column - c, (row - r)[:, None]
+    upper = z[np.ix_(r, c)] * (1 - fc) + z[np.ix_(r, c + 1)] * fc
+    lower = z[np.ix_(r + 1, c)] * (1 - fc) + z[np.ix_(r + 1, c + 1)] * fc
+    return upper * (1 - fr) + lower * fr
+
+
+def _paint(values: np.ndarray, low: float, high: float, colors: tuple[str, ...]) -> np.ndarray:
+    stops = np.array([[int(c[i:i + 2], 16) for i in (1, 3, 5)] for c in colors], float)
+    at = np.clip((np.nan_to_num(values, nan=low) - low) / (high - low), 0, 1) * (len(colors) - 1)
+    return np.stack([np.interp(at, range(len(colors)), stops[:, band]) for band in range(3)], axis=-1)
+
+
+def _contours(z: np.ndarray, interval: float) -> np.ndarray:
+    """Dark lines with a light edge at every multiple of `interval`, every fifth one thicker. `z` has a margin of one pixel."""
+    inner = z[1:-1, 1:-1]
+    steep = np.hypot(z[1:-1, 2:] - z[1:-1, :-2], z[2:, 1:-1] - z[:-2, 1:-1]) / 2  # metres per pixel
+    pixels = np.zeros((*inner.shape, 4), float)
+    with np.errstate(divide="ignore", invalid="ignore"):
+        nearest = np.round(inner / interval)
+        away = np.where(steep > 0, np.abs(inner - nearest * interval) / steep, np.inf)  # in pixels; level ground has no line
+        half = np.where(nearest % 5 == 0, 1.3, 0.6)
+        dark, edge = (np.nan_to_num(np.clip(half + more - away, 0, 1)) for more in (0.5, 1.5))
+    pixels[..., :3] = 255 * (1 - dark)[..., None]
+    pixels[..., 3] = 255 * np.maximum(dark, 0.45 * edge)
+    return np.round(pixels).astype(np.uint8)
+
+
+def height_tile(work_dir: Path, layer: str, style: str, *, left: float, top: float, width: float, height: float,
+                low: float, high: float, interval: float) -> bytes | None:
+    """A PNG of one rectangle of the project's CRS, clear where there are no heights. None without such a file.
 
     With shading, level ground keeps exactly the colour it has in the legend.
     """
-    path = _file(work_dir, layer) if layer in LAYERS else None
+    path = _file(work_dir, layer) if layer in LAYERS and style in STYLES else None
     if path is None:
         return None
     pixel_x, pixel_y = width / TILE, height / TILE
-    z = _heights(path, left, top, pixel_x, pixel_y)
-    inner = z[1:-1, 1:-1]
-    known = ~np.isnan(inner)
-    at = np.clip((np.where(known, inner, low) - low) / (high - low), 0, 1) * (len(COLORS) - 1)
-    color = np.stack([np.interp(at, range(len(COLORS)), _RGB[:, band]) for band in range(3)], axis=-1)
-    if shaded:
-        light = (_shade(z, pixel_x, pixel_y) / math.sin(_SUN))[..., None]
-        color = np.where(light < 1, color * light, color + (255 - color) * (light - 1))
-    pixels = np.zeros((TILE, TILE, 4), np.uint8)
-    pixels[known, :3] = np.round(color[known])
-    pixels[known, 3] = 255
+    cell = _smooth_cell(path)
+    if style == "contours":
+        xs, ys = left + (np.arange(-1, TILE + 1) + 0.5) * pixel_x, top - (np.arange(-1, TILE + 1) + 0.5) * pixel_y
+        pixels = _contours(_heights(path, left, top, pixel_x, pixel_y) if min(pixel_x, pixel_y) >= cell else _contour_heights(path, xs, ys, cell), interval)
+    else:
+        if style == "slope":
+            while max(pixel_x, pixel_y) > 4 * cell:  # far out, larger squares; they would be smaller than a quarter of a pixel
+                cell *= 2
+            parts = math.ceil(max(pixel_x, pixel_y) / cell)
+            inside = (np.arange(TILE * parts) + 0.5) / parts
+            fine = _slope(path, left + inside * pixel_x, top - inside * pixel_y, cell).reshape(TILE, parts, TILE, parts)
+            known = ~np.isnan(fine).all(axis=(1, 3))
+            values = np.nansum(fine, axis=(1, 3)) / np.maximum(1, (~np.isnan(fine)).sum(axis=(1, 3)))
+            color = _paint(values, 0, SLOPE_TOP, SLOPE_COLORS)
+        else:
+            z = _heights(path, left, top, pixel_x, pixel_y)
+            known = ~np.isnan(z[1:-1, 1:-1])
+            color = _paint(z[1:-1, 1:-1], low, high, COLORS)
+            if style == "shaded":
+                light = np.nan_to_num(_shade(z, pixel_x, pixel_y) / math.sin(_SUN))[..., None]
+                color = np.where(light < 1, color * light, color + (255 - color) * (light - 1))
+        pixels = np.zeros((TILE, TILE, 4), np.uint8)
+        pixels[known, :3] = np.round(color[known])
+        pixels[known, 3] = 255
     out = io.BytesIO()
     Image.fromarray(pixels, "RGBA").save(out, "PNG", compress_level=1)
     return out.getvalue()
 
 
-def heights_at(work_dir: Path, x: float, y: float) -> dict[str, float | None]:
-    """What each file holds in the cell at this place, unchanged. None where it is empty or there is no file."""
-    found: dict[str, float | None] = dict.fromkeys(LAYERS)
+def _stored(path: Path, places: list[tuple[float, float]]) -> list[float | None]:
+    """The heights in the cells at these places, unchanged. None where empty or outside."""
+    with rasterio.open(path, driver=DRIVER) as src:
+        return [None if value[0] is np.ma.masked or not math.isfinite(value[0]) else float(value[0]) for value in src.sample(places, masked=True)]
+
+
+def heights_at(work_dir: Path, x: float, y: float) -> dict[str, dict[str, float | None] | None]:
+    """The stored height at a place and the slope of the square metre around it. None without such a file."""
+    found: dict[str, dict[str, float | None] | None] = dict.fromkeys(LAYERS)
     for layer in LAYERS:
-        path = _file(work_dir, layer)
-        if path is None:
-            continue
-        with rasterio.open(path, driver=DRIVER) as src:
-            row, column = src.index(x, y)
-            if 0 <= row < src.height and 0 <= column < src.width:
-                value = src.read(1, masked=True, window=((row, row + 1), (column, column + 1)))[0, 0]
-                if value is not np.ma.masked and math.isfinite(value):
-                    found[layer] = float(value)
+        if path := _file(work_dir, layer):
+            slope = float(_slope(path, np.array([x]), np.array([y]), _smooth_cell(path))[0, 0])
+            found[layer] = {"height": _stored(path, [(x, y)])[0], "slopeDeg": None if math.isnan(slope) else slope}
     return found
+
+
+def height_profile(work_dir: Path, start: tuple[float, float], end: tuple[float, float]) -> dict[str, Any]:
+    """The stored heights along a straight line on the map, one per cell unless the line is very long."""
+    files = {layer: path for layer in LAYERS if (path := _file(work_dir, layer))}
+    length = math.dist(start, end)
+    cell = SMOOTH_M
+    for path in files.values():
+        with rasterio.open(path, driver=DRIVER) as src:
+            cell = min(cell, src.transform.a, -src.transform.e)
+    steps = max(1, min(PROFILE_POINTS, math.ceil(length / cell)))
+    places = [tuple(a + (b - a) * i / steps for a, b in zip(start, end)) for i in range(steps + 1)]
+    return {"length": length, "step": length / steps, **{layer: _stored(files[layer], places) if layer in files else None for layer in LAYERS}}

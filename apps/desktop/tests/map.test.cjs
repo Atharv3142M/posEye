@@ -6,7 +6,7 @@ const esbuild = require("esbuild");
 const out = esbuild.buildSync({ entryPoints: [path.resolve(__dirname, "../src/renderer/utils/map.ts")], bundle: true, write: false, format: "cjs" });
 const mod = { exports: {} };
 new Function("module", "exports", out.outputFiles[0].text)(mod, mod.exports);
-const { mapExtent, stepFrame, framePosition, formatPosition, formatPixelSize, northStatement, viewTarget, modelShift, heightZoom, heightStatement } = mod.exports;
+const { mapExtent, stepFrame, framePosition, formatPosition, formatPixelSize, northStatement, viewTarget, modelShift, contourLayer, heightZoom, heightStatement } = mod.exports;
 const heights = { dsm: null, dtm: null, problems: {}, colors: [], low: 0, high: 1, droneAltitude: null };
 
 const frame = (name, gps, solved) => ({ name, timeS: null, gps, solved, offsetM: null });
@@ -68,4 +68,12 @@ test("heights are called elevations only as far as the evidence goes", () => {
   assert.match(heightStatement({ ...heights, droneAltitude: true }, false), /tens of metres/);
   assert.match(heightStatement({ ...heights, droneAltitude: false }, false), /not elevations/);
   assert.match(heightStatement(heights, false), /not recorded/);
+});
+
+test("contours follow the heights on show, else the ground", () => {
+  const area = {};
+  assert.equal(contourLayer({ ...heights, dsm: area, dtm: area }, "dsm"), "dsm");
+  assert.equal(contourLayer({ ...heights, dsm: area, dtm: area }, "ortho"), "dtm");
+  assert.equal(contourLayer({ ...heights, dsm: area }, "none"), "dsm");
+  assert.equal(contourLayer(heights, "ortho"), null);
 });

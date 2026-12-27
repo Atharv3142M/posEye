@@ -43,8 +43,8 @@ def _plane(rows=300, columns=400, east=0.0, north=0.0, base=100.0) -> np.ndarray
     return base + c * CELL * east - r * CELL * north
 
 
-def _tile(work_dir: Path, layer="dsm", *, left=LEFT, top=TOP, size=256 * CELL, low=0.0, high=200.0, shaded=False) -> np.ndarray:
-    png = terrain.height_tile(work_dir, layer, left=left, top=top, width=size, height=size, low=low, high=high, shaded=shaded)
+def _tile(work_dir: Path, layer="dsm", *, left=LEFT, top=TOP, size=256 * CELL, low=0.0, high=200.0, shaded=False, style=None, interval=1.0) -> np.ndarray:
+    png = terrain.height_tile(work_dir, layer, style or ("shaded" if shaded else "height"), left=left, top=top, width=size, height=size, low=low, high=high, interval=interval)
     return np.asarray(Image.open(io.BytesIO(png)))
 
 
@@ -53,19 +53,20 @@ def test_heights_are_read_unchanged_from_the_cell_at_a_place(tmp_path):
     z[10, 20] = 123.456
     z[11, 20] = EMPTY
     _write(tmp_path, "dsm", z)
-    at = lambda row, column: terrain.heights_at(tmp_path, LEFT + (column + 0.5) * CELL, TOP - (row + 0.5) * CELL)
-    assert at(10, 20) == {"dsm": pytest.approx(123.456, abs=1e-4), "dtm": None}, "no DTM was made"
-    assert at(11, 20)["dsm"] is None, "an empty cell has no height, not -9999"
-    assert at(0, 0)["dsm"] == pytest.approx(z[0, 0], abs=1e-4)
+    at = lambda row, column: terrain.heights_at(tmp_path, LEFT + (column + 0.5) * CELL, TOP - (row + 0.5) * CELL)["dsm"]["height"]
+    assert at(10, 20) == pytest.approx(123.456, abs=1e-4)
+    assert terrain.heights_at(tmp_path, LEFT, TOP)["dtm"] is None, "no DTM was made"
+    assert at(11, 20) is None, "an empty cell has no height, not -9999"
+    assert at(0, 0) == pytest.approx(z[0, 0], abs=1e-4)
     for outside in ((-1, 0), (0, -1), (300, 0), (0, 400), (10**7, 0)):
-        assert at(*outside)["dsm"] is None, outside
+        assert at(*outside) is None, outside
 
 
 def test_not_a_number_is_empty_too(tmp_path):
     z = _plane()
     z[0, 0] = np.nan
     _write(tmp_path, "dtm", z)
-    assert terrain.heights_at(tmp_path, LEFT + 0.1, TOP - 0.1)["dtm"] is None
+    assert terrain.heights_at(tmp_path, LEFT + 0.1, TOP - 0.1)["dtm"]["height"] is None
     assert _tile(tmp_path, "dtm")[0, 0, 3] == 0
 
 
@@ -134,6 +135,92 @@ def test_tiles_meet_without_a_seam_at_any_zoom_and_offset(tmp_path):
         assert np.abs(at(0)[:, 100:].astype(int) - at(100)[:, :-100]).max() <= 1, pixel
 
 
+SLOPES = [(0.5, 0.0), (0.0, -0.25), (0.3, 0.4), (-1.0, 0.0)]
+
+
+@pytest.mark.parametrize("east, north", SLOPES)
+def test_slope_is_the_steepness_of_the_ground_at_every_zoom(tmp_path, east, north):
+    _write(tmp_path, "dsm", _plane(1024, 1024, east, north), overviews=(2, 4))
+    expected = math.degrees(math.atan(math.hypot(east, north)))
+    assert terrain.heights_at(tmp_path, LEFT + 50.3, TOP - 60.7)["dsm"]["slopeDeg"] == pytest.approx(expected, abs=0.01)
+    color = terrain._paint(np.array([expected]), 0, terrain.SLOPE_TOP, terrain.SLOPE_COLORS)[0]
+    for pixel in (0.05, 0.4, 1.7):
+        tile = _tile(tmp_path, left=LEFT + 20.3, top=TOP - 20.9, size=256 * pixel, style="slope")
+        assert np.abs(tile[..., :3] - color).max() <= 1 and (tile[..., 3] == 255).all(), pixel
+    far = _tile(tmp_path, size=256 * 9, style="slope")  # 512 m lie in the first 57 pixels
+    assert np.abs(far[10:40, 10:40, :3] - color).max() <= 1 and not far[70:].any()
+
+
+def test_slope_does_not_show_the_noise_of_single_cells(tmp_path):
+    z = _plane(400, 400, east=0.2) + np.random.default_rng(1).normal(0, 0.05, (400, 400))
+    _write(tmp_path, "dsm", z, transform=from_origin(LEFT, TOP, 0.05, 0.05))
+    found = [terrain.heights_at(tmp_path, LEFT + 3 + i, TOP - 10)["dsm"]["slopeDeg"] for i in range(12)]
+    # The plane rises 0.2 per half metre of _plane, so 2 m per metre at these cells.
+    assert found == pytest.approx([math.degrees(math.atan(2))] * 12, abs=0.5)
+
+
+def test_a_slope_read_out_uses_every_cell(tmp_path):
+    z = np.random.default_rng(2).normal(100, 0.3, (512, 512))
+    _write(tmp_path, "dsm", z, transform=from_origin(LEFT, TOP, 0.05, 0.05), overviews=(2, 4, 8))
+    metres = z[:500, :500].reshape(25, 20, 25, 20).mean(axis=(1, 3))
+    east, north = terrain._gradient(metres, 1, 1)
+    found = terrain.heights_at(tmp_path, LEFT + 10.5, TOP - 7.5)["dsm"]["slopeDeg"]
+    assert found == pytest.approx(math.degrees(math.atan(math.hypot(east[6, 9], north[6, 9]))), abs=1e-3)
+
+
+def test_slope_is_unknown_beside_a_gap_and_heights_are_not(tmp_path):
+    z = _plane(east=0.5)
+    z[40:42, 40:42] = EMPTY  # exactly one square metre
+    _write(tmp_path, "dsm", z)
+    beside = terrain.heights_at(tmp_path, LEFT + 21.5, TOP - 20.5)["dsm"]
+    assert beside["slopeDeg"] is None and beside["height"] is not None
+    assert terrain.heights_at(tmp_path, LEFT + 22.5, TOP - 20.5)["dsm"]["slopeDeg"] is not None
+
+
+def _dark(tile: np.ndarray) -> np.ndarray:
+    return (tile[..., 3] > 120) & (tile[..., 0] < 130)
+
+
+@pytest.mark.parametrize("pixel", [0.1, 0.5, 2.0])
+def test_contours_lie_at_multiples_of_the_interval(tmp_path, pixel):
+    # Rising 0.1 m per metre to the east from 100 m: a 2 m interval puts lines 20 m apart, starting at the edge.
+    _write(tmp_path, "dsm", _plane(1024, 1024, east=0.1), overviews=(2, 4))
+    left = LEFT + 10
+    dark = _dark(_tile(tmp_path, left=left, top=TOP - 10, size=256 * pixel, style="contours", interval=2))[:200]
+    assert (dark == dark[0]).all(), "straight lines, north to south"
+    starts = np.flatnonzero(np.diff(np.r_[False, dark[0], False].astype(int)))
+    middles = 10 + (starts[::2] + starts[1::2]) / 2 * pixel
+    expected = np.arange(20, 10 + 256 * pixel, 20)
+    assert middles == pytest.approx(expected[:len(middles)], abs=pixel) and len(middles) >= len(expected) - 1
+    if pixel == 0.5:
+        index = _tile(tmp_path, left=left, top=TOP - 10, size=128, style="contours", interval=2)[0, :, 3]
+        assert index[175:186].astype(int).sum() > index[155:166].astype(int).sum(), "110 m is the fifth 2 m step from 100 m"
+
+
+def test_contours_need_a_slope_and_heights(tmp_path):
+    _write(tmp_path, "dsm", _plane(base=100))  # level, exactly on a multiple
+    gap = _plane(east=0.1)
+    gap[:, 100:120] = EMPTY
+    _write(tmp_path, "dtm", gap)
+    assert not _tile(tmp_path, style="contours")[..., 3].any()
+    assert not _tile(tmp_path, "dtm", style="contours")[:, 102:118, 3].any()
+
+
+def test_a_profile_holds_the_stored_heights_along_the_line(tmp_path):
+    surface = _plane(east=0.1)
+    surface[:, 100:104] = 150  # a wall 2 m wide
+    surface[:, 200:210] = EMPTY
+    _write(tmp_path, "dsm", surface)
+    found = terrain.height_profile(tmp_path, (LEFT + 0.25, TOP - 20.25), (LEFT + 120.25, TOP - 20.25))
+    assert found["length"] == 120 and found["step"] == CELL and found["dtm"] is None and len(found["dsm"]) == 241
+    assert found["dsm"][100:104] == [150] * 4 and found["dsm"][200:210] == [None] * 10
+    assert found["dsm"][99] == pytest.approx(surface[40, 99], abs=1e-4) and found["dsm"][240] == pytest.approx(surface[40, 240], abs=1e-4)
+    slanted = terrain.height_profile(tmp_path, (LEFT - 10, TOP + 10), (LEFT + 20, TOP - 30))
+    assert slanted["length"] == 50 and slanted["dsm"][0] is None and slanted["dsm"][-1] is not None
+    assert len(terrain.height_profile(tmp_path, (LEFT, TOP), (LEFT + 10**6, TOP))["dsm"]) == terrain.PROFILE_POINTS + 1
+    assert terrain.height_profile(tmp_path, (LEFT, TOP), (LEFT, TOP))["length"] == 0
+
+
 def test_a_zoomed_out_tile_reads_the_smaller_copies(tmp_path):
     path = _write(tmp_path, "dsm", np.full((2048, 2048), 100.0), overviews=(2, 4, 8))
     with rasterio.open(path, "r+") as dst:
@@ -186,14 +273,19 @@ def test_the_service_draws_heights_of_finished_projects(tmp_path, tmp_path_facto
     shutil.copytree(tmp_path, job.work_dir, dirs_exist_ok=True)
     url = f"/jobs/{job.id}/map"
     area = {"left": LEFT, "top": TOP, "width": 128, "height": 128, "low": 0, "high": 200}
-    assert client.get(f"{url}/heights/dsm", params=area).status_code == 409
+    assert client.get(f"{url}/heights/dsm/shaded", params=area).status_code == 409
     job.stage, job.is_georeferenced = "ready", True
     found = client.get(url).json()["heights"]
     assert found["dsm"]["cell"] == CELL and found["dtm"] is None and found["colors"][0] == "#440154"
-    png = client.get(f"{url}/heights/dsm", params=area)
+    png = client.get(f"{url}/heights/dsm/shaded", params=area)
     assert png.status_code == 200 and png.headers["content-type"] == "image/png"
-    assert client.get(f"{url}/heights", params={"x": LEFT + 1, "y": TOP - 1}).json() == {"dsm": 100, "dtm": None}
+    assert client.get(f"{url}/heights", params={"x": LEFT + 1, "y": TOP - 1}).json() == {"dsm": {"height": 100, "slopeDeg": 0}, "dtm": None}
     for layer in ("dtm", "model", "orthophoto"):
-        assert client.get(f"{url}/heights/{layer}", params=area).status_code == 404, layer
+        assert client.get(f"{url}/heights/{layer}/shaded", params=area).status_code == 404, layer
+    assert client.get(f"{url}/heights/dsm/other", params=area).status_code == 404
+    assert client.get(f"{url}/heights/dsm/contours", params={**area, "interval": 0}).status_code == 422
+    line = {"x0": LEFT + 1, "y0": TOP - 1, "x1": LEFT + 11, "y1": TOP - 1}
+    assert client.get(f"{url}/profile", params=line).json()["dsm"] == [100] * 21
+    assert client.get(f"{url}/profile", params={**line, "x1": "nan"}).status_code == 422
     for bad in ({"width": 0}, {"height": -1}, {"left": "nan"}, {"high": 0}, {"top": "inf"}):
-        assert client.get(f"{url}/heights/dsm", params={**area, **bad}).status_code == 422, bad
+        assert client.get(f"{url}/heights/dsm/shaded", params={**area, **bad}).status_code == 422, bad

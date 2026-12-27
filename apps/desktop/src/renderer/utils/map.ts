@@ -23,10 +23,13 @@ export type HeightArea = { cell: number; left: number; bottom: number; right: nu
 export type Heights = Record<HeightLayer, HeightArea | null> & {
   problems: Partial<Record<HeightLayer, string>>;
   colors: string[];
+  slopeColors: string[];
+  slopeTop: number; // degrees that get the last colour
+  smoothM: number; // slope and contours use the average height of squares this wide
   low: number; high: number;
   droneAltitude: boolean | null; // null when the project does not say
 };
-export type PlaceHeights = Record<HeightLayer, number | null>;
+export type PlaceHeights = Record<HeightLayer, { height: number | null; slopeDeg: number | null } | null>;
 
 /** What is selected on the map and in the 3D view alike: a frame, or a place on the ground. */
 export type Selection = { frame: string } | { at: XY; height?: number };
@@ -51,6 +54,10 @@ export function mapExtent(data: MapData): [XY, XY] {
   }
   return [lo, hi];
 }
+
+/** Which height file the contour lines follow: the one on show, else the ground, else the surface. */
+export const contourLayer = (heights: Heights, picture: string): HeightLayer | null =>
+  (picture === "dsm" || picture === "dtm") && heights[picture] ? picture : heights.dtm ? "dtm" : heights.dsm ? "dsm" : null;
 
 /** The finest zoom at which a height file still has a cell for every pixel; beyond it, the picture is only enlarged. */
 export const heightZoom = (levels: number, pixelWidth: number, cell: number) => Math.floor(levels - Math.log2(cell / pixelWidth) + 0.1);
