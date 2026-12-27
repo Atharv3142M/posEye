@@ -405,7 +405,7 @@
 
 .outputs-layout {
   display: grid;
-  grid-template-columns: minmax(0, 1.35fr) minmax(0, 0.8fr);
+  grid-template-columns: minmax(0, 1fr);
   gap: 56px;
   align-items: start;
   margin-top: 64px;
@@ -423,10 +423,14 @@
   grid-column: 1 / -1;
 }
 
+/* The real posEye result leads the section, full width, above the file list. */
 .output-figure {
   margin: 0;
-  position: sticky;
-  top: 96px;
+  order: -1;
+}
+
+.output-figure figcaption {
+  max-width: 80ch;
 }
 
 .output-figure img {

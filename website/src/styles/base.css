@@ -1117,3 +1117,4 @@ svg {
 #latest-release-panel #release-title { min-height: 1.2em; }
 #latest-release-panel #release-date { min-height: 1.4em; }
 #latest-release-panel #release-notes-content { min-height: 9.5em; }
+#latest-release-panel #release-downloads { min-height: 8rem; }
