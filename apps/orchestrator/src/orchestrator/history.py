@@ -115,12 +115,28 @@ def _line_up(before: np.ndarray, after: np.ndarray, cell: float) -> dict[str, An
     diff = (after - before)[mask]
     x = (columns - columns.mean()) * cell
     y = -(rows - rows.mean()) * cell
-    (_, slope_x, slope_y), *_ = np.linalg.lstsq(np.column_stack([np.ones_like(x), x, y]), diff, rcond=None)
-    mean = float(diff.mean())
-    checked = abs(mean) > HEIGHT_CHECK_M or math.hypot(slope_x, slope_y) > TILT_CHECK
+    offset, slope_x, slope_y = _robust_plane(diff, x, y)
+    checked = abs(offset) > HEIGHT_CHECK_M or math.hypot(slope_x, slope_y) > TILT_CHECK
     return {"offsetM": [0.0, 0.0], "residualM": scores[(0, 0)], "searchM": SHIFT_CELLS * ALIGN_CELL_M,
-            "heightDifferenceM": round(mean, 3), "tiltMPerM": [round(float(slope_x), 4), round(float(slope_y), 4)],
+            "heightDifferenceM": round(offset, 3), "tiltMPerM": [round(slope_x, 4), round(slope_y, 4)],
             "heightCheck": "check" if checked else "ok"}
+
+
+def _robust_plane(diff: np.ndarray, x: np.ndarray, y: np.ndarray) -> tuple[float, float, float]:
+    """The offset and the slopes of a plane fitted to the difference where the ground is unchanged.
+
+    Points that differ from the plane by more than three robust standard deviations are left out and the plane is fitted again,
+    so an excavation or a stockpile on otherwise level ground does not move the fit. Returns offset (m), slope x and slope y (m per m).
+    """
+    design = np.column_stack([np.ones_like(x), x, y])
+    keep = np.ones(diff.size, dtype=bool)
+    coef = np.zeros(3)
+    for _ in range(6):
+        coef = np.linalg.lstsq(design[keep], diff[keep], rcond=None)[0]
+        residual = diff - design @ coef
+        spread = max(1.4826 * float(np.median(np.abs(residual[keep]))), 0.02)  # 2 cm floor: smooth ground is not a perfect plane
+        keep = np.abs(residual) <= 3 * spread
+    return float(coef[0]), float(coef[1]), float(coef[2])
 
 
 def _difference(before: Path, after: Path, threshold: float) -> tuple[dict[str, Any], np.ndarray, np.ndarray, float, dict[str, Any]]:
@@ -136,7 +152,7 @@ def _difference(before: Path, after: Path, threshold: float) -> tuple[dict[str, 
     return pair, change, known, cell, alignment
 
 
-def compare(before: Path, after: Path, threshold: float = THRESHOLD_M) -> dict[str, Any]:
+def compare(before: Path, after: Path, threshold: float = THRESHOLD_M, show_unchecked: bool = False) -> dict[str, Any]:
     """The change from the earlier to the later project on the whole overlap, and the volume of each area saved in the earlier one.
 
     Raises HistoryError for a pair that cannot be compared.
@@ -148,18 +164,20 @@ def compare(before: Path, after: Path, threshold: float = THRESHOLD_M) -> dict[s
     cut = float(np.clip(-change, 0, None).sum() * square)
     overlap = float(known.size * square)
     counted = missing <= MISSING_MAX
-    # Volumes and the change map assume the two surfaces share one height system and no tilt. Where they do not, they are withheld.
+    # Volumes and the change map assume the two surfaces share one height system and no tilt. Where they do not, they are withheld
+    # unless the user asks to see them; then the caution stays with the numbers and with any export.
     heights_agree = alignment["heightCheck"] == "ok"
-    counted = counted and heights_agree
+    caution = None if heights_agree else (
+        f"The heights of the two projects differ by {alignment['heightDifferenceM']:.2f} m on average and "
+        f"{math.hypot(*alignment['tiltMPerM']) * 1000:.0f} mm per m of slope over ground that looks unchanged. "
+        "Check the two projects before trusting a volume or a change map. Real change on a site can also move the average.")
+    shown = counted and (heights_agree or show_unchecked)
     result = {
         "crs": pair["crs"].to_epsg(), "cellM": cell, "alignment": alignment, "overlapM2": overlap, "missing": missing,
         "overlap": pair["box"],
-        "change": {"thresholdM": threshold, "fillM3": fill if counted else None, "cutM3": cut if counted else None,
-                   "netM3": fill - cut if counted else None,
-                   "withheldReason": None if counted else (
-                       f"The heights of the two projects differ by {alignment['heightDifferenceM']:.2f} m on average and "
-                       f"{math.hypot(*alignment['tiltMPerM']) * 1000:.0f} mm per m of slope over the overlap. Check the two projects before "
-                       "trusting a volume or a change map. Real change on a site can also move the average.") if not heights_agree else None},
+        "change": {"thresholdM": threshold, "fillM3": fill if shown else None, "cutM3": cut if shown else None,
+                   "netM3": fill - cut if shown else None,
+                   "withheldReason": None if shown else caution, "caution": caution if shown else None},
         "areas": [],
     }
     crs = pair["crs"]
@@ -169,6 +187,8 @@ def compare(before: Path, after: Path, threshold: float = THRESHOLD_M) -> dict[s
         points = [tuple(p) for p in item["points"]]
         flat = annotations._outline_area(crs, points)
         volume = terrain.surface_volume(pair["after"], pair["before"], points, flat)
+        if not shown:
+            volume = {**volume, **{k: None for k in ("fillM3", "cutM3", "netM3") if k in volume}}
         result["areas"].append({"id": item["id"], "name": item["name"], **volume})
     return result
 

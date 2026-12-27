@@ -15,7 +15,7 @@ type Compared = {
   overlap: { left: number; right: number; bottom: number; top: number };
   overlapM2: number;
   missing: number;
-  change: { thresholdM: number; fillM3: number | null; cutM3: number | null; netM3: number | null; withheldReason: string | null };
+  change: { thresholdM: number; fillM3: number | null; cutM3: number | null; netM3: number | null; withheldReason: string | null; caution: string | null };
   areas: Area[];
 };
 
@@ -87,6 +87,7 @@ export default function Compare() {
   const [shown, setShown] = useState(DEFAULT_THRESHOLD);
   const [maps, setMaps] = useState<{ earlier: MapData; later: MapData } | null>(null);
   const [result, setResult] = useState<Compared | null>(null);
+  const [showUnchecked, setShowUnchecked] = useState(false); // volumes and the change map, even where the heights disagree
   const [refusal, setRefusal] = useState<string | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
   const boxes = useRef<Record<"earlier" | "later" | "change", HTMLDivElement | null>>({ earlier: null, later: null, change: null });
@@ -118,14 +119,14 @@ export default function Compare() {
     if (!other) return;
     setRefusal(null);
     setFailure(null);
-    fetchJson<Compared>(`/jobs/${id}/compare/${other}?threshold=${shown}`, { method: "POST" })
+    fetchJson<Compared>(`/jobs/${id}/compare/${other}?threshold=${shown}&showUnchecked=${showUnchecked}`, { method: "POST" })
       .then(setResult)
       .catch((err) => {
         setResult(null);
         if (err instanceof ApiError && err.status === 409) setRefusal(refusalText(err.message));
         else setFailure(errorText(err));
       });
-  }, [id, other, shown]);
+  }, [id, other, shown, showUnchecked]);
 
   // Each map follows the others: a pan or zoom in one moves the rest, so one place stays in one place on every map.
   const follow = (name: keyof typeof leaflet.current, map: L.Map) => {
@@ -188,6 +189,10 @@ export default function Compare() {
           <input type="range" min={0.1} max={5} step={0.1} value={threshold} onChange={(e) => setThreshold(Number(e.target.value))} />{" "}
           <output>{threshold.toFixed(1)} m</output>
         </label>
+        <label style={{ display: "inline-flex", gap: 6, alignItems: "center" }}>
+          <input type="checkbox" checked={showUnchecked} onChange={(e) => setShowUnchecked(e.target.checked)} />
+          Show volumes and the change map anyway
+        </label>
         {result && (result.alignment.heightCheck === "check"
           ? <span>Line-up: sideways position checked. The heights differ by {result.alignment.heightDifferenceM.toFixed(2)} m on average and by {Math.round(Math.hypot(...result.alignment.tiltMPerM) * 1000)} mm per m of slope. Check these two projects before using a volume or the change map.</span>
           : <span>Line-up: {result.alignment.offsetM.every((v) => v === 0) ? "checked, no shift" : "shifted"}, the surfaces differ by {result.alignment.residualM.toFixed(2)} m rms</span>)}
@@ -206,8 +211,9 @@ export default function Compare() {
       <section aria-label="Volumes">
         {result && (
           <>
+            {result.change.caution && <p role="status" style={{ margin: 0 }}>Caution: {result.change.caution}</p>}
             {result.change.withheldReason ? (
-              <p role="status" style={{ margin: 0 }}>Volumes withheld. {result.change.withheldReason}</p>
+              <p style={{ margin: 0 }}>Volumes withheld. {result.change.withheldReason} Tick “Show volumes and the change map anyway” to see them.</p>
             ) : (
               <p style={{ margin: 0 }}>
                 Whole overlap, {Math.round(result.overlapM2).toLocaleString()} m²: fill {volumeText(result.change.fillM3)}, cut {volumeText(result.change.cutM3)}, net {volumeText(result.change.netM3)}.

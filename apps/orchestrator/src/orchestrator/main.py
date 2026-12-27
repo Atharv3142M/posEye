@@ -1458,9 +1458,10 @@ def _pair_dirs(job_id: str, other_id: str) -> tuple[Path, Path]:
 
 
 @app.post("/jobs/{job_id}/compare/{other_id}", dependencies=[Depends(verify_api_token)])
-def compare_projects(job_id: str, other_id: str, threshold: float = Query(history.THRESHOLD_M, gt=0, le=2, allow_inf_nan=False)) -> dict:
+def compare_projects(job_id: str, other_id: str, threshold: float = Query(history.THRESHOLD_M, gt=0, le=2, allow_inf_nan=False),
+                     showUnchecked: bool = Query(False)) -> dict:
     """Change in surface heights from this earlier project to the later one, and the volume of each area saved here. Nothing is saved."""
-    return history.compare(*_pair_dirs(job_id, other_id), threshold)
+    return history.compare(*_pair_dirs(job_id, other_id), threshold, show_unchecked=showUnchecked)
 
 
 @app.get("/jobs/{job_id}/compare/{other_id}/change.png", dependencies=[Depends(verify_api_token)])

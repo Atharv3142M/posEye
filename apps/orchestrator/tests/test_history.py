@@ -176,6 +176,9 @@ def test_a_height_offset_between_flights_is_reported_and_volumes_withheld(tmp_pa
     assert found["alignment"]["heightDifferenceM"] == pytest.approx(7.66, abs=0.01)
     assert found["change"]["fillM3"] is None and found["change"]["netM3"] is None
     assert "differ by 7.66 m" in found["change"]["withheldReason"]
+    shown = history.compare(before, after, show_unchecked=True)
+    assert shown["change"]["netM3"] is not None and shown["change"]["withheldReason"] is None
+    assert "differ by 7.66 m" in shown["change"]["caution"]
 
 
 def test_a_tilt_between_flights_is_reported_and_volumes_withheld(tmp_path):
@@ -196,3 +199,25 @@ def test_a_small_repeat_offset_passes_the_height_check(tmp_path):
     assert found["alignment"]["heightCheck"] == "ok"
     assert found["change"]["withheldReason"] is None
     assert found["change"]["fillM3"] is not None
+
+
+def test_a_large_excavation_on_level_ground_does_not_fail_the_height_check(tmp_path):
+    z = _surface()
+    x, y = _grid()
+    dug = z.copy()
+    dug[(np.abs(x - (LEFT + 60)) < 12) & (np.abs(y - (TOP - 60)) < 12)] -= 4.0  # a 24 m by 24 m pit, 4 m deep
+    before, after = _pair(tmp_path, z, dug)
+    found = history.compare(before, after)
+    assert found["alignment"]["heightCheck"] == "ok"
+    assert abs(found["alignment"]["heightDifferenceM"]) < 0.05
+    assert found["change"]["cutM3"] is not None and found["change"]["cutM3"] > 0
+
+
+def test_a_large_stockpile_on_level_ground_does_not_fail_the_height_check(tmp_path):
+    z = _surface()
+    x, y = _grid()
+    moved = z.copy()
+    moved[(np.abs(x - (LEFT + 100)) < 30) & (np.abs(y - (TOP - 80)) < 30)] += 6.0  # a 60 m by 60 m stockpile, 6 m high
+    before, after = _pair(tmp_path, z, moved)
+    found = history.compare(before, after)
+    assert found["alignment"]["heightCheck"] == "ok"
