@@ -42,7 +42,7 @@ def test_cloud_preview_reads_laz_in_model_frame(tmp_path: Path):
     path = cloud_preview(tmp_path, odm, limit=10)
     assert path is not None and path.name == "cloud_preview_laz.json"
     data = json.loads(path.read_text(encoding="utf-8"))
-    assert data["count"] == 2
+    assert data["count"] == 2 and data["total"] == 2
     assert data["positions"] == pytest.approx([10.5, 20.25, 3.0, 1.0, 2.0, 1.0], abs=1e-3)
     assert data["colors"] == pytest.approx([1.0, 1.0, 1.0, 0.0, 0.0, 0.0])
 
@@ -52,5 +52,5 @@ def test_cloud_preview_laz_respects_limit(tmp_path: Path):
     odm.mkdir()
     _write_laz(odm / "model.laz", [(500000.0 + i, 5000000.0, 0.0) for i in range(50)], [0] * 50)
     data = json.loads(cloud_preview(tmp_path, odm, limit=7).read_text(encoding="utf-8"))
-    assert data["count"] == 7
+    assert data["count"] == 7 and data["total"] == 50
     assert len(data["positions"]) == 21

@@ -783,10 +783,11 @@ const ThreeViewer = forwardRef<ThreeViewerHandle, ThreeViewerProps>(function Thr
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         return res.json();
       })
-      .then((data: { positions?: number[]; colors?: number[] }) => {
+      .then((data: { positions?: number[]; colors?: number[]; count?: number; total?: number }) => {
         if (controller.signal.aborted) return;
         const pos = data?.positions;
         if (!Array.isArray(pos) || pos.length < 3) return;
+        if (data.total && data.count) toast(`Showing ${data.count.toLocaleString()} of ${data.total.toLocaleString()} points (a sample, not every point)`);
 
         const geom = new BufferGeometry();
         geom.setAttribute("position", new Float32BufferAttribute(pos, 3));

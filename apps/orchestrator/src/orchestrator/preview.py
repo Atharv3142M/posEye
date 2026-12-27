@@ -54,7 +54,7 @@ def cloud_preview(work_dir: Path, odm: Path, limit: int = 200_000) -> Path | Non
     flat: list[float] = []
     for x, y, z in kept:
         flat.extend((x, y, z))
-    cache.write_text(json.dumps({"count": len(kept), "positions": flat}), encoding="utf-8")
+    cache.write_text(json.dumps({"count": len(kept), "total": seen, "positions": flat}), encoding="utf-8")
     return cache
 
 
@@ -92,7 +92,7 @@ def _laz_preview(work_dir: Path, laz: Path, offset: list[float] | None, limit: i
         xyz = xyz[pick]
         rgb = rgb[pick] if rgb is not None else None
 
-    data: dict[str, object] = {"count": len(xyz), "positions": xyz.astype(np.float32).ravel().tolist()}
+    data: dict[str, object] = {"count": len(xyz), "total": total, "positions": xyz.astype(np.float32).ravel().tolist()}
     if rgb is not None:
         # LAS stores colours as 16-bit values in every point format.
         data["colors"] = (rgb / 65535.0).astype(np.float32).ravel().tolist()
