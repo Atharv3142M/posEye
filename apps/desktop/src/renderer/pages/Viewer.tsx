@@ -197,6 +197,7 @@ function ProjectViewer({ id }: { id: string }) {
   const { job, error, refresh } = useProject(id);
   const [measuring, setMeasuring] = useState(false);
   const [layers, setLayers] = useState({ mesh: true, cloud: false, ortho: false });
+  const [clip, setClip] = useState<{ low: number; high: number } | null>(null);
   const [cloudProgress, setCloudProgress] = useState<{ shown: number; total: number } | null>(null);
   const [wireframe, setWireframe] = useState(false);
   const [coords, setCoords] = useState("—");
@@ -466,6 +467,7 @@ function ProjectViewer({ id }: { id: string }) {
             reloadKey={reloadKey}
             modelTransform={job?.georeferencing?.modelTransform ?? null}
             meshVisible={layers.mesh}
+            clip={clip}
             cloudUrl={layers.cloud && !job?.assets?.laz ? assetUrl("cloud.json") : null}
             cloudStreamUrl={layers.cloud && job?.assets?.laz && id ? `${apiBaseSync()}/jobs/${id}/cloud` : null}
             onCloudProgress={(shown, total) => setCloudProgress({ shown, total })}
@@ -568,6 +570,26 @@ function ProjectViewer({ id }: { id: string }) {
                 )}
                 {layerRow("ortho", "Orthophoto", job.assets?.orthophoto, "Placed approximately under the model")}
               </div>
+              {size && job.hasModel && (
+                <div className="stack" style={{ gap: 8, marginTop: 12 }}>
+                  <label className="check">
+                    <input type="checkbox" checked={Boolean(clip)} onChange={(e) => setClip(e.target.checked ? { low: 0, high: size.y } : null)} />
+                    <span>Clip heights<small>Hides the model and the points outside a height band</small></span>
+                  </label>
+                  {clip && (
+                    <>
+                      <label style={{ display: "grid", gap: 4 }}>
+                        <span>Lowest: {clip.low.toFixed(1)} {unit}</span>
+                        <input type="range" min={0} max={size.y} step={size.y / 200} value={clip.low} onChange={(e) => setClip({ ...clip, low: Math.min(Number(e.target.value), clip.high) })} />
+                      </label>
+                      <label style={{ display: "grid", gap: 4 }}>
+                        <span>Highest: {clip.high.toFixed(1)} {unit}</span>
+                        <input type="range" min={0} max={size.y} step={size.y / 200} value={clip.high} onChange={(e) => setClip({ ...clip, high: Math.max(Number(e.target.value), clip.low) })} />
+                      </label>
+                    </>
+                  )}
+                </div>
+              )}
             </section>
             {shift && map && <SelectionSection jobId={id} map={map} selected={selection} onSelect={setSelection} hint="Step through them to look from each camera, or double-click the model to go to a place. The map shows the same one." />}
             {job.hasModel && <section className="section">

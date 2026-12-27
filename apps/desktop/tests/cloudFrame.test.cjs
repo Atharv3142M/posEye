@@ -7,7 +7,7 @@ const { Object3D, Vector3 } = require("three");
 const out = esbuild.buildSync({ entryPoints: [path.resolve(__dirname, "../src/renderer/utils/cloudFrame.ts")], bundle: true, write: false, format: "cjs" });
 const mod = { exports: {} };
 new Function("module", "exports", out.outputFiles[0].text)(mod, mod.exports);
-const { placeCloudObject } = mod.exports;
+const { placeCloudObject, clipPlanes } = mod.exports;
 
 // convert.py bakes the GLB with (x, y, z) -> (x, z, -y), after subtracting the model origin.
 const bake = ([x, y, z]) => [x, z, -y];
@@ -46,4 +46,16 @@ test("without the Z-up rotation the cloud would stand on edge", () => {
   const m = meshScene(meshVerts[1]);
   const c = cloudScene(false, modelPts[1]);
   assert.ok(c.distanceTo(m) > 1, "expected a visible offset when the rotation is missing");
+});
+
+test("a height band keeps only the heights between its limits, measured up from the base", () => {
+  // base -100, low 10, high 50: the band is scene Y from -90 to -50
+  const planes = clipPlanes({ low: 10, high: 50 }, -100);
+  const kept = (y) => planes.every((pl) => pl.distanceToPoint(new Vector3(0, y, 0)) >= 0);
+  assert.equal(kept(-95), false, "below the band");
+  assert.equal(kept(-90), true, "at the low limit");
+  assert.equal(kept(-70), true, "inside the band");
+  assert.equal(kept(-50), true, "at the high limit");
+  assert.equal(kept(-45), false, "above the band");
+  assert.deepEqual(clipPlanes(null, 0), []);
 });

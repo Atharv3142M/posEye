@@ -15,6 +15,7 @@ import {
   MeshBasicMaterial,
   Object3D,
   PerspectiveCamera,
+  Plane,
   PlaneGeometry,
   Points,
   PointsMaterial,
@@ -33,7 +34,7 @@ import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { DRACOLoader } from "three/examples/jsm/loaders/DRACOLoader.js";
 import { apiTokenSync } from "../api";
 import { keyOf, parseKey, parseNode, planCloud, type CloudHierarchy, type Vec3 } from "../utils/cloudLod";
-import { placeCloudObject } from "../utils/cloudFrame";
+import { clipPlanes, placeCloudObject } from "../utils/cloudFrame";
 import { toast } from "./Toast";
 import {
   extractCesiumRtcCenter,
@@ -95,6 +96,7 @@ interface ThreeViewerProps {
   reloadKey?: number;
   modelTransform?: ModelTransform | null;
   meshVisible: boolean;
+  clip?: { low: number; high: number } | null;
   cloudUrl?: string | null;
   /** Base URL of the streamed cloud (hierarchy and nodes); used instead of cloudUrl when set. */
   cloudStreamUrl?: string | null;
@@ -137,6 +139,7 @@ const ThreeViewer = forwardRef<ThreeViewerHandle, ThreeViewerProps>(function Thr
     reloadKey = 0,
     modelTransform = null,
     meshVisible,
+    clip = null,
     cloudUrl = null,
     cloudStreamUrl = null,
     onCloudProgress,
@@ -184,6 +187,19 @@ const ThreeViewer = forwardRef<ThreeViewerHandle, ThreeViewerProps>(function Thr
 
   const meshVisibleRef = useRef(meshVisible);
   meshVisibleRef.current = meshVisible;
+  const clipRef = useRef(clip);
+  clipRef.current = clip;
+  const modelBaseYRef = useRef(0); // scene Y of the model's lowest point
+
+  // Mesh and points share the same height band; a material needs its planes set before it draws.
+  const applyClip = (obj: Object3D) => {
+    const planes = clipPlanes(clipRef.current, modelBaseYRef.current);
+    obj.traverse((o) => {
+      const mats = (o as Mesh).material;
+      if (!mats) return;
+      for (const m of Array.isArray(mats) ? mats : [mats]) m.clippingPlanes = planes;
+    });
+  };
 
   const cloudVisibleRef = useRef(cloudVisible);
   cloudVisibleRef.current = cloudVisible;
@@ -393,6 +409,7 @@ const ThreeViewer = forwardRef<ThreeViewerHandle, ThreeViewerProps>(function Thr
         powerPreference: "high-performance",
         preserveDrawingBuffer: true,
       });
+      renderer.localClippingEnabled = true;
     } catch (e: any) {
       const msg = `3D graphics are not available on this computer. Update the graphics driver, then restart posEye. (${e?.message || "WebGL unavailable"})`;
       loadCallbacksRef.current.onLoadPhase?.("failed", { message: msg });
@@ -870,6 +887,7 @@ const ThreeViewer = forwardRef<ThreeViewerHandle, ThreeViewerProps>(function Thr
           geom.setAttribute("color", new Float32BufferAttribute(colors, 3));
           const points = new Points(geom, new PointsMaterial({ size: 0.25, vertexColors: true }));
           points.userData.count = n;
+          applyClip(points);
           placeCloudObject(points, modelOffsetRef.current, isZUpToYUpRef.current);
           loaded.set(key, points);
           update();
@@ -912,6 +930,13 @@ const ThreeViewer = forwardRef<ThreeViewerHandle, ThreeViewerProps>(function Thr
       group.clear();
     };
   }, [cloudStreamUrl, modelReady, reloadKey]);
+
+  // Height band: clip the mesh and the points together
+  useEffect(() => {
+    if (rootRef.current) applyClip(rootRef.current);
+    if (cloudGroupRef.current) applyClip(cloudGroupRef.current);
+    requestRenderRef.current();
+  }, [clip, modelReady, reloadKey]);
 
   // Debug hook for checks: scene-space bounds of the mesh and the points layer, as [min, max]
   useEffect(() => {
@@ -974,6 +999,7 @@ const ThreeViewer = forwardRef<ThreeViewerHandle, ThreeViewerProps>(function Thr
 
         const points = new Points(geom, new PointsMaterial({ size: 0.25, vertexColors: true }));
         placeCloudObject(points, modelOffsetRef.current, isZUpToYUpRef.current);
+        applyClip(points);
 
         group.add(points);
         group.visible = cloudVisibleRef.current;
@@ -1130,8 +1156,10 @@ const ThreeViewer = forwardRef<ThreeViewerHandle, ThreeViewerProps>(function Thr
 
         gltf.scene.position.sub(center);
         modelOffsetRef.current.copy(center);
+        modelBaseYRef.current = origBox.min.y - center.y;
 
         root.add(gltf.scene);
+        applyClip(gltf.scene);
         root.visible = meshVisibleRef.current;
         updateCachedMeshes();
 
