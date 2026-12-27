@@ -26,7 +26,7 @@ export type Job = {
   accuracy?: Record<string, any>;
   provenance?: Record<string, any>;
   pauseForGcp?: boolean;
-  /** Opt-in GCP workflow state; every point is control (ODM 3.6.2 has no checkpoint role). */
+  /** Opt-in workflow for surveyed points: the control points, and under `check` the checkpoints the engine never got. */
   gcp?: Record<string, any>;
   /** Id of the project this one repeats. */
   reproduces?: string | null;

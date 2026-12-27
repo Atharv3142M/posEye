@@ -86,7 +86,7 @@ def write_project_manifest(path: Path, manifest: dict[str, Any]) -> None:
 
 def _facts(m: dict[str, Any]) -> dict[str, dict[str, Any] | None]:
     """The parts of a manifest that decide a result, by group. None: never recorded."""
-    inputs = {**(m.get("inputs") or {}), "groundControl": m.get("groundControl")}
+    inputs = {**(m.get("inputs") or {}), "groundControl": m.get("groundControl"), "checkpoints": m.get("checkpoints")}
     engine = m.get("engine")
     frames = [s.get("sha256") for s in (m.get("frames") or {}).get("samples") or [] if s.get("outcome") == "kept"]
     # all.zip carries the time it was packed, so it differs even when everything inside is the same.
@@ -100,7 +100,7 @@ def _facts(m: dict[str, Any]) -> dict[str, dict[str, Any] | None]:
             "acceptedOptions": accepted and sorted(accepted, key=lambda o: str(o.get("name"))),
         }
     return {
-        "inputs": {k: inputs[k].get("sha256") if inputs.get(k) else "none" for k in ("video", "telemetry", "groundControl")},
+        "inputs": {k: inputs[k].get("sha256") if inputs.get(k) else "none" for k in ("video", "telemetry", "groundControl", "checkpoints")},
         "settings": m.get("settings"),
         "software": m.get("software"),
         "engine": engine,

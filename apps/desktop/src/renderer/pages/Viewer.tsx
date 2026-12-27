@@ -3,6 +3,7 @@ import { useNavigate, useParams } from "react-router-dom";
 import { apiBaseSync, downloadAsset, errorText, fetchJson, formatDateTime, formatDuration, type Job } from "../api";
 import { toast } from "../components/Toast";
 import Button from "../components/Button";
+import CheckpointResult from "../components/CheckpointResult";
 import GcpAlignmentWarning from "../components/GcpAlignmentWarning";
 import ProfilePanel from "../components/ProfilePanel";
 import Measurements from "../components/Measurements";
@@ -11,6 +12,7 @@ import { INTERVALS, defaultInterval } from "../utils/profile";
 import MapView, { type MapLayers, type MapPicture } from "../components/MapView";
 import ThreeViewer, { type MeasureResult, type ModelStats, type ModelLoadPhase, type ThreeViewerHandle } from "../components/ThreeViewer";
 import { useProject } from "../hooks/useProject";
+import { checkResult, shortStatement } from "../utils/checkpoints";
 import { comparisonRows, comparisonSummary, type Comparison } from "../utils/comparison";
 import { formatDirection, formatPixelSize, contourLayer, formatPosition, framePosition, heightStatement, modelShift, northStatement, stepFrame, viewTarget, type MapData, type PlaceHeights, type Selection, type XY } from "../utils/map";
 import { QUALITY } from "../utils/stages";
@@ -24,20 +26,21 @@ const LOADING: Partial<Record<ModelLoadPhase, string>> = {
 
 /** What the model's scale rests on. Never stronger than the evidence stored with the job. */
 function scaleStatement(job: Job): { short: string; text: string[] } {
+  const checked = checkResult(job)?.stats;
   if (job.isGeoreferenced && job.georeferencing?.metricScaleStatus === "gcp_control") {
     const control = job.accuracy?.controlPoints;
     return {
-      short: "Scale from ground control, not independently checked",
+      short: checked ? `Scale from ground control, ${shortStatement(checked)}` : "Scale from ground control, not independently checked",
       text: [
         `Aligned to ${control?.count ?? "an unknown number of"} control points from ${job.gcp?.crsHeader ?? "the GCP file"}.`,
-        `Fit to those points: ${control?.rms3D != null ? `${Number(control.rms3D).toFixed(3)} m RMS (3D)` : "not reported"}. This is not independent accuracy; no checkpoints were evaluated.`,
+        `Fit to those points: ${control?.rms3D != null ? `${Number(control.rms3D).toFixed(3)} m RMS (3D)` : "not reported"}. This is not independent accuracy${checked ? "; the checkpoints below are" : "; no checkpoints were evaluated"}.`,
       ],
     };
   }
   if (job.isGeoreferenced) {
     return {
-      short: "Approximate scale from drone GPS",
-      text: [`Positioned with ${job.geotagged} frames that carry the drone’s own GPS.`, "Distances are approximate. Accuracy has not been checked against surveyed points."],
+      short: checked ? `Approximate scale from drone GPS, ${shortStatement(checked)}` : "Approximate scale from drone GPS",
+      text: [`Positioned with ${job.geotagged} frames that carry the drone’s own GPS.`, checked ? "Distances are approximate." : "Distances are approximate. Accuracy has not been checked against surveyed points."],
     };
   }
   return {
@@ -140,9 +143,9 @@ function SelectionSection({ jobId, map, selected, onSelect, hint }: SelectionPro
   );
 }
 
-type MapInspectorProps = SelectionProps & { drawings: ReactNode; pictures: ReactNode; rows: ReactNode; control: boolean };
+type MapInspectorProps = SelectionProps & { drawings: ReactNode; pictures: ReactNode; rows: ReactNode; control: boolean; checked: boolean };
 
-function MapInspector({ jobId, map, drawings, pictures, rows, selected, onSelect, control }: MapInspectorProps) {
+function MapInspector({ jobId, map, drawings, pictures, rows, selected, onSelect, control, checked }: MapInspectorProps) {
   const { crs, orthophoto, offsets } = map;
   return (
     <aside className="inspector" aria-label="Inspector">
@@ -172,7 +175,7 @@ function MapInspector({ jobId, map, drawings, pictures, rows, selected, onSelect
       <section className="section">
         <h2>How sure is this</h2>
         <div className="stack muted" style={{ gap: 6 }}>
-          <p>{control ? "The orthophoto and cameras were placed with ground control points. Their accuracy was not checked independently." : "Everything here is placed with the drone’s own GPS, which can be metres off. It has not been checked against surveyed points."}</p>
+          <p>{control ? "The orthophoto and cameras were placed with ground control points." : "Everything here is placed with the drone’s own GPS, which can be metres off."} {checked ? "The 3D view’s inspector shows the error measured at checkpoints." : control ? "Their accuracy was not checked independently." : "It has not been checked against surveyed points."}</p>
           {(map.heights.dsm || map.heights.dtm) && <p>{heightStatement(map.heights, control)}</p>}
           {(map.heights.dsm || map.heights.dtm) && <p>The engine fills gaps by itself, for example on water, and does not mark them. Smooth patches with straight edges are usually such places.</p>}
           {map.heights.dtm && <p>The engine decides by shape which points are ground, and fills in the ground below trees and buildings from what lies around them.</p>}
@@ -545,7 +548,7 @@ function ProjectViewer({ id }: { id: string }) {
               {mapRow("frames", "Frames used", map.frames.some(framePosition), "White: placed by the engine. Dashed: not placed, shown at its GPS position", "No frame has a position")}
               {mapRow("offsets", "GPS to camera", Boolean(map.offsets), "A line from each frame’s GPS position to where the engine placed it", "Needs both positions")}
             </>
-          } selected={selection} onSelect={setSelection} control={job?.georeferencing?.metricScaleStatus === "gcp_control"} />
+          } selected={selection} onSelect={setSelection} control={job?.georeferencing?.metricScaleStatus === "gcp_control"} checked={Boolean(job && checkResult(job)?.stats)} />
         )}
         {inspector && !onMap && job && scale && (
           <aside className="inspector" aria-label="Inspector">
@@ -563,6 +566,7 @@ function ProjectViewer({ id }: { id: string }) {
               <GcpAlignmentWarning job={job} />
               <div className="stack muted" style={{ gap: 6 }}>{scale.text.map((line) => <p key={line}>{line}</p>)}</div>
             </section>}
+            <CheckpointResult job={job} />
             {size && stats && (
               <section className="section">
                 <h2>Model</h2>

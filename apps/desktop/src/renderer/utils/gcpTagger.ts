@@ -1,7 +1,9 @@
 /** Pure helpers for the in-app GCP frame tagger: image-fit pixel mapping, the observation draft, and export bookkeeping. */
 
-/** `key` is internal and never changes; `id` is the editable name written to gcp_list.txt. */
-export type TagPoint = { key: string; id: string; x: string; y: string; z: string };
+/** Control points align the model. Checkpoints are kept from the engine and measured afterwards. */
+export type Role = "control" | "checkpoint";
+/** `key` is internal and never changes; `id` is the editable name written to the exported files. */
+export type TagPoint = { key: string; id: string; x: string; y: string; z: string; role: Role };
 export type TagObservation = { pointKey: string; frame: string; px: number; py: number };
 /** `revision` increases on every edit, so an export can tell whether it still matches the draft. */
 export type TagDraft = { crsHeader: string; points: TagPoint[]; observations: TagObservation[]; revision: number; nextKey: number };
@@ -48,12 +50,16 @@ export function addPoint(d: TagDraft): { draft: TagDraft; key: string } {
   const key = `p${d.nextKey}`;
   let n = d.points.length + 1;
   while (d.points.some((p) => p.id.trim() === `GCP${n}`)) n++;
-  return { draft: bump(d, { points: [...d.points, { key, id: `GCP${n}`, x: "", y: "", z: "" }], nextKey: d.nextKey + 1 }), key };
+  return { draft: bump(d, { points: [...d.points, { key, id: `GCP${n}`, x: "", y: "", z: "", role: "control" }], nextKey: d.nextKey + 1 }), key };
 }
 
 /** Edits one field of a point. Observations belong to the key, so renaming (even to an invalid or duplicate ID) keeps them. */
 export function updatePoint(d: TagDraft, key: string, field: "id" | "x" | "y" | "z", value: string): TagDraft {
   return bump(d, { points: d.points.map((p) => (p.key === key ? { ...p, [field]: value } : p)) });
+}
+
+export function setRole(d: TagDraft, key: string, role: Role): TagDraft {
+  return bump(d, { points: d.points.map((p) => (p.key === key ? { ...p, role } : p)) });
 }
 
 export function deletePoint(d: TagDraft, key: string): TagDraft {
@@ -100,7 +106,7 @@ export function exportBody(d: TagDraft): { body?: { crsHeader: string; points: o
     const [x, y, z] = [p.x, p.y, p.z].map((v) => Number(v.trim() === "" ? NaN : v));
     if (![x, y, z].every(Number.isFinite)) errors.push(`${p.id.trim() || "Unnamed point"}: X, Y and Z must be numbers.`);
     ids[p.key] = p.id.trim();
-    return { id: p.id.trim(), x, y, z };
+    return { id: p.id.trim(), x, y, z, role: p.role };
   });
   const observations = d.observations
     .filter((o) => o.pointKey in ids)
@@ -109,18 +115,87 @@ export function exportBody(d: TagDraft): { body?: { crsHeader: string; points: o
   return errors.length ? { errors } : { body: { crsHeader: d.crsHeader.trim(), points, observations }, errors };
 }
 
+// --- import ---------------------------------------------------------------------------------------
+
+const COLUMNS: Record<"id" | "x" | "y" | "z" | "role", string[]> = {
+  id: ["id", "name", "point", "point_id", "pointid", "label", "gcp"],
+  x: ["x", "e", "east", "easting", "lon", "long", "longitude"],
+  y: ["y", "n", "north", "northing", "lat", "latitude"],
+  z: ["z", "h", "height", "elevation", "elev", "alt", "altitude"],
+  role: ["role", "type"],
+};
+const isHeader = (line: string) => /^(epsg:\d+$|WGS84 UTM \d{1,2}[NS]$)/i.test(line) || line.includes("+proj");
+
+/**
+ * Adds the points of a file: a table with named columns, or gcp_list.txt / checkpoints.txt with their marks.
+ * Columns must have names, because surveyors write both X, Y and Y, X. Changes nothing when anything is wrong.
+ */
+export function importPoints(d: TagDraft, text: string, frames: string[], role: Role = "control"): { draft: TagDraft; added: number; errors: string[] } {
+  const lines = text.replace(/^\uFEFF/, "").split(/\r?\n/).map((l) => l.trim()).filter((l) => l && !l.startsWith("#"));
+  const errors: string[] = [];
+  const found: Array<Omit<TagPoint, "key"> & { marks: Array<Omit<TagObservation, "pointKey">> }> = [];
+  let crsHeader = d.crsHeader;
+  if (!lines.length) errors.push("The file is empty.");
+  else if (isHeader(lines[0])) {
+    if (d.crsHeader.trim() && d.crsHeader.trim() !== lines[0]) errors.push(`The file uses ${lines[0]}, but this list uses ${d.crsHeader.trim()}. All points need the same coordinate system.`);
+    crsHeader = lines[0];
+    const places = new Map<string, (typeof found)[number]>();
+    lines.slice(1).forEach((line, i) => {
+      const [x, y, z, px, py, frame, id] = line.split(/\s+/);
+      if (!frame || ![x, y, z, px, py].every((v) => Number.isFinite(Number(v)))) { errors.push(`Line ${i + 2} is not an observation.`); return; }
+      if (!frames.includes(frame)) { errors.push(`Line ${i + 2}: ${frame} is not one of this project's frames.`); return; }
+      const place = [x, y, z].map(Number).join(" ");
+      let point = places.get(place);
+      if (!point) { point = { id: id ?? `P${places.size + 1}`, x, y, z, role, marks: [] }; places.set(place, point); found.push(point); }
+      if (!point.marks.some((m) => m.frame === frame)) point.marks.push({ frame, px: Number(px), py: Number(py) });
+    });
+  } else {
+    const separator = [";", "\t", ","].find((s) => lines[0].includes(s)) ?? ",";
+    const cells = (line: string) => line.split(separator).map((c) => c.trim().replace(/^"(.*)"$/, "$1"));
+    const names = cells(lines[0]).map((c) => c.toLowerCase().replace(/\s*[[(].*$/, "").replace(/\s+/g, "_"));
+    const at = Object.fromEntries(Object.entries(COLUMNS).map(([key, known]) => [key, names.findIndex((n) => known.includes(n))])) as Record<keyof typeof COLUMNS, number>;
+    if ([at.id, at.x, at.y, at.z].includes(-1)) {
+      errors.push("The first line must name the columns: id, x (or easting, longitude), y (or northing, latitude) and z (or height).");
+    } else {
+      lines.slice(1).forEach((line, i) => {
+        const row = cells(line);
+        const [x, y, z] = [at.x, at.y, at.z].map((c) => (separator === "," ? row[c] ?? "" : (row[c] ?? "").replace(",", ".")));
+        if (![x, y, z].every((v) => v !== "" && Number.isFinite(Number(v)))) { errors.push(`Line ${i + 2}: X, Y and Z must be numbers.`); return; }
+        const kind = at.role < 0 ? "" : (row[at.role] ?? "").toLowerCase();
+        if (kind && !/^(control|gcp|check|checkpoint|check point)$/.test(kind)) { errors.push(`Line ${i + 2}: '${kind}' is neither control nor checkpoint.`); return; }
+        found.push({ id: (row[at.id] ?? "").replace(/\s+/g, "_"), x, y, z, role: kind ? (kind.startsWith("check") ? "checkpoint" : "control") : role, marks: [] });
+      });
+    }
+  }
+  const taken = new Set(d.points.map((p) => p.id.trim()));
+  for (const p of found) {
+    if (taken.has(p.id)) errors.push(`${p.id || "A point without a name"} is already in the list.`);
+    taken.add(p.id);
+  }
+  if (!errors.length && !found.length) errors.push("The file has no points.");
+  if (errors.length) return { draft: d, added: 0, errors: errors.length > 8 ? [...errors.slice(0, 8), `And ${errors.length - 8} more.`] : errors };
+  const points = found.map(({ marks: _, ...p }, i) => ({ ...p, key: `p${d.nextKey + i}` }));
+  const observations = found.flatMap((p, i) => p.marks.map((m) => ({ pointKey: `p${d.nextKey + i}`, ...m })));
+  return { draft: bump(d, { crsHeader, points: [...d.points, ...points], observations: [...d.observations, ...observations], nextKey: d.nextKey + found.length }), added: found.length, errors };
+}
+
 // --- export bookkeeping ---------------------------------------------------------------------------
 
-export type ExportResult = { ok: boolean; errors: string[]; warnings: string[]; summary: Record<string, any>; path: string | null };
-/** gcpPath: the file "Validate and continue" submits. taggerPath: set only while gcpPath is the tagger's current export. */
-export type Selection = { gcpPath: string; taggerPath: string | null };
+export type ExportResult = {
+  ok: boolean; errors: string[]; warnings: string[];
+  summary: Record<string, any>; path: string | null;
+  checkSummary?: Record<string, any> | null; checkPath?: string | null;
+};
+/** gcpPath and checkPath: the files "Validate and continue" submits, empty for none. fromTagger: they are the tagger's current export. */
+export type Selection = { gcpPath: string; checkPath: string; fromTagger: boolean };
+const NOTHING: Selection = { gcpPath: "", checkPath: "", fromTagger: false };
 
 /**
  * Ties each export to the draft revision it was built from. Only one request runs at a time, so the server
  * writes exports in order; a response for an older revision is dropped, never shown and never selected.
  */
 export class ExportSession {
-  sel: Selection = { gcpPath: "", taggerPath: null };
+  sel: Selection = NOTHING;
   result: ExportResult | null = null;
   errors: string[] = [];
   pending = false;
@@ -128,9 +203,9 @@ export class ExportSession {
 
   constructor(private post: (body: object) => Promise<ExportResult>, private onChange: () => void = () => {}) {}
 
-  /** The operator picked or typed a file themselves. */
-  chooseFile(path: string) {
-    this.sel = { gcpPath: path, taggerPath: null };
+  /** The operator picked or typed a file themselves. It never goes together with one the tagger made. */
+  chooseFile(path: string, role: Role = "control") {
+    this.sel = { ...(this.sel.fromTagger ? NOTHING : this.sel), [role === "control" ? "gcpPath" : "checkPath"]: path };
     this.onChange();
   }
 
@@ -139,7 +214,7 @@ export class ExportSession {
     this.revision = revision;
     this.result = null;
     this.errors = [];
-    if (this.sel.taggerPath !== null) this.sel = { gcpPath: this.sel.gcpPath === this.sel.taggerPath ? "" : this.sel.gcpPath, taggerPath: null };
+    if (this.sel.fromTagger) this.sel = NOTHING;
     this.onChange();
   }
 
@@ -165,19 +240,45 @@ export class ExportSession {
     this.pending = false;
     if (this.revision !== started) { this.onChange(); return "stale"; }
     this.result = res;
-    if (res.ok && res.path) {
+    if (res.ok) {
       // Auto-select only into an empty or tagger-owned selection: a file the operator chose (before or during) stays.
-      if (this.sel.gcpPath === "" || this.sel.taggerPath !== null) this.sel = { gcpPath: res.path, taggerPath: res.path };
-    } else if (this.sel.taggerPath !== null) {
-      // A failed export never leaves an earlier export selected.
-      this.sel = { gcpPath: this.sel.gcpPath === this.sel.taggerPath ? "" : this.sel.gcpPath, taggerPath: null };
+      if (this.sel.fromTagger || !(this.sel.gcpPath || this.sel.checkPath)) this.sel = { gcpPath: res.path ?? "", checkPath: res.checkPath ?? "", fromTagger: true };
+    } else if (this.sel.fromTagger) {
+      this.sel = NOTHING; // A failed export never leaves an earlier export selected.
     }
     this.onChange();
     return res.ok ? "ok" : "rejected";
   }
 }
 
-// shortcut: drafts live in memory for this app session only (lost when posEye closes); persist to the job folder in a later slice.
-const drafts = new Map<string, TagDraft>();
-export const loadDraft = (jobId: string): TagDraft => drafts.get(jobId) ?? emptyDraft();
-export const saveDraft = (jobId: string, d: TagDraft) => void drafts.set(jobId, d);
+/** Saves a draft shortly after each edit. One save runs at a time, so an older draft can never land on top of a newer one. */
+export class DraftSaver {
+  error: string | null = null;
+  private waiting: TagDraft | null = null;
+  private timer: ReturnType<typeof setTimeout> | undefined;
+  private running: Promise<void> | null = null;
+
+  constructor(private post: (draft: TagDraft) => Promise<unknown>, private onChange: () => void = () => {}, private delayMs = 400) {}
+
+  edit(draft: TagDraft) {
+    this.waiting = draft;
+    clearTimeout(this.timer);
+    this.timer = setTimeout(() => void this.flush(), this.delayMs);
+  }
+
+  /** Saves what is waiting now, for example when the tagger closes. */
+  flush(): Promise<void> {
+    clearTimeout(this.timer);
+    return (this.running ??= this.save().finally(() => { this.running = null; }));
+  }
+
+  private async save() {
+    while (this.waiting) {
+      const draft = this.waiting;
+      this.waiting = null;
+      let error: string | null = null;
+      try { await this.post(draft); } catch (e) { error = String(e instanceof Error ? e.message : e); }
+      if (error !== this.error) { this.error = error; this.onChange(); }
+    }
+  }
+}
