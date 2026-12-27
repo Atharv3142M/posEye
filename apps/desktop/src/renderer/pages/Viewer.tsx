@@ -10,7 +10,7 @@ import Measurements from "../components/Measurements";
 import { FEWEST, formatArea, formatLength, type Drawing, type Kind, type Measurement } from "../utils/measure";
 import { INTERVALS, defaultInterval } from "../utils/profile";
 import MapView, { type MapLayers, type MapPicture } from "../components/MapView";
-import ThreeViewer, { type MeasureResult, type ModelStats, type ModelLoadPhase, type ThreeViewerHandle } from "../components/ThreeViewer";
+import ThreeViewer, { type MeasureResult, type ModelStats, type ModelLoadPhase, type PointSelection, type ThreeViewerHandle } from "../components/ThreeViewer";
 import { useProject } from "../hooks/useProject";
 import { checkResult, shortStatement } from "../utils/checkpoints";
 import { comparisonRows, comparisonSummary, type Comparison } from "../utils/comparison";
@@ -198,6 +198,21 @@ function ProjectViewer({ id }: { id: string }) {
   const { job, error, refresh } = useProject(id);
   const [measuring, setMeasuring] = useState(false);
   const [layers, setLayers] = useState({ mesh: true, cloud: false, ortho: false });
+  const [clip, setClip] = useState<{ low: number; high: number } | null>(null);
+  const [selecting, setSelecting] = useState(false);
+  const [pointSel, setPointSel] = useState<PointSelection | null>(null);
+  // Saved camera views, kept per project in this browser; they hold scene coordinates from one model load.
+  type SavedView = { name: string; pos: [number, number, number]; target: [number, number, number] };
+  const viewsKey = `posEye.views.${id}`;
+  const [views, setViews] = useState<SavedView[]>([]);
+  useEffect(() => {
+    try { setViews(JSON.parse(localStorage.getItem(viewsKey) ?? "[]")); } catch { setViews([]); }
+  }, [viewsKey]);
+  const saveViews = (next: SavedView[]) => {
+    setViews(next);
+    try { localStorage.setItem(viewsKey, JSON.stringify(next)); } catch { /* storage full or off: the views last this session */ }
+  };
+  const [cloudProgress, setCloudProgress] = useState<{ shown: number; total: number } | null>(null);
   const [wireframe, setWireframe] = useState(false);
   const [coords, setCoords] = useState("—");
   const [measure, setMeasure] = useState<MeasureResult>(null);
@@ -467,7 +482,12 @@ function ProjectViewer({ id }: { id: string }) {
             reloadKey={reloadKey}
             modelTransform={job?.georeferencing?.modelTransform ?? null}
             meshVisible={layers.mesh}
-            cloudUrl={layers.cloud ? assetUrl("cloud.json") : null}
+            clip={clip}
+            selectMode={selecting}
+            onSelection={setPointSel}
+            cloudUrl={layers.cloud && !job?.assets?.laz ? assetUrl("cloud.json") : null}
+            cloudStreamUrl={layers.cloud && job?.assets?.laz && id ? `${apiBaseSync()}/jobs/${id}/cloud` : null}
+            onCloudProgress={(shown, total) => setCloudProgress({ shown, total })}
             cloudVisible={layers.cloud}
             measuring={measuring}
             wireframe={wireframe}
@@ -559,9 +579,64 @@ function ProjectViewer({ id }: { id: string }) {
               <h2>Layers</h2>
               <div className="stack" style={{ gap: 8 }}>
                 {layerRow("mesh", "3D model", job.hasModel)}
-                {layerRow("cloud", "Points", job.assets?.laz, "A random sample of the full LAZ cloud, not every point")}
+                {layerRow(
+                  "cloud",
+                  "Points",
+                  job.assets?.laz,
+                  cloudProgress ? `Showing ${cloudProgress.shown.toLocaleString()} of ${cloudProgress.total.toLocaleString()} points` : "Streams the full LAZ cloud by area"
+                )}
                 {layerRow("ortho", "Orthophoto", job.assets?.orthophoto, "Placed approximately under the model")}
               </div>
+              {size && job.hasModel && (
+                <div className="stack" style={{ gap: 8, marginTop: 12 }}>
+                  <label className="check">
+                    <input type="checkbox" checked={Boolean(clip)} onChange={(e) => setClip(e.target.checked ? { low: 0, high: size.y } : null)} />
+                    <span>Clip heights<small>Hides the model and the points outside a height band</small></span>
+                  </label>
+                  {clip && (
+                    <>
+                      <label style={{ display: "grid", gap: 4 }}>
+                        <span>Lowest: {clip.low.toFixed(1)} {unit}</span>
+                        <input type="range" min={0} max={size.y} step={size.y / 200} value={clip.low} onChange={(e) => setClip({ ...clip, low: Math.min(Number(e.target.value), clip.high) })} />
+                      </label>
+                      <label style={{ display: "grid", gap: 4 }}>
+                        <span>Highest: {clip.high.toFixed(1)} {unit}</span>
+                        <input type="range" min={0} max={size.y} step={size.y / 200} value={clip.high} onChange={(e) => setClip({ ...clip, high: Math.max(Number(e.target.value), clip.low) })} />
+                      </label>
+                    </>
+                  )}
+                </div>
+              )}
+              {job.hasModel && layers.cloud && (
+                <div className="stack" style={{ gap: 8, marginTop: 12 }}>
+                  <Button variant={selecting ? "primary" : "ghost"} aria-pressed={selecting} onClick={() => { setSelecting(!selecting); setPointSel(null); }}>
+                    {selecting ? "Stop selecting" : "Select points"}
+                  </Button>
+                  {selecting && <p className="muted">Drag a box over the points. Clipped points are not selected.</p>}
+                  {pointSel && (
+                    <p>
+                      {pointSel.count === 0
+                        ? "No points in that box."
+                        : `${pointSel.count.toLocaleString()} points, ${pointSel.size.x.toFixed(1)} by ${pointSel.size.z.toFixed(1)} ${unit} across, ${pointSel.heights.low.toFixed(1)} to ${pointSel.heights.high.toFixed(1)} ${unit} above the model base.`}
+                      {" "}<Button variant="ghost" onClick={() => setPointSel(null)}>Clear selection</Button>
+                    </p>
+                  )}
+                </div>
+              )}
+              {job.hasModel && (
+                <div className="stack" style={{ gap: 8, marginTop: 12 }}>
+                  <Button onClick={() => {
+                    const view = viewer.current?.getView();
+                    if (view) saveViews([...views, { name: `View ${views.length + 1}`, pos: view.pos, target: view.target }]);
+                  }}>Save this view</Button>
+                  {views.map((v, i) => (
+                    <div key={`${v.name}-${i}`} style={{ display: "flex", gap: 8, alignItems: "center" }}>
+                      <Button variant="ghost" onClick={() => viewer.current?.setView(v)}>{v.name}</Button>
+                      <Button variant="ghost" onClick={() => saveViews(views.filter((_, j) => j !== i))} aria-label={`Remove ${v.name}`}>Remove</Button>
+                    </div>
+                  ))}
+                </div>
+              )}
             </section>
             {shift && map && <SelectionSection jobId={id} map={map} selected={selection} onSelect={setSelection} hint="Step through them to look from each camera, or double-click the model to go to a place. The map shows the same one." />}
             {job.hasModel && <section className="section">

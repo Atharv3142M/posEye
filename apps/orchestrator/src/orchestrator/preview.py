@@ -94,8 +94,8 @@ def _laz_preview(work_dir: Path, laz: Path, offset: list[float] | None, limit: i
 
     data: dict[str, object] = {"count": len(xyz), "total": total, "positions": xyz.astype(np.float32).ravel().tolist()}
     if rgb is not None:
-        # LAS stores colours as 16-bit values in every point format.
-        data["colors"] = (rgb / 65535.0).astype(np.float32).ravel().tolist()
+        # The engine writes 8-bit colours, so the scale follows the data; a 16-bit file goes up to 65535.
+        data["colors"] = (rgb / (255.0 if rgb.max() <= 255 else 65535.0)).astype(np.float32).ravel().tolist()
     cache.write_text(json.dumps(data), encoding="utf-8")
     return cache
 

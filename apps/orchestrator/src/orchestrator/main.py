@@ -1158,6 +1158,35 @@ def delete_job(job_id: str) -> dict:
 
 
 
+@app.get("/jobs/{job_id}/cloud/hierarchy", dependencies=[Depends(verify_api_token)])
+def cloud_hierarchy(job_id: str) -> JSONResponse:
+    from orchestrator.copc import copc_file, hierarchy
+
+    job = store.get(job_id)
+    if not job:
+        raise HTTPException(404, "Unknown job")
+    path = copc_file(job.work_dir, job.work_dir / "odm")
+    if path is None:
+        raise HTTPException(404, "No point cloud in this project")
+    return JSONResponse(hierarchy(path))
+
+
+@app.get("/jobs/{job_id}/cloud/{d}/{x}/{y}/{z}", dependencies=[Depends(verify_api_token)])
+def cloud_node(job_id: str, d: int, x: int, y: int, z: int) -> Response:
+    from orchestrator.copc import MAX_DEPTH, copc_file, node_bytes
+
+    job = store.get(job_id)
+    if not job:
+        raise HTTPException(404, "Unknown job")
+    if not (0 <= d <= MAX_DEPTH and all(0 <= v < 2**d for v in (x, y, z))):
+        raise HTTPException(404, "No such node")
+    path = copc_file(job.work_dir, job.work_dir / "odm")
+    blob = node_bytes(path, (d, x, y, z)) if path else None
+    if blob is None:
+        raise HTTPException(404, "No points in this node")
+    return Response(blob, media_type="application/octet-stream")
+
+
 @app.get("/jobs/{job_id}/assets/{asset}", dependencies=[Depends(verify_api_token)])
 
 def job_asset(job_id: str, asset: str) -> Response:
