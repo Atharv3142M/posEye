@@ -92,6 +92,8 @@ export default function MapView({ jobId, data, layers, selected, fitKey, onSelec
     return () => { layer.remove(); };
   }, [map, data, jobId, layers.picture, attempt]);
 
+  useEffect(() => setTileError(false), [layers.picture]);
+
   useEffect(() => {
     const { picture, shaded } = layers;
     const area = picture === "dsm" || picture === "dtm" ? data.heights[picture] : null;

@@ -28,9 +28,12 @@ Choose **Surface heights** or **Ground heights** under Picture. Click any place 
 - **Read-outs are exact.** They are the values stored in that cell of the exported GeoTIFF. The coloured picture is only for looking at: zoomed out, one screen pixel is the average of the cells it covers.
 - **Colours** run from the 2nd to the 98th percentile, so that a few stray points do not squeeze everything else into one colour. Heights outside take the colours at the ends, which is what ≤ and ≥ in the legend mean. Both layers share one range, so a colour means the same height in both.
 - **Shading** uses light from the north-west, 45° up, with heights not exaggerated. Level ground keeps exactly the colour of the legend; slopes towards the light are lighter and slopes away from it darker. It is worked out at the zoom on screen, so fine texture appears as you zoom in.
-- **Empty cells** stay clear, have no height and cast no shadow. But the engine closes most gaps itself, also under trees and buildings, by blending in the heights around them. **Its files do not mark which cells were filled in**, so posEye cannot show that.
+- **Empty cells** stay clear, have no height and cast no shadow. But the engine closes most gaps itself, also under trees and buildings, by blending in the heights around them. **Its files do not mark which cells were filled in**, so posEye cannot show that. With shading on, smooth patches with straight edges, common on water, are usually filled in.
 - **Ground heights are an estimate.** The engine decides by shape which points are ground. Steep slopes, walls and low plants can end up on the wrong side.
 - **What zero means.** With ground control points, heights follow the height system of those points. With drone GPS, they rest on the altitude the drone recorded, whose height system is not named and which can be off by tens of metres. Without a recorded altitude they are not elevations at all. The inspector says which of these applies. Differences within one project do not depend on it, but they have not been checked against surveyed heights either.
+
+![Orthophoto, surface heights and ground heights of the same bridge](screenshots/1.2/map-heights.jpg)
+*The same place as orthophoto, surface and ground. The bridge and the bushes are gone from the ground heights. The patches with straight edges are the river, where the engine found few points and filled in the rest. First 25 s of Path5 (CC BY 4.0) at Balanced, with a DTM.*
 
 posEye leaves a height file out, and says why, when it has no position, is rotated, uses another coordinate system than the project, does not mark its empty cells, or uses a coordinate system that is not in metres.
 

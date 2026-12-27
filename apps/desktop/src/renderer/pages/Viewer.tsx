@@ -87,7 +87,7 @@ function HeightFacts({ jobId, at }: { jobId: string; at: XY }) {
     <>
       {dsm != null && <><dt>Surface</dt><dd>{dsm.toFixed(2)} m</dd></>}
       {dtm != null && <><dt>Ground</dt><dd>{dtm.toFixed(2)} m</dd></>}
-      {dsm != null && dtm != null && <><dt>Surface above ground</dt><dd>{(dsm - dtm).toFixed(2)} m</dd></>}
+      {dsm != null && dtm != null && <><dt>Above ground</dt><dd>{(dsm - dtm).toFixed(2)} m</dd></>}
     </>
   );
 }
@@ -166,6 +166,7 @@ function MapInspector({ jobId, map, pictures, rows, selected, onSelect, control 
         <div className="stack muted" style={{ gap: 6 }}>
           <p>{control ? "The orthophoto and cameras were placed with ground control points. Their accuracy was not checked independently." : "Everything here is placed with the drone’s own GPS, which can be metres off. It has not been checked against surveyed points."}</p>
           {(map.heights.dsm || map.heights.dtm) && <p>{heightStatement(map.heights, control)}</p>}
+          {(map.heights.dsm || map.heights.dtm) && <p>The engine fills gaps by itself, for example on water, and does not mark them. Smooth patches with straight edges are usually such places.</p>}
           {map.heights.dtm && <p>The engine decides by shape which points are ground, and fills in the ground below trees and buildings from what lies around them.</p>}
           {offsets && <p>Cameras lie {offsets.medianM.toFixed(2)} m from their GPS position in the middle case, {offsets.maxM.toFixed(2)} m at most. This compares two estimates and is not accuracy. One part of the flight far off the path can mean a bent model.</p>}
         </div>
