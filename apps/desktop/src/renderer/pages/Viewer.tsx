@@ -330,6 +330,7 @@ function ProjectViewer({ id }: { id: string }) {
     { label: "Surface elevation", type: "DSM", file: "dsm.tif", name: `${name}_dsm.tif`, made: job?.assets?.dsm },
     { label: "Terrain elevation", type: "DTM", file: "dtm.tif", name: `${name}_dtm.tif`, made: job?.assets?.dtm },
     { label: "Quality report", type: "PDF", file: "report.pdf", name: `${name}_report.pdf`, made: job?.assets?.report },
+    { label: "Quality summary", type: "HTML", file: "quality-report.html", name: `${name}_quality.html`, made: job?.hasModel },
     { label: "Project record", type: "JSON", file: "manifest.json", name: `${name}_manifest.json`, made: Boolean(job) },
   ];
 
