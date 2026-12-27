@@ -23,7 +23,7 @@ VSVersionInfo(
             StringStruct('LegalCopyright', 'Copyright (C) 2026 posEye Authors'),
             StringStruct('OriginalFilename', 'posEye.Orchestrator.exe'),
             StringStruct('ProductName', 'posEye'),
-            StringStruct('ProductVersion', '1.0.0-rc.1')
+            StringStruct('ProductVersion', '1.0.0')
           ]
         )
       ]
