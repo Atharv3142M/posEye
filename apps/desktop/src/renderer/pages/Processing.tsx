@@ -90,7 +90,7 @@ function GcpPanel({ jobId, onSubmitted }: { jobId: string; onSubmitted: () => vo
       </div>
       {tagging && staged && <GcpTagger jobId={jobId} frames={staged.frames} session={session} />}
       {(gcpPath || checkPath) && (
-        <dl className="facts" style={{ marginTop: 10 }}>
+        <dl className="facts" style={{ marginTop: 10, alignItems: "baseline" }}>
           {FILES.map(({ role, label }) => {
             const path = role === "control" ? gcpPath : checkPath;
             return (

@@ -148,7 +148,7 @@ function Tagger({ jobId, frames, session, draft: saved, note }: Props & { draft:
                 {(["x", "y", "z"] as const).map((k) => (
                   <td key={k}><input type="text" inputMode="decimal" value={p[k]} size={12} onChange={(e) => setDraft(updatePoint(draft, p.key, k, e.target.value))} aria-label={`${label} ${k.toUpperCase()}`} /></td>
                 ))}
-                <td className={(counts[p.key] ?? 0) < 3 ? "warn" : undefined}>{counts[p.key] ?? 0} of 3</td>
+                <td className={(counts[p.key] ?? 0) < 3 ? "warn" : undefined}>{(counts[p.key] ?? 0) < 3 ? `${counts[p.key] ?? 0} of 3` : counts[p.key]}</td>
                 <td><Button variant="ghost" onClick={() => { setDraft(deletePoint(draft, p.key)); if (selected === p.key) setSelected(null); }} aria-label={`Delete ${label}`}>Delete</Button></td>
               </tr>
             );
@@ -160,7 +160,7 @@ function Tagger({ jobId, frames, session, draft: saved, note }: Props & { draft:
       )}
       <div className="row">
         <Button onClick={() => { const { draft: next, key } = addPoint(draft); setDraft(next); setSelected(key); }}>Add point</Button>
-        <label className="btn btn-default file-button">
+        <label className="btn btn-secondary file-button">
           Import points
           <input type="file" accept=".csv,.txt" onChange={(e) => void importFile(e)} />
         </label>
@@ -211,7 +211,7 @@ function Tagger({ jobId, frames, session, draft: saved, note }: Props & { draft:
 
       <div className="row" style={{ marginTop: 10 }}>
         <Button variant="primary" disabled={session.pending} onClick={() => void session.export(draft)}>{session.pending ? "Exporting…" : "Export points"}</Button>
-        <span>{draft.observations.length} observations of {draft.points.length} points on {markedFrames.size} frames</span>
+        <span>{draft.observations.length} marks on {draft.points.length} points on {markedFrames.size} frames</span>
       </div>
       {errors.length > 0 && (
         <ul role="alert" className="danger" style={{ marginTop: 8 }}>{errors.map((m, i) => <li key={i}>{m}</li>)}</ul>

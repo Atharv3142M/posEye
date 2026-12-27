@@ -64,12 +64,23 @@ function geoTiff(level) {
   return Buffer.concat([head, pixels, index, ...extra]);
 }
 
-const RESULT = zip({
+// Cameras 40 m above the ground at 500 m, looking straight down with north up, 0.5 m apart from west to east.
+const WIDTH = 640, HEIGHT = 480, CAMERAS = Array.from({ length: 60 }, (_, i) => ({ name: `image_${String(i + 1).padStart(6, "0")}.jpg`, x: 649180 + i * 0.5, y: 5318237, z: 540 }));
+/** The pixel where a camera sees a place. */
+const seen = (camera, [x, y, z]) => [x - camera.x, camera.y - y].map((d, i) => (d / (camera.z - z)) * WIDTH + [WIDTH, HEIGHT][i] / 2 - 0.5);
+
+/** What the engine returns for the frames it got. */
+const result = (sent) => zip({
   "odm_orthophoto/odm_orthophoto.tif": geoTiff(),
   "odm_dem/dsm.tif": geoTiff(512.5),
   "odm_texturing/odm_textured_model_geo.obj": "v 0 0 0\nv 9 0 0\nv 9 9 1\nv 0 9 0\nf 1 2 3\nf 1 3 4\n",
   "odm_georeferencing/coords.txt": "WGS84 UTM 32N\n649185 5318233\n",
   "odm_georeferencing/proj.txt": "+proj=utm +zone=32 +datum=WGS84 +units=m +no_defs",
+  "cameras.json": JSON.stringify({ "stand-in": { projection_type: "perspective", width: WIDTH, height: HEIGHT, focal: 1, k1: 0, k2: 0 } }),
+  "odm_report/shots.geojson": JSON.stringify({ type: "FeatureCollection", features: CAMERAS.filter((c) => sent.includes(c.name)).map((c) => ({
+    type: "Feature", properties: { filename: c.name, camera: "v2 stand-in", width: WIDTH, height: HEIGHT, translation: [c.x, c.y, c.z], rotation: [Math.PI, 0, 0] },
+    geometry: null,
+  })) }),
 });
 
 /** Speaks as much of NodeODM 3.6.2 as posEye uses. Tasks run until finish() is called. */
@@ -85,10 +96,10 @@ async function startEngine(port = 3000) {
     if (req.url === "/info") return json({ version: "3.6.2", engine: "stand-in", engineVersion: "none", taskQueueCount: 0 });
     if (b === "init") {
       const uuid = `task-${tasks.size + 1}`;
-      tasks.set(uuid, { images: 0, cancelled: false });
+      tasks.set(uuid, { images: 0, cancelled: false, sent: "" });
       return json({ uuid });
     }
-    if (b === "upload") { tasks.get(c).images += body.split('name="images"').length - 1; return json({ success: true }); }
+    if (b === "upload") { tasks.get(c).images += body.split('name="images"').length - 1; tasks.get(c).sent += body.match(/filename="[^"]*"/g)?.join(" "); return json({ success: true }); }
     if (b === "commit") return json({ uuid: c });
     if (a === "cancel") {
       const task = tasks.get(/task-\d+/.exec(body)?.[0]);
@@ -99,7 +110,7 @@ async function startEngine(port = 3000) {
     if (!task) return json({ error: `${a} not found` });
     if (b === "info") return json({ uuid: a, status: { code: task.cancelled ? 50 : done ? 40 : 20 }, progress: done ? 100 : 40, options: [] });
     if (b === "output") return json([]);
-    if (b === "download") return res.end(RESULT);
+    if (b === "download") return res.end(result(task.sent));
     res.statusCode = 404;
     res.end();
   });
@@ -201,6 +212,33 @@ async function checkResume({ launch, ffmpeg, folder, until, enginePort = 3000 })
     await until("the selected frame beside the 3D model", 60000, () => app.evaluate(
       `!document.querySelector(".map") && document.querySelector(".inspector")?.innerText.includes(${JSON.stringify(map.frames[0].name)})`));
     console.log("the frame selected on the map is selected in the 3D view");
+
+    const c = await api("POST", "/jobs", { videoPath: video, srtPath: srt, preset: "low", name: "checked", pauseForGcp: true });
+    await reached(c.id, "awaiting_gcp");
+    // Each point is surveyed 0.1 m east, 0.2 m south and 0.3 m below where the cameras see it.
+    const targets = [[649182, 5318239, 500], [649185, 5318234, 501]];
+    const { frames } = await api("GET", `/jobs/${c.id}/frames`), marked = CAMERAS.slice(0, 6);
+    assert.ok(marked.every((m) => frames.some((f) => f.name === m.name && f.width === WIDTH && f.height === HEIGHT)), JSON.stringify(frames));
+    const exported = await api("POST", `/jobs/${c.id}/gcp/export`, {
+      crsHeader: "EPSG:32632",
+      points: targets.map(([x, y, z], i) => ({ id: `CHECK${i + 1}`, x: x + 0.1, y: y - 0.2, z: z - 0.3, role: "checkpoint" })),
+      observations: targets.flatMap((t, i) => marked.map((m) => { const [px, py] = seen(m, t); return { pointId: `CHECK${i + 1}`, frame: m.name, px, py }; })),
+    });
+    assert.ok(exported.ok && exported.path === null && exported.checkPath, JSON.stringify(exported));
+    await api("POST", `/jobs/${c.id}/gcp`, { gcpPath: "", checkPath: exported.checkPath });
+    const checked = await reached(c.id, "ready");
+    const sent = [...engine.tasks.values()].at(-1);
+    assert.equal(sent.images, checked.frameCount, "only the frames were sent");
+    assert.doesNotMatch(sent.sent, /\.txt/, "the engine did not get the checkpoints");
+    for (const p of checked.accuracy.checkpointReport.points) {
+      assert.ok([p.dx + 0.1, p.dy - 0.2, p.dz - 0.3].every((d) => Math.abs(d) < 0.005), JSON.stringify(p));
+    }
+    assert.equal(checked.accuracy.checkpoints.count, 2);
+    await app.evaluate(`location.hash = "#/viewer/${c.id}"`);
+    await until("the error at the checkpoints beside the model", 60000, () => app.evaluate(
+      `/Error at checkpoints[\\s\\S]*0\\.37 m[\\s\\S]*CHECK2/.test(document.querySelector(".inspector")?.innerText)`));
+    await api("DELETE", `/jobs/${c.id}`);
+    console.log("two checkpoints were kept from the engine and their known error was measured");
 
     for (const [j, from] of [[a, "engine"], [b, "queue"]]) {
       const record = await api("GET", `/jobs/${j.id}/assets/manifest.json`);

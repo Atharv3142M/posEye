@@ -910,8 +910,7 @@ class JobStore:
             job,
             "awaiting_gcp",
             36.0,
-            f"Paused: {job.frame_count} frames staged. Prepare gcp_list.txt against these exact frame "
-            "names, then submit it to continue.",
+            f"Paused: {job.frame_count} frames ready. Mark the surveyed points on them, then submit the points to continue.",
         )
 
     def _submit_staged_with_gcp(self, job: Job, _start: float) -> None:

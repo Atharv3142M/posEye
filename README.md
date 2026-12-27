@@ -241,9 +241,10 @@ posEye has **not** been checked against independently surveyed points, so no acc
 | Video + SRT, ordinary drone GPS | Metres, approximate | Position is only as good as the drone's GPS, typically off by metres. Distances are estimates. |
 | Video + SRT, RTK/PPK drone | Metres, approximate | posEye does not read RTK fix status from the SRT, so it treats this like ordinary GPS. |
 | Video only | Model units | Shape only. No real-world size or position. |
-| Ground control points (experimental) | Metres, fitted to your points | The reported error shows how well the model fits the points you gave it. It is not an accuracy check. |
+| Ground control points (experimental) | Metres, fitted to your points | The reported fit shows how well the model matches the points you gave it. It is not an accuracy check. |
+| Checkpoints (experimental), with either of the above | Unchanged | The measured error at surveyed points the engine did not get. |
 
-- **Independent accuracy** needs surveyed checkpoints that were *not* used in the reconstruction. posEye reports checkpoint accuracy as unavailable.
+- **Independent accuracy** needs surveyed checkpoints that were *not* used in the reconstruction. Mark points as checkpoints and posEye keeps them from the engine and measures the model against them. The result holds for that model near those points. See [how it is measured](Docs/GEOREFERENCING_AND_ACCURACY.md#54-checking-a-model-against-independent-points).
 - **Altitude** is the drone's reported absolute altitude. Its vertical datum is not stated in the SRT, so do not treat heights as mean-sea-level or ellipsoidal without checking. Takeoff-relative altitude is never used as absolute. Many older drones, and the Mavic Air 2 and Air 2S, record only that; the model then has no real elevations, and posEye says so before you start.
 - **Not for surveying:** do not use the results for boundaries, engineering sign-off or anything where a wrong distance causes harm.
 
