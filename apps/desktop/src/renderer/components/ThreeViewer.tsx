@@ -33,13 +33,16 @@ import { apiTokenSync } from "../api";
 import { toast } from "./Toast";
 import {
   extractCesiumRtcCenter,
+  lookDirection,
   scenePointToSource,
   shouldApplyZUpToYUp,
+  sourceToScene,
   type ModelTransform,
   type Vec3Tuple,
 } from "../utils/coords";
 import { FIT_DIRECTION, fitDistance } from "../utils/framing";
 import { resolveDracoDecoderPath } from "../utils/draco";
+import { formatPosition, type ViewTarget, type XY } from "../utils/map";
 
 export type MeasureResult = {
   distance: number;
@@ -75,6 +78,11 @@ export interface ThreeViewerHandle {
   resetCamera: () => void;
   clearMeasurements: () => void;
   takeScreenshot: () => string | null;
+  /** Centre of the model in its own coordinates, or null when its axes are not east, north and up. */
+  modelCentre: () => XY | null;
+  /** Moves the view to a place given in the project's coordinates and marks it. False when the model does not reach it. */
+  show: (target: ViewTarget) => boolean;
+  clearMark: () => void;
   requestRender: () => void;
 }
 
@@ -90,6 +98,10 @@ interface ThreeViewerProps {
   showOrtho?: boolean;
   orthoUrl?: string | null;
   modelReady?: boolean;
+  /** What to add to the model's coordinates to get the project's, once known. */
+  shift?: XY | null;
+  unit?: string;
+  onPick?: (at: XY, height: number) => void;
   onCoords: (text: string) => void;
   onMeasure: (result: MeasureResult) => void;
   onStats?: (stats: ModelStats) => void;
@@ -115,6 +127,9 @@ const ThreeViewer = forwardRef<ThreeViewerHandle, ThreeViewerProps>(function Thr
     showOrtho = false,
     orthoUrl = null,
     modelReady = false,
+    shift = null,
+    unit = "metre",
+    onPick,
     onCoords,
     onMeasure,
     onStats,
@@ -133,6 +148,7 @@ const ThreeViewer = forwardRef<ThreeViewerHandle, ThreeViewerProps>(function Thr
   const cloudGroupRef = useRef<Group | null>(null);
   const measuresRef = useRef<Group | null>(null);
   const hoverMarkerRef = useRef<Mesh | null>(null);
+  const markRef = useRef<Mesh | null>(null);
   const modelOffsetRef = useRef<Vector3>(new Vector3(0, 0, 0));
   const modelOriginRef = useRef<Vec3Tuple | null>(null);
   const isZUpToYUpRef = useRef<boolean>(false);
@@ -175,8 +191,10 @@ const ThreeViewer = forwardRef<ThreeViewerHandle, ThreeViewerProps>(function Thr
     onLoadError,
   };
 
-  const interactionCallbacksRef = useRef({ onCoords, onMeasure });
-  interactionCallbacksRef.current = { onCoords, onMeasure };
+  const interactionCallbacksRef = useRef({ onCoords, onMeasure, onPick });
+  interactionCallbacksRef.current = { onCoords, onMeasure, onPick };
+  const placeRef = useRef({ shift, unit });
+  placeRef.current = { shift, unit };
 
   // Multi-segment measurement: accumulate picks
   const picksRef = useRef<Vector3[]>([]);
@@ -272,7 +290,58 @@ const ThreeViewer = forwardRef<ThreeViewerHandle, ThreeViewerProps>(function Thr
     requestRenderRef.current();
   };
 
+  const mark = (at: Vector3 | null) => {
+    if (!markRef.current) return;
+    markRef.current.visible = at !== null;
+    if (at) markRef.current.position.copy(at);
+    markRef.current.scale.setScalar(markerSizeRef.current * 0.4);
+    requestRenderRef.current();
+  };
+
+  const doShow = (target: ViewTarget): boolean => {
+    const camera = cameraRef.current;
+    const controls = controlsRef.current;
+    const { shift } = placeRef.current;
+    if (!camera || !controls || !shift || !cachedMeshesRef.current.length) return false;
+    const box = new Box3().setFromObject(rootRef.current!);
+    const reach = box.getSize(new Vector3()).length();
+    const hit = (from: Vector3, direction: Vector3) => new Raycaster(from, direction).intersectObjects(cachedMeshesRef.current, false)[0]?.point;
+    // Use up what is left of a drag now, or it would push the view away from the place.
+    controls.enableDamping = false;
+    controls.update();
+    controls.enableDamping = true;
+    const source = { x: target.at[0] - shift[0], y: target.at[1] - shift[1], z: target.height ?? 0 };
+    const { x, y, z } = sourceToScene(source, modelOffsetRef.current, modelOriginRef.current);
+    const at = new Vector3(x, y, z);
+
+    if (target.headingDeg != null && target.pitchDeg != null) {
+      const { x: dx, y: dy, z: dz } = lookDirection(target.headingDeg, target.pitchDeg);
+      const direction = new Vector3(dx, dy, dz);
+      camera.position.copy(at);
+      controls.target.copy(hit(at, direction) ?? at.clone().addScaledVector(direction, reach / 8));
+    } else {
+      if (target.height == null) {
+        const ground = hit(new Vector3(x, box.max.y + 1, z), new Vector3(0, -1, 0));
+        if (!ground) return false;
+        at.copy(ground);
+      }
+      const back = camera.position.clone().sub(controls.target);
+      controls.target.copy(at);
+      camera.position.copy(at).add(back.setLength(Math.min(back.length(), reach / 6)));
+    }
+    controls.update();
+    mark(at);
+    return true;
+  };
+
   useImperativeHandle(ref, () => ({
+    modelCentre: () => {
+      if (!isZUpToYUpRef.current || !cachedMeshesRef.current.length) return null;
+      const centre = toWorldVector(new Vector3());
+      return [centre.x, centre.y];
+    },
+    show: doShow,
+    clearMark: () => mark(null),
     resetCamera: doResetCamera,
     clearMeasurements: doClearMeasurements,
     requestRender: () => requestRenderRef.current(),
@@ -367,6 +436,13 @@ const ThreeViewer = forwardRef<ThreeViewerHandle, ThreeViewerProps>(function Thr
     scene.add(hoverMarker);
     hoverMarkerRef.current = hoverMarker;
 
+    // Drawn over the terrain. Invisible from inside, so it does not cover the view from a frame's camera.
+    const markMesh = new Mesh(new SphereGeometry(1, 20, 20), new MeshBasicMaterial({ color: ACCENT, depthTest: false }));
+    markMesh.visible = false;
+    markMesh.renderOrder = 1; // after the model, which is added later
+    scene.add(markMesh);
+    markRef.current = markMesh;
+
     const raycaster = new Raycaster();
     const pointer = new Vector2();
 
@@ -443,8 +519,10 @@ const ThreeViewer = forwardRef<ThreeViewerHandle, ThreeViewerProps>(function Thr
         const p = hit.point;
         const worldP = toWorldVector(p);
 
-        const label =
-          isZUpToYUpRef.current || modelOriginRef.current
+        const { shift, unit } = placeRef.current;
+        const label = shift
+          ? `${formatPosition([worldP.x + shift[0], worldP.y + shift[1]], unit)}, H\u00a0${worldP.z.toFixed(2)}`
+          : isZUpToYUpRef.current || modelOriginRef.current
             ? `E: ${worldP.x.toFixed(2)}  N: ${worldP.y.toFixed(2)}  H: ${worldP.z.toFixed(2)}`
             : `X: ${worldP.x.toFixed(2)}  Y: ${worldP.y.toFixed(2)}  Z: ${worldP.z.toFixed(2)}`;
         interactionCallbacksRef.current.onCoords(label);
@@ -525,6 +603,19 @@ const ThreeViewer = forwardRef<ThreeViewerHandle, ThreeViewerProps>(function Thr
       requestRender();
     };
 
+    const onDoubleClick = (ev: MouseEvent) => {
+      const { shift } = placeRef.current;
+      if (!shift || measuringRef.current || !meshVisibleRef.current) return;
+      const rect = canvas.getBoundingClientRect();
+      pointer.set(((ev.clientX - rect.left) / rect.width) * 2 - 1, 1 - ((ev.clientY - rect.top) / rect.height) * 2);
+      raycaster.setFromCamera(pointer, camera);
+      const hit = raycaster.intersectObjects(cachedMeshesRef.current, false)[0];
+      if (!hit) return;
+      const at = toWorldVector(hit.point);
+      interactionCallbacksRef.current.onPick?.([at.x + shift[0], at.y + shift[1]], at.z);
+    };
+
+    canvas.addEventListener("dblclick", onDoubleClick);
     canvas.addEventListener("pointermove", onPointerMove);
     canvas.addEventListener("pointerdown", onPointerDown);
     canvas.addEventListener("pointerup", onPointerUp);
@@ -555,6 +646,7 @@ const ThreeViewer = forwardRef<ThreeViewerHandle, ThreeViewerProps>(function Thr
     requestRender();
 
     return () => {
+      canvas.removeEventListener("dblclick", onDoubleClick);
       canvas.removeEventListener("pointermove", onPointerMove);
       canvas.removeEventListener("pointerdown", onPointerDown);
       canvas.removeEventListener("pointerup", onPointerUp);
@@ -569,6 +661,7 @@ const ThreeViewer = forwardRef<ThreeViewerHandle, ThreeViewerProps>(function Thr
       disposeObjectTree(measures);
       disposeObjectTree(orthoGroup);
       disposeObjectTree(hoverMarker);
+      disposeObjectTree(markMesh);
       controls.dispose();
       controlsRef.current = null;
       renderer.dispose();
@@ -744,6 +837,7 @@ const ThreeViewer = forwardRef<ThreeViewerHandle, ThreeViewerProps>(function Thr
       disposeObjectTree(measuresRef.current);
       measuresRef.current.clear();
     }
+    if (markRef.current) markRef.current.visible = false;
     picksRef.current = [];
     totalDistRef.current = 0;
     modelOffsetRef.current.set(0, 0, 0);

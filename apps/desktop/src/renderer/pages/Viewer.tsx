@@ -8,7 +8,7 @@ import MapView, { type MapLayers } from "../components/MapView";
 import ThreeViewer, { type MeasureResult, type ModelStats, type ModelLoadPhase, type ThreeViewerHandle } from "../components/ThreeViewer";
 import { useProject } from "../hooks/useProject";
 import { comparisonRows, comparisonSummary, type Comparison } from "../utils/comparison";
-import { formatPixelSize, formatPosition, framePosition, northStatement, stepFrame, type MapData } from "../utils/map";
+import { formatDirection, formatPixelSize, formatPosition, framePosition, modelShift, northStatement, stepFrame, viewTarget, type MapData, type Selection, type XY } from "../utils/map";
 import { QUALITY } from "../utils/stages";
 
 const LOADING: Partial<Record<ModelLoadPhase, string>> = {
@@ -69,37 +69,53 @@ function RepeatCheck({ job }: { job: Job }) {
   );
 }
 
-type MapInspectorProps = { map: MapData; rows: ReactNode; selected: string | null; onSelect: (name: string | null) => void; control: boolean };
+type SelectionProps = { map: MapData; selected: Selection | null; onSelect: (selection: Selection | null) => void };
+
+/** The frame or place selected on the map and in the 3D view. */
+function SelectionSection({ map, selected, onSelect, hint }: SelectionProps & { hint: string }) {
+  const { crs, frames } = map;
+  const name = selected && "frame" in selected ? selected.frame : null;
+  const frame = frames.find((f) => f.name === name);
+  const drawn = frames.some(framePosition);
+  const placed = frames.filter((f) => f.solved).length;
+  const step = (by: 1 | -1) => { const next = stepFrame(frames, name, by); if (next) onSelect({ frame: next }); };
+  return (
+    <section className="section">
+      <h2>{selected && "at" in selected ? "Place" : "Frame"}</h2>
+      <div className="row" style={{ marginBottom: 8 }}>
+        <Button disabled={!drawn} onClick={() => step(-1)} title="Previous frame">Previous</Button>
+        <Button disabled={!drawn} onClick={() => step(1)} title="Next frame">Next</Button>
+        <Button variant="ghost" disabled={!selected} onClick={() => onSelect(null)}>Clear</Button>
+      </div>
+      <div aria-live="polite">
+        {!selected && <p className="muted">{placed ? `${placed} of ${frames.length} frames were placed by the engine.` : "The engine reported no camera positions."} {hint}</p>}
+        {selected && "at" in selected && <dl className="facts"><dt>Position</dt><dd>{formatPosition(selected.at, crs.unit)}</dd></dl>}
+        {frame && (
+          <dl className="facts">
+            <dt>File</dt><dd>{frame.name}</dd>
+            {frame.timeS != null && <><dt>Video time</dt><dd>{frame.timeS.toFixed(1)} s</dd></>}
+            <dt>Camera</dt><dd>{frame.solved ? formatPosition(frame.solved, crs.unit) : "Not placed by the engine"}</dd>
+            {frame.headingDeg != null && frame.pitchDeg != null && <><dt>Looks</dt><dd>{formatDirection(frame.headingDeg, frame.pitchDeg)}</dd></>}
+            <dt>Drone GPS</dt><dd>{frame.gps ? formatPosition(frame.gps, crs.unit) : "None"}</dd>
+            {frame.offsetM != null && <><dt>Apart</dt><dd>{frame.offsetM.toFixed(2)} m</dd></>}
+          </dl>
+        )}
+      </div>
+    </section>
+  );
+}
+
+type MapInspectorProps = SelectionProps & { rows: ReactNode; control: boolean };
 
 function MapInspector({ map, rows, selected, onSelect, control }: MapInspectorProps) {
-  const { crs, orthophoto, frames, offsets } = map;
-  const frame = frames.find((f) => f.name === selected);
-  const drawn = frames.filter(framePosition).length;
-  const placed = frames.filter((f) => f.solved).length;
+  const { crs, orthophoto, offsets } = map;
   return (
     <aside className="inspector" aria-label="Inspector">
       <section className="section">
         <h2>Layers</h2>
         <div className="stack" style={{ gap: 8 }}>{rows}</div>
       </section>
-      <section className="section">
-        <h2>Frame</h2>
-        <div className="row" style={{ marginBottom: 8 }}>
-          <Button disabled={!drawn} onClick={() => onSelect(stepFrame(frames, selected, -1))}>Previous</Button>
-          <Button disabled={!drawn} onClick={() => onSelect(stepFrame(frames, selected, 1))}>Next</Button>
-        </div>
-        <div aria-live="polite">
-          {!frame ? <p className="muted">{placed ? `${placed} of ${frames.length} frames were placed by the engine.` : "The engine reported no camera positions."} Click a frame on the map.</p> : (
-            <dl className="facts">
-              <dt>File</dt><dd>{frame.name}</dd>
-              {frame.timeS != null && <><dt>Video time</dt><dd>{frame.timeS.toFixed(1)} s</dd></>}
-              <dt>Camera</dt><dd>{frame.solved ? formatPosition(frame.solved, crs.unit) : "Not placed by the engine"}</dd>
-              <dt>Drone GPS</dt><dd>{frame.gps ? formatPosition(frame.gps, crs.unit) : "None"}</dd>
-              {frame.offsetM != null && <><dt>Apart</dt><dd>{frame.offsetM.toFixed(2)} m</dd></>}
-            </dl>
-          )}
-        </div>
-      </section>
+      <SelectionSection map={map} selected={selected} onSelect={onSelect} hint="Click one, or any place on the map. The 3D view goes there when you open it." />
       <section className="section">
         <h2>Coordinates</h2>
         <dl className="facts">
@@ -124,8 +140,13 @@ function MapInspector({ map, rows, selected, onSelect, control }: MapInspectorPr
   );
 }
 
+/** Another project starts from nothing: no map, selection or model of the one before. */
 export default function Viewer() {
   const { id } = useParams();
+  return <ProjectViewer key={id} id={id!} />;
+}
+
+function ProjectViewer({ id }: { id: string }) {
   const nav = useNavigate();
   const { job, error, refresh } = useProject(id);
   const [measuring, setMeasuring] = useState(false);
@@ -143,7 +164,9 @@ export default function Viewer() {
   const [map, setMap] = useState<MapData | null>(null);
   const [mapError, setMapError] = useState<string | null>(null);
   const [mapLayers, setMapLayers] = useState<MapLayers>({ ortho: true, track: true, frames: true, offsets: false });
-  const [frameName, setFrameName] = useState<string | null>(null);
+  const [selection, setSelection] = useState<Selection | null>(null);
+  const [shift, setShift] = useState<XY | null>(null); // from the model's coordinates to the map's
+  const shown = useRef<Selection | null>(null); // the selection the 3D view already went to
   const [mapFit, setMapFit] = useState(0);
   const [mapCoords, setMapCoords] = useState("—");
   const viewer = useRef<ThreeViewerHandle>(null);
@@ -156,10 +179,28 @@ export default function Viewer() {
   useEffect(() => { if (!ready) setMeasuring(false); }, [ready]);
 
   const onMap = view === "map";
+  const wantsMap = onMap || Boolean(ready && job?.isGeoreferenced); // the 3D view needs the positions too
   useEffect(() => {
-    if (!onMap || map || mapError) return;
-    fetchJson<MapData>(`/jobs/${id}/map`).then(setMap).catch((err) => setMapError(errorText(err)));
-  }, [id, onMap, map, mapError]);
+    if (!wantsMap || map || mapError) return;
+    fetchJson<MapData>(`/jobs/${id}/map`).then((data) => setMap((had) => had ?? data)).catch((err) => setMapError(errorText(err)));
+  }, [id, wantsMap, map, mapError]);
+
+  useEffect(() => {
+    const centre = ready && map ? viewer.current?.modelCentre() : null;
+    shown.current = null; // a reloaded model starts with the whole of it in view
+    setShift(centre ? modelShift(map!, centre) : null);
+  }, [ready, map]);
+
+  // Going to the 3D view moves it only when something else was selected since, so looking at the map does not lose the view.
+  useEffect(() => {
+    if (onMap || !shift || !map || selection === shown.current) return;
+    shown.current = selection;
+    const target = selection && viewTarget(map.frames, selection);
+    viewer.current?.clearMark();
+    if (target && !viewer.current?.show(target)) toast("The 3D model does not reach this place.", "err");
+  }, [onMap, shift, map, selection]);
+
+  const onPick = useCallback((at: XY, height: number) => setSelection({ at, height }), []);
 
   const name = job?.name || "model";
   const unit = job?.isGeoreferenced ? "m" : "units";
@@ -176,7 +217,7 @@ export default function Viewer() {
   ];
 
   function save(asset: string, filename: string) {
-    downloadAsset(id!, asset, filename)
+    downloadAsset(id, asset, filename)
       .then((saved) => saved && toast(`Saved ${filename}`))
       .catch((err) => toast(`Could not save ${filename}. ${errorText(err)}`, "err"));
   }
@@ -261,7 +302,7 @@ export default function Viewer() {
       <div className="viewer-body">
         {onMap && (
           <div className="viewport">
-            {map && <MapView jobId={id!} data={map} layers={mapLayers} selected={frameName} fitKey={mapFit} onSelect={setFrameName} onCoords={setMapCoords} />}
+            {map && <MapView jobId={id} data={map} layers={mapLayers} selected={selection} fitKey={mapFit} onSelect={setSelection} onCoords={setMapCoords} />}
             {!map && !mapError && <div className="float" role="status">Reading positions<div className="track unknown"><i /></div></div>}
             {mapError && (
               <div className="float" role="alert">
@@ -287,6 +328,9 @@ export default function Viewer() {
             showOrtho={layers.ortho}
             orthoUrl={layers.ortho ? assetUrl("orthophoto.jpg") : null}
             modelReady={ready}
+            shift={shift}
+            unit={map?.crs.unit}
+            onPick={onPick}
             onCoords={onCoords}
             onMeasure={onMeasure}
             onStats={setStats}
@@ -340,7 +384,7 @@ export default function Viewer() {
               {mapRow("frames", "Frames used", map.frames.some(framePosition), "White: placed by the engine. Dashed: not placed, shown at its GPS position", "No frame has a position")}
               {mapRow("offsets", "GPS to camera", Boolean(map.offsets), "A line from each frame’s GPS position to where the engine placed it", "Needs both positions")}
             </>
-          } selected={frameName} onSelect={setFrameName} control={job?.georeferencing?.metricScaleStatus === "gcp_control"} />
+          } selected={selection} onSelect={setSelection} control={job?.georeferencing?.metricScaleStatus === "gcp_control"} />
         )}
         {inspector && !onMap && job && scale && (
           <aside className="inspector" aria-label="Inspector">
@@ -352,6 +396,7 @@ export default function Viewer() {
                 {layerRow("ortho", "Orthophoto", job.assets?.orthophoto, "Placed approximately under the model")}
               </div>
             </section>
+            {shift && map && <SelectionSection map={map} selected={selection} onSelect={setSelection} hint="Step through them to look from each camera, or double-click the model to go to a place. The map shows the same one." />}
             {job.hasModel && <section className="section">
               <h2>Scale and position</h2>
               <GcpAlignmentWarning job={job} />
@@ -388,12 +433,12 @@ export default function Viewer() {
         {onMap ? (
           <>
             <span>{map && (mapCoords === "—" ? "Point at the map to read coordinates" : mapCoords)}</span>
-            <span>{map && "Drag to move, scroll to zoom, click a frame to see its positions."}</span>
+            <span>{map && "Drag to move, scroll to zoom, click a frame or a place to select it."}</span>
           </>
         ) : (
           <>
             <span>{ready && (coords === "—" ? "Point at the model to read coordinates" : coords)}</span>
-            <span>{ready && "Drag to orbit, right-drag to pan, scroll to zoom. R fits the model."}</span>
+            <span>{ready && `Drag to orbit, right-drag to pan, scroll to zoom. ${shift ? "Double-click goes to a place. " : ""}R fits the model.`}</span>
           </>
         )}
       </footer>

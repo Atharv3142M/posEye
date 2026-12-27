@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
 import { apiBaseSync } from "../api";
-import { formatPosition, framePosition, mapExtent, type MapData, type XY } from "../utils/map";
+import { formatPosition, framePosition, mapExtent, viewTarget, type MapData, type Selection, type XY } from "../utils/map";
 import Button from "./Button";
 
 export type MapLayers = { ortho: boolean; track: boolean; frames: boolean; offsets: boolean };
@@ -27,9 +27,9 @@ type Props = {
   jobId: string;
   data: MapData;
   layers: MapLayers;
-  selected: string | null;
+  selected: Selection | null;
   fitKey: number;
-  onSelect: (name: string) => void;
+  onSelect: (selection: Selection) => void;
   onCoords: (text: string) => void;
 };
 
@@ -44,19 +44,20 @@ export default function MapView({ jobId, data, layers, selected, fitKey, onSelec
     const { crs, levels } = projectCrs(data);
     const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     const made = L.map(box.current!, {
-      crs, minZoom: -6, maxZoom: levels + 4, zoomSnap: 0.25, zoomDelta: 1, attributionControl: false, zoomControl: false, preferCanvas: true,
+      crs, minZoom: -6, maxZoom: levels + 4, zoomSnap: 0.25, zoomDelta: 1, attributionControl: false, zoomControl: false, preferCanvas: true, doubleClickZoom: false,
       zoomAnimation: !still, fadeAnimation: !still, inertia: !still,
     });
     L.control.zoom({ position: "bottomright" }).addTo(made);
     L.control.scale({ position: "bottomleft", imperial: false, maxWidth: 140 }).addTo(made);
     made.on("mousemove", (e: L.LeafletMouseEvent) => onCoords(formatPosition([e.latlng.lng, e.latlng.lat], data.crs.unit)));
+    made.on("click", (e: L.LeafletMouseEvent) => onSelect({ at: [e.latlng.lng, e.latlng.lat] }));
     made.on("mouseout", () => onCoords("—"));
     made.on("zoomend", () => setFar(made.getZoom() < levels - 2));
     const resize = new ResizeObserver(() => made.invalidateSize({ pan: false }));
     resize.observe(box.current!);
     setMap(made);
     return () => { resize.disconnect(); made.remove(); setMap(null); };
-  }, [data, onCoords]);
+  }, [data, onCoords, onSelect]);
 
   useEffect(() => {
     if (!map) return;
@@ -93,28 +94,32 @@ export default function MapView({ jobId, data, layers, selected, fitKey, onSelec
   useEffect(() => {
     if (!map) return;
     const group = L.layerGroup();
+    const name = selected && "frame" in selected ? selected.frame : null;
     const connect = (f: MapData["frames"][number], color: string) =>
       f.gps && f.solved && L.polyline([latLng(f.gps), latLng(f.solved)], { color, weight: 2, interactive: false }).addTo(group);
     if (layers.offsets) for (const f of data.frames) connect(f, "#ffd84d");
     const dot = (f: MapData["frames"][number]) => {
       const at = framePosition(f);
       if (!at) return;
-      const active = f.name === selected;
+      const active = f.name === name;
       L.circleMarker(latLng(at), {
         radius: active ? 8 : far ? 2 : 5, weight: active ? 2 : far ? 1 : 2, color: active ? "#ffffff" : "#0b0d10",
-        fillColor: active ? "#f56a1d" : "#ffffff", fillOpacity: f.solved || active ? 1 : 0.15, dashArray: f.solved ? undefined : "3 3",
-      }).on("click", () => onSelect(f.name)).addTo(group);
+        fillColor: active ? "#f56a1d" : "#ffffff", fillOpacity: f.solved || active ? 1 : 0.15, dashArray: f.solved ? undefined : "3 3", bubblingMouseEvents: false,
+      }).on("click", () => onSelect({ frame: f.name })).addTo(group);
     };
-    const chosen = data.frames.find((f) => f.name === selected);
+    const chosen = data.frames.find((f) => f.name === name);
     if (layers.frames) data.frames.filter((f) => f !== chosen).forEach(dot);
     if (chosen) { connect(chosen, "#f56a1d"); dot(chosen); }
+    if (selected && "at" in selected) {
+      L.circleMarker(latLng(selected.at), { radius: 11, weight: 6, color: "#ffffff", fill: false, interactive: false }).addTo(group);
+      L.circleMarker(latLng(selected.at), { radius: 11, weight: 3, color: "#f56a1d", fillColor: "#f56a1d", fillOpacity: 0.25, interactive: false }).addTo(group);
+    }
     group.addTo(map);
     return () => { group.remove(); };
   }, [map, data, selected, layers.frames, layers.offsets, onSelect, far]);
 
   useEffect(() => {
-    const frame = data.frames.find((f) => f.name === selected);
-    const at = frame && framePosition(frame);
+    const at = selected && viewTarget(data.frames, selected)?.at;
     if (map && at && !map.getBounds().contains(latLng(at))) map.panTo(latLng(at));
   }, [map, data, selected]);
 

@@ -70,3 +70,16 @@ export function scenePointToSource(
     z: origin[2] + uz,
   };
 }
+
+/** The reverse of scenePointToSource for a Z-up source. */
+export function sourceToScene(source: Point3, sceneCenter: Point3, origin?: Vec3Tuple | null): Point3 {
+  const [ox, oy, oz] = origin ?? [0, 0, 0];
+  return { x: source.x - ox - sceneCenter.x, y: source.z - oz - sceneCenter.y, z: oy - source.y - sceneCenter.z };
+}
+
+/** Direction in the Y-up scene (north is -Z) for degrees clockwise from north and degrees above the horizon. */
+export function lookDirection(headingDeg: number, pitchDeg: number): Point3 {
+  // OrbitControls cannot tell which way is up when looking exactly along the vertical.
+  const pitch = (Math.max(-89.9, Math.min(89.9, pitchDeg)) * Math.PI) / 180, heading = (headingDeg * Math.PI) / 180;
+  return { x: Math.sin(heading) * Math.cos(pitch), y: Math.sin(pitch), z: -Math.cos(heading) * Math.cos(pitch) };
+}

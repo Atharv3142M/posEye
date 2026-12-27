@@ -109,25 +109,54 @@ def _track(path: Path, crs: CRS, metres: float) -> list[list[list[float]]]:
     return [line for line in lines if len(line) > 1]
 
 
-def _solved_positions(work_dir: Path) -> dict[str, list[float]]:
-    """Where the engine placed each camera. ODM writes `translation` in the project's CRS."""
+def _looking(rotation: list[float]) -> tuple[float, float]:
+    """Where a camera points: degrees clockwise from grid north, and degrees above the horizon (negative is down).
+
+    `rotation` is OpenSfM's: an axis times an angle that turns the project's axes into the camera's (x right, y down, z ahead).
+    """
+    angle = np.linalg.norm(rotation)
+    x, y, z = np.asarray(rotation) / (angle or 1.0)
+    cross = np.array([[0, -z, y], [z, 0, -x], [-y, x, 0]])
+    turn = np.eye(3) + math.sin(angle) * cross + (1 - math.cos(angle)) * cross @ cross
+    ahead, up = turn[2], -turn[1]
+    # Straight down, only the top edge of the picture says which way the camera is turned.
+    east, north = (ahead + up)[:2] if ahead[2] < 0 else ahead[:2]
+    return round(math.degrees(math.atan2(east, north)) % 360, 2), round(math.degrees(math.asin(max(-1.0, min(1.0, ahead[2])))), 2)
+
+
+def _solved_cameras(work_dir: Path) -> dict[str, dict[str, Any]]:
+    """Where the engine placed each camera and where it looks. ODM writes both in the project's CRS."""
     path = next(iter(sorted((work_dir / "odm").rglob("shots.geojson"))), None)
     if path is None:
         return {}
     try:
         found = {}
         for feature in json.loads(path.read_text(encoding="utf-8"))["features"]:
-            x, y = (float(v) for v in feature["properties"]["translation"][:2])
-            if math.isfinite(x) and math.isfinite(y):
-                found[str(feature["properties"]["filename"])] = [x, y]
+            shot = feature["properties"]
+            x, y, z = (float(v) for v in shot["translation"])
+            rotation = [float(v) for v in shot.get("rotation") or []]
+            if not all(map(math.isfinite, (x, y, z, *rotation))):
+                continue
+            heading, pitch = _looking(rotation) if len(rotation) == 3 else (None, None)
+            found[str(shot["filename"])] = {"solved": [x, y], "height": z, "headingDeg": heading, "pitchDeg": pitch}
         return found
     except (OSError, ValueError, KeyError, TypeError) as exc:
         logger.warning("Camera positions in %s could not be read: %s", path, exc)
         return {}
 
 
+def _model_offset(work_dir: Path) -> list[float] | None:
+    """What ODM subtracted from the model's coordinates: the second line of coords.txt."""
+    try:
+        x, y = (float(v) for v in (work_dir / "odm" / "odm_georeferencing" / "coords.txt").read_text(encoding="utf-8").splitlines()[1].split()[:2])
+    except (OSError, ValueError, IndexError):
+        return None
+    return [x, y] if math.isfinite(x) and math.isfinite(y) else None
+
+
 def _frames(work_dir: Path, crs: CRS, metres: float, times: dict[str, float]) -> list[dict[str, Any]]:
-    solved = _solved_positions(work_dir)
+    cameras = _solved_cameras(work_dir)
+    solved = {name: camera["solved"] for name, camera in cameras.items()}
     # Masks are stored beside the frames as PNG.
     files = {p.name: p for p in (work_dir / "extract" / "frames").glob("*.jpg")}
     names = sorted(files.keys() | solved.keys())
@@ -146,6 +175,7 @@ def _frames(work_dir: Path, crs: CRS, metres: float, times: dict[str, float]) ->
     return [{
         "name": name, "timeS": times.get(name), "gps": gps.get(name), "solved": solved.get(name),
         "offsetM": round(math.dist(gps[name], solved[name]) * metres, 3) if name in gps and name in solved else None,
+        **{key: cameras.get(name, {}).get(key) for key in ("height", "headingDeg", "pitchDeg")},
     } for name in names]
 
 
@@ -184,6 +214,7 @@ def describe_map(work_dir: Path, *, srt_path: Path | None = None, manifest: dict
     return {
         "crs": _describe_crs(crs, *centre),
         "orthophoto": ortho, "orthophotoProblem": problem,
+        "modelOffset": _model_offset(work_dir),
         "track": track,
         "frames": frames,
         "offsets": {"count": len(offsets), "medianM": round(float(np.median(offsets)), 3), "maxM": max(offsets)} if offsets else None,

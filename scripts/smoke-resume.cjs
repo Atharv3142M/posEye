@@ -64,7 +64,7 @@ function geoTiff() {
 const RESULT = zip({
   "odm_orthophoto/odm_orthophoto.tif": geoTiff(),
   "odm_texturing/odm_textured_model_geo.obj": "v 0 0 0\nv 9 0 0\nv 9 9 1\nv 0 9 0\nf 1 2 3\nf 1 3 4\n",
-  "odm_georeferencing/coords.txt": "WGS84 UTM 32N\n500000 5300000\n",
+  "odm_georeferencing/coords.txt": "WGS84 UTM 32N\n649185 5318233\n",
   "odm_georeferencing/proj.txt": "+proj=utm +zone=32 +datum=WGS84 +units=m +no_defs",
 });
 
@@ -166,6 +166,13 @@ async function checkResume({ launch, ffmpeg, folder, until, enginePort = 3000 })
     assert.ok(map.frames.length >= 8 && map.frames.every((f) => f.gps && f.timeS != null), JSON.stringify(map.frames[0]));
     assert.ok(Math.hypot(map.track[0][0][0] - 649187.87, map.track[0][0][1] - 5318235.61) < 0.01, `48 N 11 E became ${map.track[0][0]}`);
     console.log("the map shows the orthophoto, the flight path and every frame");
+    const press = (label) => app.evaluate(
+      `(() => { const b = [...document.querySelectorAll("button")].find((x) => x.innerText === ${JSON.stringify(label)} && !x.disabled); b?.click(); return Boolean(b); })()`);
+    assert.ok(await press("Next"), "a frame can be selected on the map");
+    assert.ok(await press("3D"));
+    await until("the selected frame beside the 3D model", 60000, () => app.evaluate(
+      `!document.querySelector(".map") && document.querySelector(".inspector")?.innerText.includes(${JSON.stringify(map.frames[0].name)})`));
+    console.log("the frame selected on the map is selected in the 3D view");
 
     for (const [j, from] of [[a, "engine"], [b, "queue"]]) {
       const record = await api("GET", `/jobs/${j.id}/assets/manifest.json`);

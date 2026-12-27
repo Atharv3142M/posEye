@@ -96,9 +96,46 @@ def test_frames_without_gps_or_without_a_solved_camera_are_kept_apart(project):
     gone = _shots()[0]["properties"]["filename"]
     (frames / gone).unlink()
     by_name = {f["name"]: f for f in geomap.describe_map(project, manifest={"frames": {"samples": [{"file": gone, "timeS": 1.5}]}})["frames"]}
-    assert by_name["image_999998.jpg"] == {"name": "image_999998.jpg", "timeS": None, "gps": None, "solved": None, "offsetM": None}
+    assert by_name["image_999998.jpg"] == {"name": "image_999998.jpg", "timeS": None, "gps": None, "solved": None, "offsetM": None,
+                                          "height": None, "headingDeg": None, "pitchDeg": None}
     assert by_name["image_999999.jpg"]["gps"] and by_name["image_999999.jpg"]["solved"] is None
     assert by_name[gone]["solved"] and by_name[gone]["gps"] is None and by_name[gone]["timeS"] == 1.5
+
+
+def _rotation(right: list[float], down: list[float], ahead: list[float]) -> list[float]:
+    """OpenSfM's rotation for a camera with these axes, each given as east, north, up."""
+    turn = np.array([right, down, ahead], float)
+    angle = math.acos((np.trace(turn) - 1) / 2)
+    return list(np.array([turn[2, 1] - turn[1, 2], turn[0, 2] - turn[2, 0], turn[1, 0] - turn[0, 1]]) / (2 * math.sin(angle)) * angle)
+
+
+def test_camera_directions():
+    s = math.sqrt(0.5)
+    assert geomap._looking(_rotation([0, -1, 0], [0, 0, -1], [1, 0, 0])) == pytest.approx((90, 0), abs=0.01), "level, east"
+    assert geomap._looking(_rotation([0, 1, 0], [s, 0, -s], [-s, 0, -s])) == pytest.approx((270, -45), abs=0.01), "west, half down"
+    # A camera facing east, tilted one degree past straight down. The top of its picture is still east.
+    c, t = math.cos(math.radians(1)), math.sin(math.radians(1))
+    assert geomap._looking(_rotation([0, -1, 0], [-c, 0, t], [-t, 0, -c])) == pytest.approx((90, -89), abs=0.01)
+
+
+def test_the_engines_cameras_look_along_the_flight(project):
+    """This drone flew forward with its camera tilted down."""
+    found = geomap.describe_map(project)
+    frames = [f for f in found["frames"] if f["solved"]]
+    first, last = frames[0], frames[-1]
+    course = math.degrees(math.atan2(last["solved"][0] - first["solved"][0], last["solved"][1] - first["solved"][1]))
+    for frame in frames:
+        assert abs(frame["headingDeg"] - course) < 15 and -40 < frame["pitchDeg"] < -10, frame
+        assert 150 < frame["height"] < 156
+
+
+def test_the_model_offset_comes_from_the_engine(project):
+    assert geomap.describe_map(project)["modelOffset"] is None
+    coords = project / "odm" / "odm_georeferencing" / "coords.txt"
+    coords.write_text("WGS84 UTM 52N\n476294 4046050\n112.0 41.9 153.0\n", encoding="utf-8")
+    assert geomap.describe_map(project)["modelOffset"] == [476294, 4046050]
+    coords.write_text("WGS84 UTM 52N\nnot a number\n", encoding="utf-8")
+    assert geomap.describe_map(project)["modelOffset"] is None
 
 
 def _srt(path: Path, cues: list[tuple[int, float | None]]) -> Path:

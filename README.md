@@ -221,7 +221,7 @@ docker pull opendronemap/nodeodm:3.6.2
    - **Point-to-Point Measurement:** Activate the **Measure Tool**, hover over mesh surfaces to locate snap points, and place Point A and Point B to calculate Euclidean distance.
 
 4. **Map:**
-   - Click **Map** at the top of the viewer to see the orthophoto, flight path and frames as a flat map in the project's own coordinate system. It works offline and needs GPS telemetry or ground control points. See [Docs/MAP_VIEW.md](Docs/MAP_VIEW.md).
+   - Click **Map** at the top of the viewer to see the orthophoto, flight path and frames as a flat map in the project's own coordinate system. Select a frame or a place there and the 3D view goes to it. It works offline and needs GPS telemetry or ground control points. See [Docs/MAP_VIEW.md](Docs/MAP_VIEW.md).
 
 5. **Deliverable Export:**
    - Export deliverables directly from the Viewer toolbar or project detail panel:
