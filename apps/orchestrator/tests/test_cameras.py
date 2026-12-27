@@ -91,3 +91,27 @@ def test_the_tilt_is_read_across_a_wide_footprint(tmp_path):
 def test_the_tilt_is_not_read_from_a_narrow_footprint(tmp_path):
     narrow = _write_project(tmp_path / "narrow", _heights(30, offset=0.0, spread=0.05), tilt=0.002, spacing=2.0)
     assert cameras.height_agreement(narrow)["tiltMPerM"] is None  # under 30 m across in x, so a slope cannot be read
+
+
+def test_a_flight_with_real_climbs_and_descents_is_not_warned_about(tmp_path):
+    # A flight that climbs 20 m and comes back down: solved heights follow GPS through every change, so the spread stays small.
+    project = tmp_path / "climb"
+    project.mkdir()
+    profile = lambda i: 153.0 + 20.0 * np.sin(np.pi * i / 60.0)  # 1 Hz altitude over 60 s
+    lines = []
+    for i in range(60):
+        stamp = datetime.fromtimestamp(START.timestamp() + i, timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
+        lines.append(f"{i + 1}\n00:00:{i:02d},000 --> 00:00:{i:02d},999\n{stamp},000\nlatitude: 51.0, longitude: -4.0, abs_alt: {profile(i):.2f}\n")
+    (project / "telemetry.srt").write_text("\n".join(lines), encoding="utf-8")
+    rng = np.random.default_rng(11)
+    features = []
+    for i in range(30):
+        t = 1 + 2 * i
+        height = profile(t) + 0.05 * rng.standard_normal()
+        features.append({"type": "Feature", "properties": {"filename": f"frame_{i:04d}.jpg", "capture_time": START.timestamp() + t,
+                         "translation": [476000.0 + (i % 6) * 25.0, 4046000.0 + (i // 6) * 25.0, height]}})
+    shots = project / "odm" / "odm_report" / "shots.geojson"
+    shots.parent.mkdir(parents=True)
+    shots.write_text(json.dumps({"type": "FeatureCollection", "features": features}), encoding="utf-8")
+    found = cameras.height_agreement(project)
+    assert found["status"] == "ok" and found["spreadM"] < 0.2
