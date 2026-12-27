@@ -189,4 +189,4 @@ def test_preflight_footage_and_offset_rejection():
     # Frame at t=30.5 (within flight telemetry)
     s_flight = sample_at(samples, 30.5, max_offset_s=1.5, stats=stats)
     assert s_flight is not None
-    assert s_flight.latitude == 37.77
+    assert s_flight.latitude == pytest.approx(37.775)  # halfway to the next entry

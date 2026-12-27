@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "digitaltwin-orchestrator"
-version = "1.0.0"
+version = "1.1.0b1"
 description = "FastAPI job orchestrator for NodeODM + Stage 1 extraction"
 requires-python = ">=3.11"
 dependencies = [
@@ -15,6 +15,9 @@ dependencies = [
   "trimesh>=4.4",
   "pygltflib>=1.16",
   "pillow>=10.0",
+  "rasterio>=1.4",
+  "laspy[lazrs]>=2.5",
+  "copclib>=2.6",
   "python-multipart>=0.0.9",
 ]
 

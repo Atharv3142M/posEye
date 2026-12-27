@@ -36,7 +36,7 @@ flowchart TD
 
     subgraph Preprocessing ["Stage 2-4: Preprocessing & Metadata"]
         C --> F[Laplacian Variance Blur Filter]
-        F --> G[Perceptual dHash Deduplication]
+        F --> G[Movement Filter]
         E & G --> H[WGS 84 GPS & Altitude EXIF Injection]
         H --> I[Standard EXIF Timestamp Synthesis]
     end
@@ -63,8 +63,8 @@ flowchart TD
 |---|---|---|
 | **01** | `validating` | Probes container integrity, codec streams, resolution, framerate, and duration via static FFmpeg. |
 | **02** | `extracting` | Samples video frames at configurable target rates via managed background subprocesses. |
-| **03** | `filtering` | Evaluates OpenCV Laplacian variance to discard blurred frames and computes 64-bit difference hashes (`dHash`) to eliminate static near-duplicates. |
-| **04** | `geotagging` | Parses DJI/Autel SRT logs, performs nearest-neighbor temporal matching (1.5s window), and writes latitude, longitude and the drone's reported absolute altitude into JPEG EXIF. |
+| **03** | `filtering` | Evaluates OpenCV Laplacian variance to discard blurred frames and drops frames whose picture moved less than 2% of its width since the last kept frame (optical flow). |
+| **04** | `geotagging` | Parses DJI/Autel SRT logs, interpolates between entries (nearest entry within 1.5s at the ends), and writes latitude, longitude and the drone's reported absolute altitude into JPEG EXIF. |
 | **05** | `masking` | *(Optional)* Evaluates YOLOv8 object segmentation to generate dynamic obstruction masks (`_mask.JPG`), eliminating transient vehicles or personnel from bundle adjustment. |
 | **06** | `uploading` | Packages geotagged frames into an in-memory archive and dispatches via multipart POST to the local NodeODM container. |
 | **07** | `reconstructing` | Monitors OpenDroneMap processing phases (OpenSfM camera alignment, OpenMVS densification, Poisson surface meshing, texturing, and orthophoto generation) via incremental log streaming. |
@@ -220,7 +220,10 @@ docker pull opendronemap/nodeodm:3.6.2
    - **Model Statistics:** Inspect verified vertex and triangle counts derived directly from buffer attributes.
    - **Point-to-Point Measurement:** Activate the **Measure Tool**, hover over mesh surfaces to locate snap points, and place Point A and Point B to calculate Euclidean distance.
 
-4. **Deliverable Export:**
+4. **Map:**
+   - Click **Map** at the top of the viewer to see the orthophoto, flight path and frames as a flat map in the project's own coordinate system. Select a frame or a place there and the 3D view goes to it. It works offline and needs GPS telemetry or ground control points. See [Docs/MAP_VIEW.md](Docs/MAP_VIEW.md).
+
+5. **Deliverable Export:**
    - Export deliverables directly from the Viewer toolbar or project detail panel:
      - **3D Mesh:** Textured Binary glTF (`model.glb`).
      - **Dense Point Cloud:** ASPRS LiDAR format (`point_cloud.laz`).
@@ -238,10 +241,11 @@ posEye has **not** been checked against independently surveyed points, so no acc
 | Video + SRT, ordinary drone GPS | Metres, approximate | Position is only as good as the drone's GPS, typically off by metres. Distances are estimates. |
 | Video + SRT, RTK/PPK drone | Metres, approximate | posEye does not read RTK fix status from the SRT, so it treats this like ordinary GPS. |
 | Video only | Model units | Shape only. No real-world size or position. |
-| Ground control points (experimental) | Metres, fitted to your points | The reported error shows how well the model fits the points you gave it. It is not an accuracy check. |
+| Ground control points (experimental) | Metres, fitted to your points | The reported fit shows how well the model matches the points you gave it. It is not an accuracy check. |
+| Checkpoints (experimental), with either of the above | Unchanged | The measured error at surveyed points the engine did not get. |
 
-- **Independent accuracy** needs surveyed checkpoints that were *not* used in the reconstruction. posEye reports checkpoint accuracy as unavailable.
-- **Altitude** is the drone's reported absolute altitude. Its vertical datum is not stated in the SRT, so do not treat heights as mean-sea-level or ellipsoidal without checking. Takeoff-relative altitude is never used as absolute.
+- **Independent accuracy** needs surveyed checkpoints that were *not* used in the reconstruction. Mark points as checkpoints and posEye keeps them from the engine and measures the model against them. The result holds for that model near those points. See [how it is measured](Docs/GEOREFERENCING_AND_ACCURACY.md#54-checking-a-model-against-independent-points).
+- **Altitude** is the drone's reported absolute altitude. Its vertical datum is not stated in the SRT, so do not treat heights as mean-sea-level or ellipsoidal without checking. Takeoff-relative altitude is never used as absolute. Many older drones, and the Mavic Air 2 and Air 2S, record only that; the model then has no real elevations, and posEye says so before you start.
 - **Not for surveying:** do not use the results for boundaries, engineering sign-off or anything where a wrong distance causes harm.
 
 For full technical derivation and datum transformations, refer to [Docs/GEOREFERENCING_AND_ACCURACY.md](Docs/GEOREFERENCING_AND_ACCURACY.md).

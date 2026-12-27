@@ -9,6 +9,7 @@ import shutil
 import subprocess
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
 
 import psutil
 
@@ -247,6 +248,22 @@ def _inspect_running_nodeodm_container() -> tuple[str | None, bool]:
     except Exception:
         pass
     return None, False
+
+
+def running_engine_image(url: str) -> dict[str, Any] | None:
+    """Exact image of the posEye engine container serving url, or None when that cannot be told."""
+    try:
+        def docker_json(*args: str) -> Any:
+            return json.loads(subprocess.run(["docker", *args], capture_output=True, text=True, timeout=5, check=True).stdout)[0]
+
+        box = docker_json("inspect", "poseye-nodeodm")
+        ports = {b["HostPort"] for binds in (box["HostConfig"].get("PortBindings") or {}).values() for b in binds or []}
+        if not box["State"]["Running"] or urlsplit(url).hostname not in {"127.0.0.1", "localhost"} or str(urlsplit(url).port) not in ports:
+            return None
+        image = docker_json("image", "inspect", box["Image"])
+        return {"reference": box["Config"]["Image"], "id": box["Image"], "digests": image.get("RepoDigests") or None}
+    except (OSError, subprocess.SubprocessError, ValueError, LookupError, TypeError, AttributeError):
+        return None
 
 
 def _check_gpu_image_available() -> bool:

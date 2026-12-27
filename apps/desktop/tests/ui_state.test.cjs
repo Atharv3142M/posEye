@@ -48,6 +48,18 @@ test("preflight blocks what cannot succeed and only warns about relative scale",
   assert.match(labels({ hasSrt: true, telemetry: { entries: 9, positions: 8 } }), /8 GPS positions/);
 });
 
+test("preflight says what older telemetry cannot give", () => {
+  const good = { entries: 12, positions: 12, firstPositionS: 0, lastPositionS: 12, altitudeReferences: { absolute: 12 }, positionDecimals: 6 };
+  const found = (change) => labels({ hasSrt: true, telemetry: { ...good, ...change } });
+  assert.doesNotMatch(found({}), /differ|elevations|Coarse/);
+  assert.match(found({ altitudeReferences: { relative: 12 } }), /No real elevations/);
+  assert.match(found({ positionDecimals: 4 }), /Coarse positions/);
+  assert.match(found({ lastPositionS: 60 }), /lengths differ/);
+  assert.match(found({ firstPositionS: 8 }), /lengths differ/);
+  assert.doesNotMatch(found({ firstPositionS: 1, lastPositionS: 11 }), /differ/, "older drones start one second in");
+  assert.equal(blocked({ hasSrt: true, telemetry: { ...good, positionDecimals: 4, lastPositionS: 60 } }), false);
+});
+
 test("a stopped job is marked at the stage it reached, and never shows a raw stage id", () => {
   const order = STAGES.map((s) => s.id);
   assert.equal(stoppedAt(order, [{ stage: "queued" }, { stage: "extracting" }, { stage: "error" }]), order.indexOf("extracting"));
@@ -70,4 +82,17 @@ test("Fit keeps every corner in view and fills the canvas for long, tall and tin
     if (x > 1) assert.ok(edge <= 1 && edge > 0.85, `${[x, y, z]} at ${aspect}: ${edge}`);
     else assert.ok(edge <= 1, `tiny model at ${aspect}: ${edge}`);
   }
+});
+
+const { comparisonRows, comparisonSummary } = load("comparison.ts");
+
+test("a repeated run says what is the same, what differs and what was never recorded", () => {
+  const same = { inputs: true, settings: true, software: true, engine: true, frames: true, outputs: false };
+  assert.deepEqual(comparisonRows(same).map((r) => r.value), ["Same", "Same", "Same", "Same", "Same", "Different"]);
+  assert.match(comparisonSummary(same), /engine/i, "different files from equal inputs come from the engine");
+  assert.match(comparisonSummary({ ...same, outputs: true }), /same files/i);
+  assert.doesNotMatch(comparisonSummary({ ...same, frames: false }), /engine/i);
+  assert.match(comparisonSummary({ ...same, frames: false, software: false }), /software/i);
+  assert.equal(comparisonRows({ ...same, inputs: null })[0].value, "Not recorded");
+  assert.match(comparisonSummary({ ...same, inputs: null }), /cannot be confirmed/i);
 });

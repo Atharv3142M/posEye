@@ -7,7 +7,37 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
-## [Unreleased]
+## [1.1.0-beta.1] - not released
+
+Development beta built from main after 1.0.0. Not a release and not tagged. It is not the same as 1.0.0: it adds the v1.1 and v1.2 work listed here.
+
+### Added
+- **Map.** A finished project with a position on Earth can be shown as a flat map with the orthophoto, the flight path and the frames, in the project's own coordinate system, without an internet connection. Click a frame to compare its GPS position with where the engine placed the camera. The 3D view then looks from that camera, and double-clicking the model marks the place on the map. See [what each layer rests on](Docs/MAP_VIEW.md). The installer grows because it now carries GDAL and PROJ.
+- **Heights on the map.** The surface (DSM) and ground (DTM) models the engine makes can be shown in colour with shading, and a click reads the stored heights at a place. posEye says what the heights are measured from, and that ground heights are an estimate. It also draws slope and contour lines, and an elevation profile along any line, which can be saved as CSV. See [Heights](Docs/MAP_VIEW.md#heights).
+- **Notes and measurements on the map.** Draw notes, lines and areas; posEye keeps them with the project, with lengths and areas both flat and along the surface or ground. Export them as GeoPackage, GeoJSON or CSV. See [what the numbers mean](Docs/MAP_VIEW.md#notes-and-measurements).
+- **Accuracy check with independent points (experimental).** Mark surveyed points as checkpoints and posEye keeps them from the engine, then shows how far the finished model is off at each one: east, north, height and the totals. It works with or without control points. See [how it is measured and what it means](Docs/GEOREFERENCING_AND_ACCURACY.md#54-checking-a-model-against-independent-points).
+- **Point lists can be imported** into the frame tagger, from a CSV file or an earlier export, and marks are saved with the project. They used to be lost when posEye closed.
+- **Resume.** A project that was interrupted, failed or cancelled can continue from its last finished step: the finished reconstruction, the work the engine still has, or the prepared frames. posEye first checks that these files and the input files are unchanged, and never starts again from the video by itself; that stays a separate button. Projects stopped by an earlier version can only start again. See [how it decides](Docs/PROJECT_MANIFEST.md#resuming).
+- **Project record.** Every project now keeps `project_manifest.json`: input hashes, video timing, telemetry coverage, why each frame was kept or dropped, settings, engine version and options, and hashes of the exported files. It holds no coordinates or folder paths. Projects from earlier versions still open; what they never recorded is shown as not recorded. See [the format](Docs/PROJECT_MANIFEST.md).
+- **Run again and compare.** Repeats a finished project from the same files and settings, stops if a file has changed, and shows what is the same.
+- **Telemetry warnings before a run**: heights above take-off only, coordinates rounded to about 11 m, and an SRT whose length does not fit the video.
+
+### Fixed
+- **The 3D view labelled its own coordinates as east and north.** In a project with a position it now shows the project's real coordinates.
+- **A Fast project with ground control points said nothing about how well it fits them**, and described its scale as ordinary GPS. The engine works this out together with its report, which Fast leaves out. Projects with control points now always ask for it.
+- **Phantom 4 RTK flights lost all positions** when the drone wrote `RTK(...)` instead of `GPS(...)`, which it does while it receives corrections.
+- **Deleting a stopped project left its work running in the engine**, and the next project waited behind it.
+- `NODEODM_URL`, the way around a busy port 3000, was only used for the engine check. Projects still went to port 3000.
+- **A project could wait forever at "Reconstruct"** when the engine had lost its work, for example after its container was replaced. It now stops with a reason and can be resumed.
+- The progress screen stood still for a project that continued after posEye was reopened, such as one paused for ground control points.
+- **The progress page did not open the 3D model when a project finished**, and asked the service for all its events again every second. The service now closes the event stream properly.
+- Waiting projects run in the order they were added. The order used to be random.
+- An app that closed while the 3D model was being prepared could show the project as completed without its coordinate system. It is now shown as interrupted and can be resumed.
+- **Mavic Air 2 and Air 2S heights were treated as elevations.** These drones write height above take-off under the same name the Mavic 2 uses for absolute altitude, which put a model tens to hundreds of metres below its true elevation. It is no longer written as altitude, so such a model has no real elevations.
+- **Drones that log once a second gave several stills the same position.** Positions are now interpolated. In a test with four flights the median error of the lookup fell from 3 to 6 m to about 0.5 m, or about 3 m where the drone rounds its coordinates.
+- Height above take-off is now read from older DJI files, and the clock of the first Mavic Pro firmware.
+- **Frame positions were slightly late.** Each still was taken up to half an interval after the time used to look up its GPS: about 0.15 s at 3 fps, or 2 m at 13 m/s.
+- **The near-duplicate filter dropped frames the drone had moved for.** At 3 fps a 13 m/s pass kept 101 of 193 frames, with gaps up to 44 m. The filter compared brightness patterns. It now measures how far the picture moved and drops a frame only below 2% of its width, so a hover is still dropped. That pass keeps 166 frames with gaps up to 10 m. Reconstruction took 20% to 45% longer on the two flights tested. See [the benchmark](scripts/benchmark/README.md).
 
 ## [1.0.0] - 2026-12-27
 

@@ -6,7 +6,7 @@ export const STAGES = [
   { id: "filtering", label: "Remove blurred and duplicate frames" },
   { id: "geotagging", label: "Add GPS positions" },
   { id: "masking", label: "Mask moving objects" },
-  { id: "awaiting_gcp", label: "Add ground control points" },
+  { id: "awaiting_gcp", label: "Add surveyed points" },
   { id: "uploading", label: "Send frames to the engine" },
   { id: "reconstructing", label: "Reconstruct" },
   { id: "postprocessing", label: "Unpack results" },
@@ -29,9 +29,17 @@ export const hasEnded = (stage: string) => stage in ENDED;
 export function jobState(stage: string): { label: string; tone: string } {
   if (ENDED[stage]) return ENDED[stage];
   if (stage === "queued") return { label: "Queued", tone: "" };
-  if (stage === "awaiting_gcp") return { label: "Waiting for ground control", tone: "warn" };
+  if (stage === "awaiting_gcp") return { label: "Waiting for surveyed points", tone: "warn" };
   return { label: "Processing", tone: "active" };
 }
+
+/** What resuming a stopped project keeps and what it does again, by the API's resumeFrom. */
+export const RESUME: Record<string, string> = {
+  queue: "It had not started yet. Resume puts it back in the queue.",
+  frames: "The frames are ready. Resume checks them and continues from there; the reconstruction starts from its beginning.",
+  engine: "The frames were already sent to the engine. Resume reconnects if the engine still has the work, and otherwise sends them again. Starting another project first stops unfinished work.",
+  archive: "The reconstruction is finished. Resume only has to unpack it and prepare the 3D model.",
+};
 
 /** Index of the stage a job stopped in: the last one it reported before ending. */
 export function stoppedAt(order: string[], events: Array<{ stage: string }>): number {

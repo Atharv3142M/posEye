@@ -21,7 +21,7 @@ Drone Video + SRT telemetry
        ▼
 ┌─────────────────────────────────────────────────────────┐
 │  Stage 1 — Frame Extraction  (apps/pipeline)            │
-│  ffmpeg extract → Laplacian blur filter → dHash dedup   │
+│  ffmpeg extract → blur filter → movement filter         │
 │  → SRT parse → piexif EXIF GPS → optional YOLOv8n mask │
 └─────────────────────────────┬───────────────────────────┘
                               │ geotagged JPEG folder
@@ -47,7 +47,7 @@ Drone Video + SRT telemetry
 └─────────────────────────────────────────────────────────┘
 
 Orchestrator (FastAPI on :8765)
-  - POST /jobs, GET /jobs/{id}, WS /jobs/{id}/events
+  - POST /jobs, POST /jobs/{id}/resume, GET /jobs/{id}, WS /jobs/{id}/events
   - runs Stages 1→2→3 sequentially in thread pool
   - emits stage/percent/message events to WebSocket
 ```
@@ -62,6 +62,8 @@ Orchestrator (FastAPI on :8765)
 | Electron main | `apps/desktop/electron/main.cjs` | Node.js / Electron 45 |
 | React UI | `apps/desktop/src/renderer/` | React 18, TypeScript, Three.js |
 | 3D viewer | `apps/desktop/src/renderer/components/ThreeViewer.tsx` | Three.js, GLTFLoader, OrbitControls |
+| 2D map | `apps/orchestrator/src/orchestrator/geomap.py`, `apps/orchestrator/src/orchestrator/terrain.py`, `apps/orchestrator/src/orchestrator/annotations.py`, `apps/desktop/src/renderer/components/MapView.tsx` ([Docs/MAP_VIEW.md](Docs/MAP_VIEW.md)) | rasterio (GDAL, PROJ), Leaflet |
+| Accuracy check | `apps/orchestrator/src/orchestrator/checkpoints.py` ([how](Docs/GEOREFERENCING_AND_ACCURACY.md#54-checking-a-model-against-independent-points)) | numpy, rasterio (PROJ) |
 | Installer | `installer/posEye.iss` & NSIS | Inno Setup 6 / electron-builder |
 | Docker provisioning | `scripts/provision-docker.ps1` | PowerShell |
 
@@ -106,7 +108,7 @@ npm run dev:electron
 - [x] Frontend/backend communication works (live health check for API, Docker, NodeODM, FFmpeg)
 - [x] Video browse and drag-and-drop ingestion works
 - [x] Video metadata probed (resolution, fps, duration, estimated frames)
-- [x] Frame extraction with Laplacian sharpness filtering and dHash deduplication
+- [x] Frame extraction with Laplacian sharpness filtering and a movement filter (optical flow)
 - [x] SRT telemetry parsed and EXIF GPS tags injected
 - [x] Reconstruction pipeline client communicates with NodeODM
 - [x] Mesh converted to GLB format and exported
@@ -116,6 +118,7 @@ npm run dev:electron
 - [x] Circular in-memory and file logging accessible via UI (`/logs`)
 - [x] Error handling for missing files, unreadable video, port conflicts, cancellation
 - [x] Project state persisted to `job.json` and reloadable
+- [x] Inputs, choices and outputs recorded in `project_manifest.json` ([format](Docs/PROJECT_MANIFEST.md))
 - [x] Exports available for GLB, LAZ point clouds, and GeoTIFF orthophotos
 - [x] Python and desktop suites pass; counts and dates are in Docs/RELEASE_PLAN_1.0.md
 - [x] Production build and NSIS installer generation succeed

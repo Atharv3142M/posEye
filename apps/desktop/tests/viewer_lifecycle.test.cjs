@@ -286,6 +286,20 @@ test("coords.ts - Z-up -> Y-up + CESIUM_RTC round-trip recovers exact (Easting, 
   mesh.material.dispose();
 });
 
+test("coords.ts - going to a place reverses reading it, and headings run clockwise from north", () => {
+  const coords = loadTsModule(path.join(DESKTOP_ROOT, "src/renderer/utils/coords.ts"));
+  const centre = { x: 3, y: -2, z: 7 }, origin = [149.29, 53.97, 114.65], place = { x: 12.5, y: -80.25, z: 109.4 };
+  const back = coords.scenePointToSource(coords.sourceToScene(place, centre, origin), centre, { origin, isZUpToYUp: true });
+  for (const axis of ["x", "y", "z"]) assert.ok(Math.abs(back[axis] - place[axis]) < 1e-9, axis);
+
+  const near = (got, want) => ["x", "y", "z"].forEach((axis, i) => assert.ok(Math.abs(got[axis] - want[i]) < 1e-9, `${axis}: ${got[axis]}`));
+  near(coords.lookDirection(0, 0), [0, 0, -1]);
+  near(coords.lookDirection(90, 0), [1, 0, 0]);
+  near(coords.lookDirection(180, -30), [0, -0.5, Math.cos(Math.PI / 6)]);
+  const down = coords.lookDirection(90, -90);
+  assert.ok(down.y < -0.999 && down.x > 0, "straight down still knows which way is up");
+});
+
 test("ThreeViewer - changing inline callbacks and modelTransform does not re-trigger GLTF load or recreate WebGL; reloadKey retries cleanly", () => {
   let gltfLoadCalls = 0;
   let dracoDisposeCalls = 0;

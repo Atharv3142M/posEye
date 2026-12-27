@@ -1,0 +1,84 @@
+# posEye 1.1: qualification of the combined work
+
+26 December 2026. Tests the stacked pull requests #21 to #25 together, plus the fixes made here. The gates for 1.0 are in [RELEASE_PLAN_1.0.md](RELEASE_PLAN_1.0.md).
+
+**Decision: not ready to publish.** 1.0.0 comes first and still has open gates. The 1.1 work passed what could be tested here, after five faults were fixed. What is missing is in the last section.
+
+## Acceptance
+
+| Requirement | Result | Evidence |
+| --- | --- | --- |
+| Tests | Pass | Windows CI, Python and desktop |
+| Real flights | Pass at Fast, on short clips | Two flights, below. Balanced was tested in [#22](https://github.com/Atharv3142M/posEye/pull/22) |
+| Better than the baseline | Pass for Path5 at Balanced, with one exception | Frame filter, below |
+| Older projects still work | Pass | Older projects, below |
+| Speed | Preparation unchanged, reconstruction 20% to 45% longer | Speed, below |
+| Packaged Windows app | Pass with a stand-in engine | CI installs the app, ends it in mid-job, presses Resume and checks both records |
+| Beta published | Not done | Waits for 1.0.0 and the owner |
+
+## Faults found and fixed
+
+1. **Fast projects with control points did not report how well they fit them**, and called their scale ordinary GPS. The engine works this out with its report, which Fast leaves out.
+2. **Phantom 4 RTK flights lost every position** when the drone wrote `RTK(...)` instead of `GPS(...)`.
+3. **Deleting a stopped project left its work running in the engine**, ahead of the next project.
+4. **`NODEODM_URL` was ignored by projects**, although Troubleshooting gives it as the way around a busy port 3000.
+5. **A project whose engine address had changed could not be resumed**: it kept asking the old address. Now it sends its frames to the new one.
+
+Each has a test. For 1 to 4 the test failed before the fix; 5 is part of the test for 4.
+
+## Real flights
+
+From source on Linux, 4 CPU cores, 16 GB, NodeODM 3.6.2, Fast. "Killed" means the service was ended with SIGKILL.
+
+| Flight | What was done | Result |
+| --- | --- | --- |
+| First 20 s of [Path5](https://zenodo.org/records/17990832), 4K, 30 GPS entries a second | Two projects started; killed with one in the engine and one waiting; both resumed | Both finished in order with 48 of 48 frames placed. The first continued the same engine task |
+| First 60 s of [a Phantom 4 RTK flight](https://zenodo.org/records/23249633), 4K, one GPS entry a second, nine surveyed targets | Paused for control points, killed, exported 6 points through the tagger's service, submitted, killed in the engine, resumed | Finished, 32 of 32 frames placed, record holds the hash and counts of the control file |
+| The same, with **Run again** | Same control file, after fix 1 | Fit to the 6 points: 0.14 m RMS. The comparison found the inputs and frames the same and named the changed engine option |
+
+The two identical Path5 projects gave models of 72,000 and 28,000 triangles. Fast is not repeatable on that flight ([benchmark](../scripts/benchmark/README.md)).
+
+**Three targets were kept out of the control file** and compared with their survey afterwards, by triangulating them from the solved cameras. The error was 0.39 m in the first run and 0.37 m in the second (3D RMS; largest 0.5 m). This is one flight over about 10 m of lawn at the lowest quality. It is not an accuracy claim for posEye. The targets were marked by image tracking from the publisher's marks in the first frame and checked by eye in two later frames.
+
+## Frame filter
+
+Path5 at 3 fps, full 64 s, prepared again with the combined code:
+
+| | 1.0.0-rc.1 | #22 | Combined |
+| --- | --- | --- | --- |
+| Frames kept, all with GPS | 96 of 192 | 166 of 193 | 166 of 193 |
+| Preparation time | 57 s | 58 s | 57 s |
+| Peak memory, Python and FFmpeg | 249 and 504 MB | 244 and 504 MB | 244 and 506 MB |
+
+The 166 pictures are identical to those of #22. Their positions differ by up to 1.3 m, because positions are now interpolated (#24). So the cameras were solved three more times at Balanced: all 166 aligned each time, 1.5 m RMSE and at most 4.8 m from GPS (a path counts as wrong above 6 m). No full Balanced model was made from the combined code.
+
+The results of #22 against the old filter, at Balanced:
+
+- **Better:** holes in the map fell from 2.0% to 0.2%. Camera error against GPS was 1.4 to 1.7 m, before 1.8 to 2.1 m, in the runs that went right.
+- **Not proven:** fewer badly bent paths (0 of 8, before 2 of 9) can still be chance. The slow orbit showed no gain.
+- **Exception:** the rule set beforehand was that the new map covers no less of the same ground. It lacks 12%. The old map is folded where most of that is, so #22 accepted it. The owner may judge otherwise.
+
+## Older projects
+
+Projects were made with the code of 0.1.9, 0.2.0 and 1.0.0-rc.1, using a recorded engine result, and opened with the combined code.
+
+- Finished projects open and export, and their model and archive files are unchanged. Run again works; the comparison says "not recorded" for what the old version never stored.
+- Projects stopped while waiting or processing open as interrupted and offer only a new start.
+- A project paused for control points in 0.2.0 or rc.1 still accepts its file and finishes.
+- Going back: finished 1.1 projects open in 0.1.9 and rc.1, and keep their records when opened in 1.1 again. Unfinished ones were not tried.
+
+## Speed
+
+Preparation takes as long as before (table above). Opening a folder of four or five projects took about one second, with the engine working beside it. The engine's peak memory on the 20 s clips at Fast was 3.3 GB. More frames make reconstruction 20% to 45% longer (#22).
+
+## Still open
+
+| Gap | What it needs |
+| --- | --- |
+| Resume and queue in the packaged app with the real engine | A Windows 11 PC with Docker. CI's Windows machines cannot run the engine's Linux container |
+| Two projects at once | Not offered. The engine runs one task at a time by default. Needs a measurement at Balanced on a PC with 32 GB or more |
+| Warning when solved cameras are far from GPS | Development. Without it, Fast can deliver a bent model of Path5 that looks finished |
+| Autel | A full recording with its video and a clear licence ([issue 18](https://github.com/Atharv3142M/posEye/issues/18)) |
+| Mavic Air 2, Air 2S and Mavic Pro telemetry with video | One flight of each with its SRT. Only the telemetry files were tested |
+| Accuracy | More flights with surveyed points kept out of the control file, at Balanced |
+| Beta | 1.0.0 released, then the owner's go-ahead |
