@@ -10,7 +10,7 @@ This document details the automated test suites, manual verification workflows, 
 
 The Python test suite covers:
 - **Frame Extraction & Probing:** Video stream demuxing, synthetic video parsing, OpenCV decoding, and duration calculation.
-- **Image Quality Filtering:** Laplacian variance blur scoring and 64-bit difference hashing (`dHash`) deduplication.
+- **Image Quality Filtering:** Laplacian variance blur scoring and the movement filter (hover dropped, steady and slow flight kept).
 - **Telemetry Parsing & Geotagging:** Subtitle telemetry parsing (DJI parenthesized, CSV, and key-value formats) and WGS 84 EXIF GPS metadata injection via Piexif.
 - **Dynamic Masking:** YOLOv8 moving-object segmentation with graceful degradation when optional models are missing.
 - **Accuracy Engine:** Strict parsing of OpenDroneMap residual statistics, finite coordinate validation, and separate evaluation of control points versus checkpoints.

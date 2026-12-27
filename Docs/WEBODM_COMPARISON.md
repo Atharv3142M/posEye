@@ -11,7 +11,7 @@
 | Capability | WebODM (OpenDroneMap) | posEye |
 | :--- | :--- | :--- |
 | **Primary Input** | Image sets (JPEG/TIFF) captured with intervalometer | Drone video (`.mp4`, `.mov`) + Subtitle telemetry (`.SRT`) |
-| **Video Preprocessing** | Manual external extraction or custom scripts required | Automated 11-stage pipeline (FFmpeg extraction, Laplacian blur filter, dHash deduplication) |
+| **Video Preprocessing** | Manual external extraction or custom scripts required | Automated 11-stage pipeline (FFmpeg extraction, Laplacian blur filter, movement filter) |
 | **Telemetry & Georeferencing** | Relies on camera EXIF or GCP (Ground Control Points) text files | Automated SRT timestamp parsing and EXIF GPS metadata injection into video frames |
 | **Reconstruction Core** | OpenDroneMap (OpenSfM + OpenMVS) | Headless NodeODM container (identical OpenSfM + OpenMVS photogrammetry core) |
 | **Deployment Model** | Web client + Python/Django backend + NodeODM + PostgreSQL + Redis | Single packaged Windows Desktop App (Electron + React) + bundled standalone binaries |
@@ -36,7 +36,7 @@
   1. Validates container, codec, resolution, and duration via bundled FFmpeg.
   2. Extracts frames at configurable sampling rates (default: 3.0 fps).
   3. Computes Laplacian variance blur scores, discarding blurry turns and gimbal adjustments.
-  4. Computes 64-bit difference hashes (`dHash`), pruning redundant stationary frames.
+  4. Drops frames whose picture has barely moved since the last kept one.
   5. Parses video subtitle streams (`.SRT`), correlates timestamps, and writes EXIF GPS tags (`GPSLatitude`, `GPSLongitude`, `GPSAltitude`) directly into frame headers.
 
 ### 2.3 Reconstruction Pipeline & NodeODM Integration
