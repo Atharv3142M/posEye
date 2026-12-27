@@ -197,6 +197,7 @@ function ProjectViewer({ id }: { id: string }) {
   const { job, error, refresh } = useProject(id);
   const [measuring, setMeasuring] = useState(false);
   const [layers, setLayers] = useState({ mesh: true, cloud: false, ortho: false });
+  const [cloudProgress, setCloudProgress] = useState<{ shown: number; total: number } | null>(null);
   const [wireframe, setWireframe] = useState(false);
   const [coords, setCoords] = useState("—");
   const [measure, setMeasure] = useState<MeasureResult>(null);
@@ -465,7 +466,9 @@ function ProjectViewer({ id }: { id: string }) {
             reloadKey={reloadKey}
             modelTransform={job?.georeferencing?.modelTransform ?? null}
             meshVisible={layers.mesh}
-            cloudUrl={layers.cloud ? assetUrl("cloud.json") : null}
+            cloudUrl={layers.cloud && !job?.assets?.laz ? assetUrl("cloud.json") : null}
+            cloudStreamUrl={layers.cloud && job?.assets?.laz && id ? `${apiBaseSync()}/jobs/${id}/cloud` : null}
+            onCloudProgress={(shown, total) => setCloudProgress({ shown, total })}
             cloudVisible={layers.cloud}
             measuring={measuring}
             wireframe={wireframe}
@@ -557,7 +560,12 @@ function ProjectViewer({ id }: { id: string }) {
               <h2>Layers</h2>
               <div className="stack" style={{ gap: 8 }}>
                 {layerRow("mesh", "3D model", job.hasModel)}
-                {layerRow("cloud", "Points", job.assets?.laz, "A random sample of the full LAZ cloud, not every point")}
+                {layerRow(
+                  "cloud",
+                  "Points",
+                  job.assets?.laz,
+                  cloudProgress ? `Showing ${cloudProgress.shown.toLocaleString()} of ${cloudProgress.total.toLocaleString()} points` : "Streams the full LAZ cloud by area"
+                )}
                 {layerRow("ortho", "Orthophoto", job.assets?.orthophoto, "Placed approximately under the model")}
               </div>
             </section>

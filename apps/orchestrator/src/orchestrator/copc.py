@@ -41,6 +41,8 @@ def build_copc(laz: Path, offset: list[float] | None, out: Path, cap: int = NODE
     import copclib as c
 
     xyz, rgb = _read_points(laz, offset)
+    if rgb.size and rgb.max() <= 255:
+        rgb = rgb * np.uint16(257)  # the engine writes 8-bit colours; COPC stores 16-bit, so 255 becomes 65535
     lo, hi = xyz.min(axis=0), xyz.max(axis=0)
     center = (lo + hi) / 2
     half = float((hi - lo).max()) / 2 + 1e-3

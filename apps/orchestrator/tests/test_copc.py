@@ -92,3 +92,18 @@ def test_cloud_routes_serve_hierarchy_and_nodes(tmp_path: Path, monkeypatch, clo
     assert node.status_code == 200 and struct.unpack_from("<I", node.content, 0)[0] == count
     assert client.get(f"/jobs/{job.id}/cloud/9/0/0/0", headers=headers).status_code == 404
     assert client.get(f"/jobs/{job.id}/cloud/1/2/0/0", headers=headers).status_code == 404
+
+
+def test_eight_bit_colours_are_scaled_to_16_bit(tmp_path: Path):
+    rng = np.random.default_rng(2)
+    n = 300
+    xyz = np.column_stack((500000 + rng.uniform(0, 50, n), 5000000 + rng.uniform(0, 50, n), rng.uniform(0, 5, n)))
+    rgb8 = rng.integers(0, 256, (n, 3), dtype=np.uint16)
+    laz = tmp_path / "model.laz"
+    _write_laz(laz, xyz, rgb8)
+    out = build_copc(laz, [500000.0, 5000000.0], tmp_path / "cloud.copc.laz", cap=1000)
+    blob = node_bytes(out, (0, 0, 0, 0))
+    count = struct.unpack_from("<I", blob, 0)[0]
+    colours = np.frombuffer(blob, dtype="<u2", count=3 * count, offset=4 + 12 * count).reshape(count, 3)
+    assert colours.max() <= 65535 and colours.max() > 255
+    assert set(np.unique(colours // 257)) <= set(range(256))  # every colour is an 8-bit value times 257

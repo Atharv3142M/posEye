@@ -46,6 +46,7 @@ Write-Host "Compiling posEye orchestrator to branded standalone executable..."
     --hidden-import "orchestrator" `
     --collect-all "rasterio" `
     --collect-all "lazrs" `
+    --collect-all "copclib" `
     --hidden-import "laspy" `
     "apps\orchestrator\src\orchestrator\__main__.py"
 
