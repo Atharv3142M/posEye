@@ -198,6 +198,17 @@ function ProjectViewer({ id }: { id: string }) {
   const [measuring, setMeasuring] = useState(false);
   const [layers, setLayers] = useState({ mesh: true, cloud: false, ortho: false });
   const [clip, setClip] = useState<{ low: number; high: number } | null>(null);
+  // Saved camera views, kept per project in this browser; they hold scene coordinates from one model load.
+  type SavedView = { name: string; pos: [number, number, number]; target: [number, number, number] };
+  const viewsKey = `posEye.views.${id}`;
+  const [views, setViews] = useState<SavedView[]>([]);
+  useEffect(() => {
+    try { setViews(JSON.parse(localStorage.getItem(viewsKey) ?? "[]")); } catch { setViews([]); }
+  }, [viewsKey]);
+  const saveViews = (next: SavedView[]) => {
+    setViews(next);
+    try { localStorage.setItem(viewsKey, JSON.stringify(next)); } catch { /* storage full or off: the views last this session */ }
+  };
   const [cloudProgress, setCloudProgress] = useState<{ shown: number; total: number } | null>(null);
   const [wireframe, setWireframe] = useState(false);
   const [coords, setCoords] = useState("—");
@@ -588,6 +599,20 @@ function ProjectViewer({ id }: { id: string }) {
                       </label>
                     </>
                   )}
+                </div>
+              )}
+              {job.hasModel && (
+                <div className="stack" style={{ gap: 8, marginTop: 12 }}>
+                  <Button onClick={() => {
+                    const view = viewer.current?.getView();
+                    if (view) saveViews([...views, { name: `View ${views.length + 1}`, pos: view.pos, target: view.target }]);
+                  }}>Save this view</Button>
+                  {views.map((v, i) => (
+                    <div key={`${v.name}-${i}`} style={{ display: "flex", gap: 8, alignItems: "center" }}>
+                      <Button variant="ghost" onClick={() => viewer.current?.setView(v)}>{v.name}</Button>
+                      <Button variant="ghost" onClick={() => saveViews(views.filter((_, j) => j !== i))} aria-label={`Remove ${v.name}`}>Remove</Button>
+                    </div>
+                  ))}
                 </div>
               )}
             </section>

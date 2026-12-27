@@ -81,6 +81,9 @@ export type ModelLoadPhase =
 
 export interface ThreeViewerHandle {
   resetCamera: () => void;
+  /** The camera position and what it looks at, in scene coordinates (valid for this model's load). */
+  getView: () => { pos: Vec3; target: Vec3 } | null;
+  setView: (view: { pos: Vec3; target: Vec3 }) => void;
   clearMeasurements: () => void;
   takeScreenshot: () => string | null;
   /** Centre of the model in its own coordinates, or null when its axes are not east, north and up. */
@@ -379,6 +382,21 @@ const ThreeViewer = forwardRef<ThreeViewerHandle, ThreeViewerProps>(function Thr
     show: doShow,
     clearMark: () => mark(null),
     resetCamera: doResetCamera,
+    getView: () => {
+      const cam = cameraRef.current;
+      const controls = controlsRef.current;
+      if (!cam || !controls) return null;
+      return { pos: cam.position.toArray() as Vec3, target: controls.target.toArray() as Vec3 };
+    },
+    setView: (view: { pos: Vec3; target: Vec3 }) => {
+      const cam = cameraRef.current;
+      const controls = controlsRef.current;
+      if (!cam || !controls) return;
+      cam.position.set(...view.pos);
+      controls.target.set(...view.target);
+      controls.update();
+      requestRenderRef.current();
+    },
     clearMeasurements: doClearMeasurements,
     requestRender: () => requestRenderRef.current(),
     takeScreenshot: () => {
