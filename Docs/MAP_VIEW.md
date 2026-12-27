@@ -39,12 +39,50 @@ Choose **Surface heights** or **Ground heights** under Picture. Click any place 
 
 ### Elevation profile
 
-Choose **Profile**, then click the start and the end of a line. The chart shows the stored heights of surface and ground, cell by cell and not averaged, or at 4,000 places if the line crosses more cells than that. It breaks where a file has no height. Point at the chart, or use the arrow keys, to read a place and see it on the map. **Save as CSV** writes every value with its position. Lengths are measured on the map's flat grid, which in UTM differs from the ground by up to 0.1%, plus the effect of height.
+Choose **Line** and click two or more points, or open a line drawn earlier. The chart below the map shows the stored heights of surface and ground along it, cell by cell and not averaged, or at about 4,000 places if the line crosses more cells than that. It breaks where a file has no height. Point at the chart, or use the arrow keys, to read a place and see it on the map. **Save as CSV** writes every value with its position.
 
 ![An elevation profile across the bridge](screenshots/1.2/map-profile.jpg)
 *Across a bridge, with contour lines of the ground every 2 m. The bridge deck is ragged because this short cut of the flight saw little of it. Path5 (CC BY 4.0).*
 
 posEye leaves a height file out, and says why, when it has no position, is rotated, uses another coordinate system than the project, does not mark its empty cells, or uses a coordinate system that is not in metres.
+
+## Notes and measurements
+
+Choose **Note**, **Line** or **Area** above the map and click. Enter, a double-click or **Done** finishes a line or an area, Backspace takes back the last point, Esc cancels. With the keyboard alone: move the map with the arrow keys and press Space to place a point in its middle. What you finish is kept with the project at once. Open it from the list in the inspector to name it, write a note or delete it.
+
+| Number | What it is |
+| --- | --- |
+| Length, Area, Perimeter | On the flat map, as in a drawing seen from straight above. Exact for the points you clicked |
+| Along the surface, along the ground | The same line or area laid over the DSM or DTM. Heights are first averaged over 1 m, along a line or in squares, because the noise of single 5 cm cells would make everything longer. Steps and walls are therefore rounded off, and an area over the DSM includes the sides of trees and buildings only roughly |
+| Not known | More than 1% of the line or area has no heights. A square metre beside a gap counts as having none. Up to 1% is taken to be like the rest |
+
+- **How sure is this?** A size is only as good as the model's scale. With drone GPS alone that is approximate and has not been checked against surveyed distances.
+- **The grid.** In UTM, lengths on the map differ from those on the ground by up to 0.1% (areas 0.2%), and a little more high above sea level. posEye does not correct for this. QGIS does by default, so it can show slightly different numbers; set its ellipsoid to None to compare.
+- An area that spans more than about 1 km by 1 km is measured over squares larger than 1 m, which smooths it more.
+- An outline that crosses itself has no clear area and cannot be kept.
+- Points cannot be moved afterwards; delete the drawing and draw it again. Drawings show on the map, not in the 3D view, and running a project again does not copy them.
+
+### Export
+
+**Save all as**, below the list:
+
+| Format | Coordinates | For |
+| --- | --- | --- |
+| GeoPackage | The project's own system, unchanged. Notes, lines and areas are separate layers | QGIS, ArcGIS and other GIS programs |
+| GeoJSON | Longitude and latitude, the only system the format allows | Web maps |
+| CSV | The project's own system as WKT text, with its EPSG code | Spreadsheets |
+
+In all three, `surface` in a column name means the DSM and `ground` the DTM. `positions_from` says whether the project was placed with drone GPS or with ground control points.
+
+**These files hold real coordinates and your notes.** The project record (`project_manifest.json`) does not mention them.
+
+### Where they are kept
+
+`annotations.json` in the project folder. It holds the points in the project's coordinates, the numbers, that coordinate system in full, the posEye version, the project's name and id, what its position rests on, and the SHA-256 of the height files that were measured on.
+
+- The file is replaced in one step, so a crash leaves the previous version.
+- A damaged file, one from a newer version, or one in another coordinate system is reported and never overwritten.
+- New fields keep `schemaVersion`. Raise it (`annotations.py`) when a field, or the way a number is worked out, changes meaning, and convert older files in `read`.
 
 ## Going between the map and the 3D view
 
@@ -73,5 +111,6 @@ Coordinates under the pointer in the 3D view are the project's own, the same as 
 - `GET /jobs/{id}/map` gives the coordinate system, pixel grid, path and frames (`apps/orchestrator/src/orchestrator/geomap.py`).
 - `GET /jobs/{id}/map/tiles/{level}/{column}/{row}` reads one 256-pixel tile straight from the exported GeoTIFF, which is only opened for reading. Level 0 has the original pixels; each level above halves them. NodeODM makes that file a Cloud Optimized GeoTIFF, which already holds smaller versions of the picture, so any zoom level reads only a few blocks and memory does not grow with the picture.
 - `GET /jobs/{id}/map/heights/{dsm|dtm}/{height|shaded|slope|contours}` draws one 256-pixel picture of any rectangle, because the height files have their own cells, which do not line up with those of the orthophoto (`apps/orchestrator/src/orchestrator/terrain.py`). It reads the smaller copies in the file when zoomed out. On a file of 20,000 × 20,000 cells (1 km² at 5 cm, 1.3 GB) a picture took at most 60 ms and the process stayed below 140 MB.
-- `GET /jobs/{id}/map/heights?x=&y=` gives the stored heights and the slope at one place, `GET /jobs/{id}/map/profile?x0=&y0=&x1=&y1=` the stored heights along a line.
+- `GET /jobs/{id}/map/heights?x=&y=` gives the stored heights and the slope at one place.
+- `POST /jobs/{id}/map/measure` measures a drawing, and gives the stored heights along a line. `/jobs/{id}/map/annotations` lists, adds, renames and deletes the ones that are kept (`apps/orchestrator/src/orchestrator/annotations.py`).
 - GDAL and PROJ (through [rasterio](https://rasterio.readthedocs.io/)) read and convert; [Leaflet](https://leafletjs.com/) draws. GDAL may only open GeoTIFF here.

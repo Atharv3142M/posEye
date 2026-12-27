@@ -27,7 +27,7 @@ from datetime import datetime, timezone
 
 from pathlib import Path
 
-from typing import Any
+from typing import Any, Literal
 
 
 
@@ -39,10 +39,11 @@ from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, Res
 
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field, FiniteFloat
 
 
 
+from orchestrator import annotations
 from orchestrator.gcp import GCP_FILE_NAME, MANIFEST_NAME, build_gcp_text, read_manifest, validate_gcp_file
 from orchestrator.geomap import MapUnavailable, describe_map, project_grid, tile
 
@@ -53,7 +54,7 @@ from orchestrator.manifest import ManifestError, compare
 from orchestrator.presets import detect_preset
 
 from orchestrator.system import jobs_root, system_diagnostics_report, system_status
-from orchestrator.terrain import describe_heights, height_profile, height_tile, heights_at
+from orchestrator.terrain import describe_heights, height_tile, heights_at
 
 
 
@@ -1103,6 +1104,13 @@ def job_asset(job_id: str, asset: str) -> Response:
 
         return JSONResponse(_manifest(job))
 
+    if asset in annotations.EXPORTS:
+        work_dir, crs, _ = _drawings(job_id)
+        content = annotations.export(work_dir, crs, asset)
+        if content is None:
+            raise HTTPException(404, "Nothing has been measured in this project")
+        return Response(content, media_type="application/octet-stream")
+
     odm = job.work_dir / "odm"
 
     if asset == "cloud.json":
@@ -1205,12 +1213,78 @@ def map_heights_at(job_id: str, x: float = Query(allow_inf_nan=False), y: float 
     return heights_at(_map_job(job_id).work_dir, x, y)
 
 
-@app.get("/jobs/{job_id}/map/profile", dependencies=[Depends(verify_api_token)])
-def map_profile(
-    job_id: str, x0: float = Query(allow_inf_nan=False), y0: float = Query(allow_inf_nan=False),
-    x1: float = Query(allow_inf_nan=False), y1: float = Query(allow_inf_nan=False),
-) -> dict:
-    return height_profile(_map_job(job_id).work_dir, (x0, y0), (x1, y1))
+class Drawing(BaseModel):
+    type: Literal["note", "line", "area"]
+    points: list[tuple[FiniteFloat, FiniteFloat]]
+
+
+class DrawingText(BaseModel):
+    name: str = Field(min_length=1, max_length=200)
+    note: str = Field(max_length=10_000)
+
+
+def _drawings(job_id: str):
+    """The folder and coordinate system of a project's drawings, and what a saved file says about where their numbers come from."""
+    job = _map_job(job_id)
+    try:
+        crs = project_grid(job.work_dir)[0]
+    except MapUnavailable as exc:
+        raise HTTPException(409, str(exc)) from exc
+    try:
+        outputs = {o["name"]: o["sha256"] for o in store.save_manifest(job)["outputs"]}
+    except (ManifestError, OSError):  # then only the hashes are not recorded
+        outputs = {}
+    return job.work_dir, crs, {
+        "savedBy": ORCHESTRATOR_VERSION, "project": {"id": job.id, "name": job.name},
+        "positionsFrom": "ground control points" if job.georeferencing.get("metricScaleStatus") == "gcp_control" else "drone GPS",
+        "heightFiles": {layer: outputs.get(f"{layer}.tif") for layer in ("dsm", "dtm")},
+    }
+
+
+@app.exception_handler(annotations.AnnotationError)
+def _drawing_without_meaning(_request: Request, exc: annotations.AnnotationError) -> JSONResponse:
+    return JSONResponse({"detail": str(exc)}, 422)
+
+
+@app.exception_handler(annotations.AnnotationsUnusable)
+def _drawings_unusable(_request: Request, exc: annotations.AnnotationsUnusable) -> JSONResponse:
+    return JSONResponse({"detail": str(exc)}, 409)
+
+
+@app.post("/jobs/{job_id}/map/measure", dependencies=[Depends(verify_api_token)])
+def measure_drawing(job_id: str, body: Drawing) -> dict:
+    """Measure without saving."""
+    work_dir, crs, _ = _drawings(job_id)
+    measured, profile = annotations.measure(work_dir, crs, body.type, body.points)
+    return {"measured": measured, "profile": profile}
+
+
+@app.get("/jobs/{job_id}/map/annotations", dependencies=[Depends(verify_api_token)])
+def list_drawings(job_id: str) -> list[dict]:
+    work_dir, crs, _ = _drawings(job_id)
+    return annotations.read(work_dir, crs)["items"]
+
+
+@app.post("/jobs/{job_id}/map/annotations", dependencies=[Depends(verify_api_token)])
+def add_drawing(job_id: str, body: Drawing) -> dict:
+    return annotations.add(*_drawings(job_id), body.type, body.points)
+
+
+@app.post("/jobs/{job_id}/map/annotations/{item_id}", dependencies=[Depends(verify_api_token)])
+def describe_drawing(job_id: str, item_id: str, body: DrawingText) -> dict:
+    try:
+        return annotations.describe(*_drawings(job_id), item_id, body.name, body.note)
+    except KeyError as exc:
+        raise HTTPException(404, "This measurement no longer exists") from exc
+
+
+@app.delete("/jobs/{job_id}/map/annotations/{item_id}", dependencies=[Depends(verify_api_token)])
+def remove_drawing(job_id: str, item_id: str) -> dict:
+    try:
+        annotations.remove(*_drawings(job_id), item_id)
+    except KeyError as exc:
+        raise HTTPException(404, "This measurement no longer exists") from exc
+    return {"ok": True}
 
 
 @app.get("/jobs/{job_id}/map/heights/{layer}/{style}", dependencies=[Depends(verify_api_token)])

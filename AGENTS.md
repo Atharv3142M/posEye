@@ -62,7 +62,7 @@ Orchestrator (FastAPI on :8765)
 | Electron main | `apps/desktop/electron/main.cjs` | Node.js / Electron 45 |
 | React UI | `apps/desktop/src/renderer/` | React 18, TypeScript, Three.js |
 | 3D viewer | `apps/desktop/src/renderer/components/ThreeViewer.tsx` | Three.js, GLTFLoader, OrbitControls |
-| 2D map | `apps/orchestrator/src/orchestrator/geomap.py`, `apps/orchestrator/src/orchestrator/terrain.py`, `apps/desktop/src/renderer/components/MapView.tsx` ([Docs/MAP_VIEW.md](Docs/MAP_VIEW.md)) | rasterio (GDAL, PROJ), Leaflet |
+| 2D map | `apps/orchestrator/src/orchestrator/geomap.py`, `apps/orchestrator/src/orchestrator/terrain.py`, `apps/orchestrator/src/orchestrator/annotations.py`, `apps/desktop/src/renderer/components/MapView.tsx` ([Docs/MAP_VIEW.md](Docs/MAP_VIEW.md)) | rasterio (GDAL, PROJ), Leaflet |
 | Installer | `installer/posEye.iss` & NSIS | Inno Setup 6 / electron-builder |
 | Docker provisioning | `scripts/provision-docker.ps1` | PowerShell |
 

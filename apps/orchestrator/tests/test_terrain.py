@@ -210,15 +210,28 @@ def test_a_profile_holds_the_stored_heights_along_the_line(tmp_path):
     surface = _plane(east=0.1)
     surface[:, 100:104] = 150  # a wall 2 m wide
     surface[:, 200:210] = EMPTY
-    _write(tmp_path, "dsm", surface)
-    found = terrain.height_profile(tmp_path, (LEFT + 0.25, TOP - 20.25), (LEFT + 120.25, TOP - 20.25))
-    assert found["length"] == 120 and found["step"] == CELL and found["dtm"] is None and len(found["dsm"]) == 241
+    files = {"dsm": _write(tmp_path, "dsm", surface)}
+    along, found = terrain.line_heights(files, [(LEFT + 0.25, TOP - 20.25), (LEFT + 120.25, TOP - 20.25)])
+    assert found["length"] == 120 and found["distance"][1] == CELL and found["dtm"] is None and len(found["dsm"]) == len(found["distance"]) == 241
     assert found["dsm"][100:104] == [150] * 4 and found["dsm"][200:210] == [None] * 10
     assert found["dsm"][99] == pytest.approx(surface[40, 99], abs=1e-4) and found["dsm"][240] == pytest.approx(surface[40, 240], abs=1e-4)
-    slanted = terrain.height_profile(tmp_path, (LEFT - 10, TOP + 10), (LEFT + 20, TOP - 30))
+    assert along["dtm"] is None and along["dsm"]["lengthM"] is None and along["dsm"]["missing"] == pytest.approx(10 / 241, abs=1e-6)
+    slanted = terrain.line_heights(files, [(LEFT - 10, TOP + 10), (LEFT + 20, TOP - 30)])[1]
     assert slanted["length"] == 50 and slanted["dsm"][0] is None and slanted["dsm"][-1] is not None
-    assert len(terrain.height_profile(tmp_path, (LEFT, TOP), (LEFT + 10**6, TOP))["dsm"]) == terrain.PROFILE_POINTS + 1
-    assert terrain.height_profile(tmp_path, (LEFT, TOP), (LEFT, TOP))["length"] == 0
+    assert len(terrain.line_heights(files, [(LEFT, TOP), (LEFT + 10**6, TOP)])[1]["dsm"]) == terrain.PROFILE_POINTS + 1
+
+
+def test_a_profile_follows_every_corner_of_the_line(tmp_path):
+    surface = _plane(east=0.5, north=0.2)
+    files = {"dsm": _write(tmp_path, "dsm", surface)}
+    corners = [(LEFT + 10, TOP - 10), (LEFT + 40, TOP - 50), (LEFT + 40, TOP - 50.6), (LEFT + 90, TOP - 50.6)]
+    _, found = terrain.line_heights(files, corners)
+    assert found["length"] == pytest.approx(50 + 0.6 + 50) and found["distance"][-1] == pytest.approx(found["length"])
+    for (x, y), at in zip(corners, (0, 50, 50.6, 100.6)):
+        i = int(np.argmin(np.abs(np.array(found["distance"]) - at)))
+        assert found["distance"][i] == pytest.approx(at)
+        assert found["dsm"][i] == pytest.approx(100 + 0.5 * (x - LEFT) - 0.2 * (TOP - y), abs=0.4), "a cell is half a metre wide"
+    assert (np.diff(found["distance"]) > 0).all()
 
 
 def test_a_zoomed_out_tile_reads_the_smaller_copies(tmp_path):
@@ -284,8 +297,5 @@ def test_the_service_draws_heights_of_finished_projects(tmp_path, tmp_path_facto
         assert client.get(f"{url}/heights/{layer}/shaded", params=area).status_code == 404, layer
     assert client.get(f"{url}/heights/dsm/other", params=area).status_code == 404
     assert client.get(f"{url}/heights/dsm/contours", params={**area, "interval": 0}).status_code == 422
-    line = {"x0": LEFT + 1, "y0": TOP - 1, "x1": LEFT + 11, "y1": TOP - 1}
-    assert client.get(f"{url}/profile", params=line).json()["dsm"] == [100] * 21
-    assert client.get(f"{url}/profile", params={**line, "x1": "nan"}).status_code == 422
     for bad in ({"width": 0}, {"height": -1}, {"left": "nan"}, {"high": 0}, {"top": "inf"}):
         assert client.get(f"{url}/heights/dsm/shaded", params={**area, **bad}).status_code == 422, bad

@@ -177,6 +177,17 @@ input[type="text"], input[type="number"], input[type="search"], textarea, select
 .legend i { height: 10px; border-radius: 2px; }
 .legend span:last-child { text-align: right; }
 .map.drawing, .map.drawing .leaflet-interactive { cursor: crosshair; }
+.map.drawing:focus-visible::after { content: ""; position: absolute; z-index: 1000; inset: calc(50% - 9px); width: 18px; height: 18px; pointer-events: none; border: 2px solid #ffffff; border-radius: 50%; background: radial-gradient(#f56a1d 35%, transparent 40%); box-shadow: 0 0 0 1px #0b0d10; }
+.map .drawing-name { padding: 1px 6px; max-width: 220px; overflow: hidden; text-overflow: ellipsis; font: 500 12px var(--font); color: var(--text); background: var(--panel); border: 1px solid var(--line-strong); border-radius: var(--radius); box-shadow: none; }
+.map .drawing-name::before { display: none; }
+.drawings { list-style: none; margin: 0; padding: 0; }
+.drawings li { border-top: 1px solid var(--line); }
+.drawings li > button { width: 100%; display: flex; justify-content: space-between; gap: 12px; padding: 7px 0; border: 0; background: none; text-align: left; cursor: pointer; font-variant-numeric: tabular-nums; }
+.drawings li > button > :first-child { min-width: 0; overflow-wrap: anywhere; }
+.drawings li > button > :last-child { flex: none; }
+.drawings li > button:hover { color: var(--accent); }
+.drawings li > button[aria-expanded="true"] { font-weight: 600; }
+.drawings li > .stack { padding: 2px 0 12px; }
 .indent { padding-left: 24px; }
 .line-end { display: grid; place-items: center; font: 600 11px var(--font); color: #ffffff; background: #c44100; border: 2px solid #ffffff; border-radius: 50%; }
 .map-column { flex: 1; min-width: 0; display: flex; flex-direction: column; }

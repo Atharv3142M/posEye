@@ -15,6 +15,7 @@ from PIL import Image
 from rasterio.crs import CRS
 from rasterio.enums import Resampling
 from rasterio.errors import RasterioError
+from rasterio.features import rasterize
 from rasterio.transform import from_origin
 from rasterio.vrt import WarpedVRT
 
@@ -29,6 +30,8 @@ SLOPE_COLORS = ("#fff5eb", "#fdd0a2", "#fd8d3c", "#d94801", "#7f2704")
 SLOPE_TOP = 45  # degrees that get the last colour
 SMOOTH_M = 1.0  # slope and contours of single 5 cm cells would show the noise of the engine, not the ground
 PROFILE_POINTS = 4000
+AREA_SQUARES = 10**6  # an area's surface is measured on at most this many squares
+MISSING_MAX = 0.01  # with more of it empty, a length or area over the heights is not known
 FULL_CELLS = 2500**2  # about 0.2 s and 60 MB for one tile
 _SUN = math.radians(45)  # light from the north-west, 45 degrees up, as gdaldem and QGIS do by default
 
@@ -220,7 +223,7 @@ def height_tile(work_dir: Path, layer: str, style: str, *, left: float, top: flo
     return out.getvalue()
 
 
-def _stored(path: Path, places: list[tuple[float, float]]) -> list[float | None]:
+def stored_heights(path: Path, places: list[tuple[float, float]]) -> list[float | None]:
     """The heights in the cells at these places, unchanged. None where empty or outside."""
     with rasterio.open(path, driver=DRIVER) as src:
         return [None if value[0] is np.ma.masked or not math.isfinite(value[0]) else float(value[0]) for value in src.sample(places, masked=True)]
@@ -232,18 +235,72 @@ def heights_at(work_dir: Path, x: float, y: float) -> dict[str, dict[str, float 
     for layer in LAYERS:
         if path := _file(work_dir, layer):
             slope = float(_slope(path, np.array([x]), np.array([y]), _smooth_cell(path))[0, 0])
-            found[layer] = {"height": _stored(path, [(x, y)])[0], "slopeDeg": None if math.isnan(slope) else slope}
+            found[layer] = {"height": stored_heights(path, [(x, y)])[0], "slopeDeg": None if math.isnan(slope) else slope}
     return found
 
 
-def height_profile(work_dir: Path, start: tuple[float, float], end: tuple[float, float]) -> dict[str, Any]:
-    """The stored heights along a straight line on the map, one per cell unless the line is very long."""
-    files = {layer: path for layer in LAYERS if (path := _file(work_dir, layer))}
-    length = math.dist(start, end)
+def height_files(work_dir: Path, crs: CRS) -> dict[str, Path]:
+    """The height files that can be measured on: those the map can show."""
+    shown = describe_heights(work_dir, crs)
+    return {layer: _file(work_dir, layer) for layer in LAYERS if shown[layer]}
+
+
+def line_heights(files: dict[str, Path], points: list[tuple[float, float]]) -> tuple[dict[str, Any], dict[str, Any] | None]:
+    """How long a line on the map is along each of the files, and the stored heights under it, one per cell unless it is very long."""
+    if not files:
+        return dict.fromkeys(LAYERS), None
+    legs = [(a, b, math.dist(a, b)) for a, b in zip(points, points[1:])]
+    length = sum(leg for *_, leg in legs)
     cell = SMOOTH_M
     for path in files.values():
         with rasterio.open(path, driver=DRIVER) as src:
             cell = min(cell, src.transform.a, -src.transform.e)
-    steps = max(1, min(PROFILE_POINTS, math.ceil(length / cell)))
-    places = [tuple(a + (b - a) * i / steps for a, b in zip(start, end)) for i in range(steps + 1)]
-    return {"length": length, "step": length / steps, **{layer: _stored(files[layer], places) if layer in files else None for layer in LAYERS}}
+    step = max(cell, length / PROFILE_POINTS)
+    distance, places, starts = [0.0], [points[0]], [0]
+    for a, b, leg in legs:
+        steps = max(3, math.ceil(leg / step - 1e-9))
+        distance += [distance[starts[-1]] + leg * i / steps for i in range(1, steps + 1)]
+        places += [tuple(p + (q - p) * i / steps for p, q in zip(a, b)) for i in range(1, steps + 1)]
+        starts.append(len(places) - 1)
+    heights = {layer: stored_heights(files[layer], places) if layer in files else None for layer in LAYERS}
+    along = {layer: z and _length_along(np.array(distance), np.array(z, float), starts) for layer, z in heights.items()}
+    return along, {"length": length, "distance": distance, **heights}
+
+
+def _length_along(distance: np.ndarray, z: np.ndarray, starts: list[int]) -> dict[str, float | None]:
+    """Length over the heights, from their averages along each metre; from cell to cell, the engine's noise would lengthen every line."""
+    total, unknown = 0.0, 0.0
+    for first, last in zip(starts, starts[1:]):
+        at, height = distance[first:last + 1], z[first:last + 1]
+        leg = at[-1] - at[0]
+        parts = max(2, min(int(leg / SMOOTH_M), len(at) // 2))
+        known = [(d[ok].mean(), h[ok].mean()) for d, h in zip(np.array_split(at, parts), np.array_split(height, parts)) if (ok := ~np.isnan(h)).any()]
+        unknown += leg * np.isnan(height).mean()
+        if len(known) < 2:
+            unknown = distance[-1]
+            break
+        # The averages lie inside the leg, so its two half metres at the ends take the slope of the rest.
+        steps = np.diff(known, axis=0)
+        total += leg * np.hypot(steps[:, 0], steps[:, 1]).sum() / steps[:, 0].sum()
+    missing = float(unknown / distance[-1])
+    return {"lengthM": float(total) if missing <= MISSING_MAX else None, "missing": missing}
+
+
+def surface_area(path: Path, points: list[tuple[float, float]], flat: float) -> dict[str, float | None]:
+    """Area over the heights inside an outline that covers `flat` square metres on the map: each square metre counts by its slope."""
+    xs, ys = (np.array([min(v), max(v)]) for v in zip(*points))
+    cell = _smooth_cell(path)
+    while np.ptp(xs) * np.ptp(ys) / cell**2 > AREA_SQUARES:
+        cell *= 2
+    z, left, top = _squares(path, xs, ys, cell)
+    east, north = _gradient(z, cell, cell)
+    steeper = np.sqrt(1 + east**2 + north**2)
+    parts = min(32, max(4, int(math.sqrt(4 * AREA_SQUARES / steeper.size))))  # how finely the outline cuts the squares at its edge
+    fine = tuple(n * parts for n in steeper.shape)
+    inside = rasterize([{"type": "Polygon", "coordinates": [[*points, points[0]]]}], out_shape=fine, transform=from_origin(left, top, cell / parts, cell / parts), dtype="uint8")
+    share = inside.reshape(steeper.shape[0], parts, steeper.shape[1], parts).mean(axis=(1, 3))
+    known = ~np.isnan(steeper)
+    if not share[known].sum():
+        return {"areaM2": None, "missing": 1.0}
+    missing = float(1 - share[known].sum() / share.sum())
+    return {"areaM2": float(flat * (steeper * share)[known].sum() / share[known].sum()) if missing <= MISSING_MAX else None, "missing": missing}
