@@ -34,7 +34,7 @@ import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { DRACOLoader } from "three/examples/jsm/loaders/DRACOLoader.js";
 import { apiTokenSync } from "../api";
 import { keyOf, parseKey, parseNode, planCloud, type CloudHierarchy, type Vec3 } from "../utils/cloudLod";
-import { clipPlanes, placeCloudObject } from "../utils/cloudFrame";
+import { clipPlanes, inClipBand, placeCloudObject } from "../utils/cloudFrame";
 import { toast } from "./Toast";
 import {
   extractCesiumRtcCenter,
@@ -192,6 +192,8 @@ const ThreeViewer = forwardRef<ThreeViewerHandle, ThreeViewerProps>(function Thr
   const modelBaseYRef = useRef(0); // scene Y of the model's lowest point
 
   // Mesh and points share the same height band; a material needs its planes set before it draws.
+  // Picks skip what clipping hides: a click must not land on a surface the user cannot see.
+  const visibleHits = <T extends { point: Vector3 }>(hits: T[]) => hits.filter((h) => inClipBand(clipRef.current, modelBaseYRef.current, h.point.y));
   const applyClip = (obj: Object3D) => {
     const planes = clipPlanes(clipRef.current, modelBaseYRef.current);
     obj.traverse((o) => {
@@ -339,7 +341,7 @@ const ThreeViewer = forwardRef<ThreeViewerHandle, ThreeViewerProps>(function Thr
     if (!camera || !controls || !shift || !cachedMeshesRef.current.length) return false;
     const box = new Box3().setFromObject(rootRef.current!);
     const reach = box.getSize(new Vector3()).length();
-    const hit = (from: Vector3, direction: Vector3) => new Raycaster(from, direction).intersectObjects(cachedMeshesRef.current, false)[0]?.point;
+    const hit = (from: Vector3, direction: Vector3) => visibleHits(new Raycaster(from, direction).intersectObjects(cachedMeshesRef.current, false))[0]?.point;
     // Use up what is left of a drag now, or it would push the view away from the place.
     controls.enableDamping = false;
     controls.update();
@@ -542,7 +544,7 @@ const ThreeViewer = forwardRef<ThreeViewerHandle, ThreeViewerProps>(function Thr
         }
 
         // Non-recursive test against flat cached mesh array for high-FPS picking
-        const hits = raycaster.intersectObjects(meshes, false);
+        const hits = visibleHits(raycaster.intersectObjects(meshes, false));
         if (hits.length === 0) {
           interactionCallbacksRef.current.onCoords("—");
           if (hoverMarkerRef.current?.visible) {
@@ -595,7 +597,7 @@ const ThreeViewer = forwardRef<ThreeViewerHandle, ThreeViewerProps>(function Thr
 
       raycaster.setFromCamera(pointer, camera);
       const meshes = meshVisibleRef.current ? cachedMeshesRef.current : [];
-      const hits = raycaster.intersectObjects(meshes, false);
+      const hits = visibleHits(raycaster.intersectObjects(meshes, false));
       if (hits.length === 0) return;
 
       const hit = hits[0];
@@ -646,7 +648,7 @@ const ThreeViewer = forwardRef<ThreeViewerHandle, ThreeViewerProps>(function Thr
       const rect = canvas.getBoundingClientRect();
       pointer.set(((ev.clientX - rect.left) / rect.width) * 2 - 1, 1 - ((ev.clientY - rect.top) / rect.height) * 2);
       raycaster.setFromCamera(pointer, camera);
-      const hit = raycaster.intersectObjects(cachedMeshesRef.current, false)[0];
+      const hit = visibleHits(raycaster.intersectObjects(cachedMeshesRef.current, false))[0];
       if (!hit) return;
       const at = toWorldVector(hit.point);
       interactionCallbacksRef.current.onPick?.([at.x + shift[0], at.y + shift[1]], at.z);

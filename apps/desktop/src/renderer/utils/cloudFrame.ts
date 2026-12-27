@@ -21,3 +21,9 @@ export function clipPlanes(band: { low: number; high: number } | null, base: num
     new Plane(new Vector3(0, -1, 0), base + band.high),
   ];
 }
+
+/** True when scene height y is inside the band (or there is no band). Same limits as clipPlanes. */
+export function inClipBand(band: { low: number; high: number } | null, base: number, y: number): boolean {
+  if (!band) return true;
+  return y >= base + band.low && y <= base + band.high;
+}

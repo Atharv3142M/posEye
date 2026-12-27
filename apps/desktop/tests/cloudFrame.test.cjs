@@ -7,7 +7,7 @@ const { Object3D, Vector3 } = require("three");
 const out = esbuild.buildSync({ entryPoints: [path.resolve(__dirname, "../src/renderer/utils/cloudFrame.ts")], bundle: true, write: false, format: "cjs" });
 const mod = { exports: {} };
 new Function("module", "exports", out.outputFiles[0].text)(mod, mod.exports);
-const { placeCloudObject, clipPlanes } = mod.exports;
+const { placeCloudObject, clipPlanes, inClipBand } = mod.exports;
 
 // convert.py bakes the GLB with (x, y, z) -> (x, z, -y), after subtracting the model origin.
 const bake = ([x, y, z]) => [x, z, -y];
@@ -58,4 +58,13 @@ test("a height band keeps only the heights between its limits, measured up from 
   assert.equal(kept(-50), true, "at the high limit");
   assert.equal(kept(-45), false, "above the band");
   assert.deepEqual(clipPlanes(null, 0), []);
+});
+
+test("picks check the same band: a height inside it is kept, outside it is skipped", () => {
+  const band = { low: 10, high: 50 };
+  assert.equal(inClipBand(band, -100, -95), false);
+  assert.equal(inClipBand(band, -100, -90), true);
+  assert.equal(inClipBand(band, -100, -50), true);
+  assert.equal(inClipBand(band, -100, -45), false);
+  assert.equal(inClipBand(null, -100, 999), true);
 });
