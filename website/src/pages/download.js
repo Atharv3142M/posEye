@@ -142,6 +142,37 @@ function renderReleaseMarkdown(bodyText) {
   return out.join('');
 }
 
+const RELEASES_URL = 'https://api.github.com/repos/Atharv3142M/posEye/releases?per_page=10';
+const RELEASES_CACHE_KEY = 'posEye.releases.v1';
+const RELEASES_TTL_MS = 15 * 60 * 1000;
+
+// Reuse the last answer for 15 minutes and give up after 8 seconds, so a slow or rate-limited
+// GitHub API does not hold the download card in its loading state. Unauthenticated calls are limited per hour.
+async function fetchReleases() {
+  try {
+    const cached = JSON.parse(sessionStorage.getItem(RELEASES_CACHE_KEY) || 'null');
+    if (cached && Date.now() - cached.at < RELEASES_TTL_MS) return cached.data;
+  } catch {
+    // Storage unavailable: fall through to a normal fetch.
+  }
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 8000);
+  try {
+    const res = await fetch(RELEASES_URL, { signal: controller.signal });
+    if (!res.ok) throw new Error(`GitHub API HTTP ${res.status}`);
+    const data = await res.json();
+    try {
+      sessionStorage.setItem(RELEASES_CACHE_KEY, JSON.stringify({ at: Date.now(), data }));
+    } catch {
+      // Quota exceeded or storage blocked: the page still works without the cache.
+    }
+    return data;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 async function fetchLatestRelease() {
   const badgeEl = document.querySelector('#release-badge');
   const titleEl = document.querySelector('#release-title');
@@ -153,9 +184,8 @@ async function fetchLatestRelease() {
 
   try {
     // /releases/latest skips pre-releases, and every posEye build so far is one.
-    const res = await fetch('https://api.github.com/repos/Atharv3142M/posEye/releases?per_page=10');
-    if (!res.ok) throw new Error(`GitHub API HTTP ${res.status}`);
-    const data = (await res.json()).find((r) => !r.draft);
+    const releases = await fetchReleases();
+    const data = releases.find((r) => !r.draft);
     if (!data) throw new Error('No published release');
 
     if (titleEl) titleEl.textContent = data.name || data.tag_name || 'posEye Release';
