@@ -10,8 +10,10 @@ import {
   Group,
   Line,
   LineBasicMaterial,
+  Matrix4,
   Mesh,
   MeshBasicMaterial,
+  Object3D,
   PerspectiveCamera,
   PlaneGeometry,
   Points,
@@ -30,6 +32,8 @@ import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { DRACOLoader } from "three/examples/jsm/loaders/DRACOLoader.js";
 import { apiTokenSync } from "../api";
+import { keyOf, parseKey, parseNode, planCloud, type CloudHierarchy, type Vec3 } from "../utils/cloudLod";
+import { placeCloudObject } from "../utils/cloudFrame";
 import { toast } from "./Toast";
 import {
   extractCesiumRtcCenter,
@@ -92,6 +96,9 @@ interface ThreeViewerProps {
   modelTransform?: ModelTransform | null;
   meshVisible: boolean;
   cloudUrl?: string | null;
+  /** Base URL of the streamed cloud (hierarchy and nodes); used instead of cloudUrl when set. */
+  cloudStreamUrl?: string | null;
+  onCloudProgress?: (shown: number, total: number) => void;
   cloudVisible?: boolean;
   measuring: boolean;
   wireframe?: boolean;
@@ -113,6 +120,16 @@ interface ThreeViewerProps {
 }
 
 const ACCENT = 0xf56a1d;
+// Frames drawn and their average draw time, read by the viewer checks (window.__posEyeRender).
+const renderStats = { frames: 0, avgMs: 0 };
+function noteRender(ms: number) {
+  renderStats.frames += 1;
+  renderStats.avgMs = renderStats.avgMs ? renderStats.avgMs * 0.9 + ms * 0.1 : ms;
+  (window as unknown as { __posEyeRender?: unknown }).__posEyeRender = renderStats;
+}
+// shortcut: points held on the GPU at once, about 24 bytes each; raise when the frame rate and memory measurements allow.
+const CLOUD_POINT_BUDGET = 3_000_000;
+const MAX_IN_FLIGHT = 4;
 
 const ThreeViewer = forwardRef<ThreeViewerHandle, ThreeViewerProps>(function ThreeViewer(
   {
@@ -121,6 +138,8 @@ const ThreeViewer = forwardRef<ThreeViewerHandle, ThreeViewerProps>(function Thr
     modelTransform = null,
     meshVisible,
     cloudUrl = null,
+    cloudStreamUrl = null,
+    onCloudProgress,
     cloudVisible = false,
     measuring,
     wireframe = false,
@@ -152,7 +171,6 @@ const ThreeViewer = forwardRef<ThreeViewerHandle, ThreeViewerProps>(function Thr
   const modelOffsetRef = useRef<Vector3>(new Vector3(0, 0, 0));
   const modelOriginRef = useRef<Vec3Tuple | null>(null);
   const isZUpToYUpRef = useRef<boolean>(false);
-  const zUpAppliedToSceneRef = useRef<boolean>(false);
   const cameraRef = useRef<PerspectiveCamera | null>(null);
   const controlsRef = useRef<OrbitControls | null>(null);
   const rendererRef = useRef<WebGLRenderer | null>(null);
@@ -452,7 +470,9 @@ const ThreeViewer = forwardRef<ThreeViewerHandle, ThreeViewerProps>(function Thr
       renderRequested = false;
       if (!rendererRef.current || !cameraRef.current || !sceneRef.current) return;
       const animating = controls.update();
+      const t0 = performance.now();
       rendererRef.current.render(sceneRef.current, cameraRef.current);
+      noteRender(performance.now() - t0);
       if (animating) {
         requestRender();
       }
@@ -760,6 +780,152 @@ const ThreeViewer = forwardRef<ThreeViewerHandle, ThreeViewerProps>(function Thr
     };
   }, [showOrtho, orthoUrl, modelReady]);
 
+  // Streamed point cloud: the octree nodes the camera needs, loaded as they come into view
+  useEffect(() => {
+    const group = cloudGroupRef.current;
+    if (!group) return;
+    group.visible = cloudVisibleRef.current;
+    disposeObjectTree(group);
+    group.clear();
+    if (!cloudStreamUrl || !modelReady) {
+      requestRenderRef.current();
+      return;
+    }
+
+    const controller = new AbortController();
+    const headers: Record<string, string> = {};
+    const token = apiTokenSync();
+    if (token) headers["Authorization"] = `Bearer ${token}`;
+    const loaded = new Map<string, Points>();
+    const shown = new Set<string>();
+    const inFlight = new Set<string>();
+    let hier: CloudHierarchy | null = null;
+    let counts = new Map<string, number>();
+    let total = 0;
+    let reserved = 0; // points loaded or being loaded, against the budget
+    let failedOnce = false;
+    let lastShown = -1;
+
+    // The GLB is recentred on the model origin: model point p sits at p - origin in the GLB, then at -modelOffset in the scene.
+    const o = modelOriginRef.current;
+    const origin: Vec3 = o ? [o[0], o[1], o[2]] : [0, 0, 0];
+    const frame = new Object3D();
+    placeCloudObject(frame, modelOffsetRef.current, isZUpToYUpRef.current);
+    frame.updateMatrixWorld(true);
+    const toModel = new Matrix4().copy(frame.matrixWorld).invert();
+
+    const update = () => {
+      const cam = cameraRef.current;
+      if (!hier || !cam || controller.signal.aborted) return;
+      const eye = cam.position.clone().applyMatrix4(toModel);
+      const plan = planCloud(hier, [eye.x + origin[0], eye.y + origin[1], eye.z + origin[2]], new Set(loaded.keys()));
+      const wanted = new Set(plan.show);
+      for (const k of [...shown]) {
+        if (!wanted.has(k)) {
+          group.remove(loaded.get(k)!);
+          shown.delete(k);
+        }
+      }
+      let shownPoints = 0;
+      for (const k of plan.show) {
+        const p = loaded.get(k);
+        if (!p) continue;
+        shownPoints += p.userData.count;
+        if (!shown.has(k)) {
+          group.add(p);
+          shown.add(k);
+        }
+      }
+      for (const k of plan.want) {
+        if (inFlight.size >= MAX_IN_FLIGHT) break;
+        if (loaded.has(k) || inFlight.has(k)) continue;
+        if (reserved + (counts.get(k) ?? 0) > CLOUD_POINT_BUDGET) continue; // farther nodes wait for room
+        load(k);
+      }
+      (window as unknown as { __posEyeCloud?: unknown }).__posEyeCloud = { shownPoints, totalPoints: total, nodes: shown.size, loadedNodes: loaded.size };
+      if (shownPoints !== lastShown) {
+        lastShown = shownPoints;
+        onCloudProgress?.(shownPoints, total);
+      }
+      requestRenderRef.current();
+    };
+
+    const load = (key: string) => {
+      const count = counts.get(key) ?? 0;
+      inFlight.add(key);
+      reserved += count;
+      const [d, x, y, z] = parseKey(key);
+      fetch(`${cloudStreamUrl}/${d}/${x}/${y}/${z}`, { headers, signal: controller.signal })
+        .then((res) => {
+          if (!res.ok) throw new Error(`HTTP ${res.status}`);
+          return res.arrayBuffer();
+        })
+        .then((buf) => {
+          inFlight.delete(key);
+          if (controller.signal.aborted || !hier) return;
+          const h = hier;
+          const { positions, colors, count: n } = parseNode(buf, [h.center[0] - origin[0], h.center[1] - origin[1], h.center[2] - origin[2]]);
+          const geom = new BufferGeometry();
+          geom.setAttribute("position", new Float32BufferAttribute(positions, 3));
+          geom.setAttribute("color", new Float32BufferAttribute(colors, 3));
+          const points = new Points(geom, new PointsMaterial({ size: 0.25, vertexColors: true }));
+          points.userData.count = n;
+          placeCloudObject(points, modelOffsetRef.current, isZUpToYUpRef.current);
+          loaded.set(key, points);
+          update();
+        })
+        .catch(() => {
+          inFlight.delete(key);
+          reserved -= count;
+          if (!controller.signal.aborted && !failedOnce) {
+            failedOnce = true;
+            toast("Could not load part of the point cloud.", "err");
+          }
+        });
+    };
+
+    fetch(`${cloudStreamUrl}/hierarchy`, { headers, signal: controller.signal })
+      .then((res) => {
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        return res.json();
+      })
+      .then((data: CloudHierarchy) => {
+        if (controller.signal.aborted) return;
+        hier = data;
+        counts = new Map(data.nodes.map(([d, x, y, z, n]) => [keyOf(d, x, y, z), n]));
+        total = data.nodes.reduce((sum, node) => sum + node[4], 0);
+        update();
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) toast("Could not load the points layer.", "err");
+      });
+
+    const controls = controlsRef.current;
+    controls?.addEventListener("change", update);
+    return () => {
+      controller.abort();
+      controls?.removeEventListener("change", update);
+      for (const p of loaded.values()) {
+        p.geometry.dispose();
+        (p.material as PointsMaterial).dispose();
+      }
+      group.clear();
+    };
+  }, [cloudStreamUrl, modelReady, reloadKey]);
+
+  // Debug hook for checks: scene-space bounds of the mesh and the points layer, as [min, max]
+  useEffect(() => {
+    const boundsOf = (o: Object3D | null) => {
+      if (!o || o.children.length === 0) return null;
+      const b = new Box3().setFromObject(o);
+      return [b.min.toArray(), b.max.toArray()];
+    };
+    (window as unknown as { __posEyeBounds?: unknown }).__posEyeBounds = () => ({
+      mesh: boundsOf(rootRef.current),
+      cloud: boundsOf(cloudGroupRef.current),
+    });
+  }, []);
+
   // Point Cloud Preview Overlay (cloud.json)
   useEffect(() => {
     const group = cloudGroupRef.current;
@@ -768,7 +934,7 @@ const ThreeViewer = forwardRef<ThreeViewerHandle, ThreeViewerProps>(function Thr
     disposeObjectTree(group);
     group.clear();
 
-    if (!cloudUrl || !modelReady) {
+    if (!cloudUrl || !modelReady || cloudStreamUrl) {
       requestRenderRef.current();
       return;
     }
@@ -807,10 +973,7 @@ const ThreeViewer = forwardRef<ThreeViewerHandle, ThreeViewerProps>(function Thr
         geom.setAttribute("color", new Float32BufferAttribute(colorArr, 3));
 
         const points = new Points(geom, new PointsMaterial({ size: 0.25, vertexColors: true }));
-        if (zUpAppliedToSceneRef.current) {
-          points.rotation.x = -Math.PI / 2;
-        }
-        points.position.sub(modelOffsetRef.current);
+        placeCloudObject(points, modelOffsetRef.current, isZUpToYUpRef.current);
 
         group.add(points);
         group.visible = cloudVisibleRef.current;
@@ -844,7 +1007,6 @@ const ThreeViewer = forwardRef<ThreeViewerHandle, ThreeViewerProps>(function Thr
     modelOffsetRef.current.set(0, 0, 0);
     modelOriginRef.current = null;
     isZUpToYUpRef.current = false;
-    zUpAppliedToSceneRef.current = false;
     loadCallbacksRef.current.onStats?.({ vertices: 0, triangles: 0 });
     requestRenderRef.current();
 
@@ -958,7 +1120,6 @@ const ThreeViewer = forwardRef<ThreeViewerHandle, ThreeViewerProps>(function Thr
           gltf.scene.updateMatrixWorld(true);
         }
 
-        zUpAppliedToSceneRef.current = applyZUp;
         isZUpToYUpRef.current = applyZUp || transform?.axisConvention === "z_up_to_y_up";
         modelOriginRef.current = cesiumCenter ?? transform?.origin ?? null;
 
