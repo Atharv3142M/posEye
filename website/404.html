@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#F2EFE8">
+  <meta name="robots" content="noindex">
+  <meta name="description" content="This page does not exist. Go back to posEye's overview, pipeline, 3D lab or download page.">
+  <title>Page not found | posEye</title>
+  <link rel="icon" type="image/png" href="./posEye-logo.png">
+  <link rel="apple-touch-icon" href="./apple-touch-icon.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,500..800&family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="./src/styles/base.css">
+</head>
+<body>
+  <a class="skip-link" href="#main-content">Skip to main content</a>
+
+  <header class="site-header">
+    <a class="brand" href="./" aria-label="posEye home">
+      <img src="./posEye-logo.png" alt="posEye logo" width="120" height="32">
+    </a>
+
+    <nav class="navlinks" aria-label="Primary navigation">
+      <a href="./">Overview</a>
+      <a href="./pipeline/">Pipeline</a>
+      <a href="./viewer/">3D Lab</a>
+      <a href="./architecture/">Architecture</a>
+      <a href="./docs/">FAQ</a>
+      <a href="./download/">Download</a>
+      <a href="./contact/">Contact</a>
+    </nav>
+
+    <button id="theme-toggle" class="theme-toggle" type="button" aria-label="Toggle dark mode" title="Toggle dark mode" aria-pressed="false">
+      <span class="light-icon" aria-hidden="true">&#9728;</span>
+      <span class="dark-icon" aria-hidden="true">&#9790;</span>
+    </button>
+    <a class="nav-cta" href="https://github.com/Atharv3142M/posEye" target="_blank" rel="noreferrer">GitHub Repo</a>
+    <button class="menu-btn" type="button" aria-label="Open navigation menu" aria-expanded="false">Menu</button>
+  </header>
+
+  <main id="main-content" class="not-found">
+    <section class="not-found-inner" aria-labelledby="nf-title">
+      <p class="eyebrow">Error 404</p>
+      <h1 id="nf-title">This page isn't here.</h1>
+      <p class="lede">The link may be old, or the page may have moved. posEye's pages are listed below.</p>
+      <nav class="not-found-links" aria-label="Site pages">
+        <a class="button primary" href="./">Back to the overview</a>
+        <a class="button quiet" href="./pipeline/">Pipeline</a>
+        <a class="button quiet" href="./viewer/">3D Lab</a>
+        <a class="button quiet" href="./download/">Download</a>
+        <a class="button quiet" href="./docs/">FAQ</a>
+      </nav>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="footer-inner">
+      <a class="brand" href="./" aria-label="posEye home">
+        <img src="./posEye-logo.png" alt="posEye logo" width="105" height="28">
+      </a>
+      <div class="footer-meta">
+        <span>Created by Atharv Pose. Open-source drone video photogrammetry for Windows.</span>
+        <span>&copy; <span id="year">2026</span> posEye</span>
+      </div>
+    </div>
+  </footer>
+
+  <script type="module" src="./src/pages/not-found.js"></script>
+</body>
+</html>

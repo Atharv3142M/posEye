@@ -16,6 +16,7 @@ export default defineConfig({
         faq: resolve(__dirname, 'faq/index.html'),
         download: resolve(__dirname, 'download/index.html'),
         contact: resolve(__dirname, 'contact/index.html'),
+        notFound: resolve(__dirname, '404.html'),
       },
       output: {
         manualChunks: {
