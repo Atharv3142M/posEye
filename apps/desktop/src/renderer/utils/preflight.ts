@@ -1,6 +1,13 @@
 export type Check = { label: string; detail: string; tone: "ok" | "warn" | "danger" | "" };
 export type Video = { durationS?: number | null; width?: number | null; height?: number | null; fps?: number | null; sizeBytes?: number };
-export type Telemetry = { entries: number; positions: number };
+export type Telemetry = {
+  entries: number;
+  positions: number;
+  firstPositionS?: number | null;
+  lastPositionS?: number | null;
+  altitudeReferences?: Record<string, number>;
+  positionDecimals?: number | null;
+};
 
 /** The service refuses a job below this, because frames, the archive and its unpacked copy share the drive. */
 export const MIN_FREE_GB = 5;
@@ -42,6 +49,17 @@ export function preflight(input: {
     checks.push({ label: "Telemetry has no GPS positions", detail: `None in ${telemetry.entries} entries. The model will have relative scale.`, tone: "warn" });
   } else {
     checks.push({ label: `${telemetry.positions} GPS positions`, detail: "Scale and position come from the drone’s own GNSS, typically off by metres.", tone: "ok" });
+    const { firstPositionS: from, lastPositionS: to, positionDecimals: decimals, altitudeReferences: heights } = telemetry;
+    const length = video?.durationS;
+    if (from != null && to != null && length && Math.max(from, Math.abs(length - to)) > Math.max(3, length * 0.1)) {
+      checks.push({ label: "GPS and video lengths differ", detail: `Positions run from ${Math.round(from)} s to ${Math.round(to)} s; the video lasts ${Math.round(length)} s. Check that both are from the same flight.`, tone: "warn" });
+    }
+    if (heights && !heights.absolute) {
+      checks.push({ label: "No real elevations", detail: `The drone recorded ${heights.relative ? "height above take-off only" : "no altitude"}. The model’s heights will not be elevations.`, tone: "warn" });
+    }
+    if (decimals != null && decimals <= 4) {
+      checks.push({ label: "Coarse positions", detail: `The drone rounded them to about ${Math.round(111000 / 10 ** decimals)} m, so scale and location will be less exact.`, tone: "warn" });
+    }
   }
 
   if (freeGb !== null) {

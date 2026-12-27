@@ -8,11 +8,16 @@ import { toast } from "../components/Toast";
 import { ExportSession, type ExportResult } from "../utils/gcpTagger";
 import { useProject } from "../hooks/useProject";
 import { useJobEvents } from "../hooks/useWebSocket";
-import { hasEnded, QUALITY, STAGES, stoppedAt } from "../utils/stages";
+import { hasEnded, QUALITY, RESUME, STAGES, stoppedAt } from "../utils/stages";
 
 type StagedFrames = { framesDir: string; frames: Array<{ name: string; width: number; height: number }> };
 
-/** Opt-in GCP pause: show the staged frames, take an externally prepared gcp_list.txt, report validation. */
+const FILES = [
+  { role: "control", name: "gcp_list.txt", label: "Control points" },
+  { role: "checkpoint", name: "checkpoints.txt", label: "Checkpoints" },
+] as const;
+
+/** Opt-in pause for surveyed points: show the staged frames, take the point files, report validation. */
 function GcpPanel({ jobId, onSubmitted }: { jobId: string; onSubmitted: () => void }) {
   const [staged, setStaged] = useState<StagedFrames | null>(null);
   const [busy, setBusy] = useState(false);
@@ -25,8 +30,7 @@ function GcpPanel({ jobId, onSubmitted }: { jobId: string; onSubmitted: () => vo
     (body) => fetchJson<ExportResult>(`/jobs/${jobId}/gcp/export`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }),
     () => rerender((n) => n + 1),
   ));
-  const gcpPath = session.sel.gcpPath;
-  const setGcpPath = (p: string) => session.chooseFile(p);
+  const { gcpPath, checkPath } = session.sel;
 
   useEffect(() => {
     fetchJson<StagedFrames>(`/jobs/${jobId}/frames`).then(setStaged).catch((e) => setErrors([errorText(e)]));
@@ -40,7 +44,7 @@ function GcpPanel({ jobId, onSubmitted }: { jobId: string; onSubmitted: () => vo
       await fetchJson(`/jobs/${jobId}/gcp`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ gcpPath }),
+        body: JSON.stringify({ gcpPath, checkPath }),
       });
       onSubmitted();
     } catch (e) {
@@ -58,11 +62,12 @@ function GcpPanel({ jobId, onSubmitted }: { jobId: string; onSubmitted: () => vo
   const first = staged?.frames[0];
   return (
     <section className="notice" style={{ marginTop: 20 }}>
-      <h2>Add ground control points <span className="muted">(experimental)</span></h2>
+      <h2>Add surveyed points <span className="muted">(experimental)</span></h2>
       <ol style={{ margin: "8px 0 12px", maxWidth: 820 }}>
         <li>Open the staged frames ({staged ? staged.frames.length : "…"} images{first ? `, ${first.width}x${first.height} px` : ""}). Do not rename, edit, add or remove files there.</li>
-        <li>Mark each surveyed point in at least 3 frames, with the frame tagger below or another tool, and export <code>gcp_list.txt</code> in OpenDroneMap format: a first line <code>EPSG:&lt;code&gt;</code>, <code>WGS84 UTM &lt;zone&gt;&lt;N|S&gt;</code> or a <code>+proj</code> string, then <code>geo_x geo_y geo_z im_x im_y image_name [name]</code> per observation, using these exact file names.</li>
-        <li>Every point in the file is used as <strong>control</strong>. Leave checkpoints out: the engine has no checkpoint role, and control residuals are not independent accuracy.</li>
+        <li>Mark each surveyed point in at least 3 frames with the frame tagger, or in another tool that writes OpenDroneMap’s format: a first line <code>EPSG:&lt;code&gt;</code>, <code>WGS84 UTM &lt;zone&gt;&lt;N|S&gt;</code> or a <code>+proj</code> string, then <code>geo_x geo_y geo_z im_x im_y image_name [name]</code> for each mark.</li>
+        <li><strong>Control</strong> points (<code>gcp_list.txt</code>) align the model. The engine asks for at least 3, better 5 or more, spread over the whole area.</li>
+        <li><strong>Checkpoints</strong> (<code>checkpoints.txt</code>) are kept from the engine. Afterwards posEye measures how far off the model is there. Choose them before you see a result, spread between the control points. Without control points they test the drone’s GPS.</li>
       </ol>
       {staged && <div className="muted path" style={{ marginBottom: 8 }}>{staged.framesDir}</div>}
       <div className="row">
@@ -71,16 +76,33 @@ function GcpPanel({ jobId, onSubmitted }: { jobId: string; onSubmitted: () => vo
         )}
         {window.dt?.openJobFrames && <Button onClick={() => void window.dt?.openJobFrames?.(jobId)}>Open frames folder</Button>}
         {window.dt?.pickGcp ? (
-          <Button onClick={async () => { const p = await window.dt?.pickGcp?.(); if (p) setGcpPath(p); }}>Choose gcp_list.txt</Button>
+          FILES.map(({ role, name }) => (
+            <Button key={role} onClick={async () => { const p = await window.dt?.pickGcp?.(); if (p) session.chooseFile(p, role); }}>Choose {name}</Button>
+          ))
         ) : (
-          <input type="text" value={gcpPath} onChange={(e) => setGcpPath(e.target.value)} placeholder="Path to gcp_list.txt" aria-label="Path to gcp_list.txt" />
+          FILES.map(({ role, name }) => (
+            <input key={role} type="text" value={role === "control" ? gcpPath : checkPath} onChange={(e) => session.chooseFile(e.target.value, role)} placeholder={`Path to ${name}`} aria-label={`Path to ${name}`} />
+          ))
         )}
-        <Button variant="primary" disabled={!gcpPath || busy} onClick={() => void submit()}>
+        <Button variant="primary" disabled={!(gcpPath || checkPath) || busy} onClick={() => void submit()}>
           {busy ? "Validating…" : "Validate and continue"}
         </Button>
       </div>
       {tagging && staged && <GcpTagger jobId={jobId} frames={staged.frames} session={session} />}
-      {gcpPath && <div className="path" style={{ marginTop: 8 }}>{gcpPath}</div>}
+      {(gcpPath || checkPath) && (
+        <dl className="facts" style={{ marginTop: 10, alignItems: "baseline" }}>
+          {FILES.map(({ role, label }) => {
+            const path = role === "control" ? gcpPath : checkPath;
+            return (
+              <div key={role} style={{ display: "contents" }}>
+                <dt>{label}</dt>
+                <dd>{path ? <><span className="path">{path}</span> <Button variant="ghost" aria-label={`Do not use ${label.toLowerCase()}`} onClick={() => session.chooseFile("", role)}>Remove</Button></>
+                  : role === "control" ? "None. The drone’s GPS places the model" : "None. The model’s accuracy will not be checked"}</dd>
+              </div>
+            );
+          })}
+        </dl>
+      )}
       {errors.length > 0 && (
         <ul role="alert" className="danger" style={{ marginTop: 8 }}>
           {errors.map((m, i) => <li key={i}>{m}</li>)}
@@ -104,7 +126,9 @@ export default function Processing() {
   const { id } = useParams();
   const nav = useNavigate();
   const { job, error, refresh } = useProject(id);
-  const { events, latest } = useJobEvents(id);
+  const [attempt, setAttempt] = useState(0);
+  const [resuming, setResuming] = useState(false);
+  const { events, latest } = useJobEvents(id, attempt);
   const log = useRef<HTMLDivElement>(null);
   const [now, setNow] = useState(Date.now());
 
@@ -140,7 +164,7 @@ export default function Processing() {
   }, [stage, id, nav, job?.hasModel]);
 
   async function cancel() {
-    if (!window.confirm("Cancel this project?\n\nReconstruction cannot be resumed; you would have to start again from the video.")) return;
+    if (!window.confirm("Cancel this project?\n\nPrepared frames are kept, so you can resume later. A reconstruction that is running now would start from its beginning.")) return;
     try {
       await fetchJson(`/jobs/${id}/cancel`, { method: "POST" });
     } catch (err) {
@@ -149,8 +173,21 @@ export default function Processing() {
     await refresh();
   }
 
-  const started = new Date(job?.startedAt || job?.createdAt || now).getTime();
-  const elapsed = ended ? job?.durationSeconds : Math.max(0, (now - started) / 1000);
+  async function resume() {
+    setResuming(true);
+    try {
+      await fetchJson(`/jobs/${id}/resume`, { method: "POST" });
+      await refresh();
+      setAttempt((n) => n + 1);
+    } catch (err) {
+      toast(`Could not resume. ${errorText(err)}`, "err");
+      await refresh();
+    } finally {
+      setResuming(false);
+    }
+  }
+
+  const elapsed = ended ? job?.durationSeconds : job?.startedAt ? Math.max(0, (now - new Date(job.startedAt).getTime()) / 1000) : undefined;
   const extract = job?.extract;
   const kept = extract?.retainedFrames ?? job?.frameCount;
   const facts: Array<[string, string | number | null | undefined]> = [
@@ -193,7 +230,9 @@ export default function Processing() {
         {ended && stage !== "ready" && (
           <div className={`notice${stage === "cancelled" ? "" : " is-danger"}`} role="alert">
             <p className="path">{stage === "cancelled" ? "This project was cancelled before it finished." : job.error || latest?.message || job.message}</p>
+            {job.resumeFrom && <p style={{ marginTop: 8 }}>{RESUME[job.resumeFrom]}</p>}
             <div className="row" style={{ marginTop: 10 }}>
+              {job.resumeFrom && <Button variant="primary" disabled={resuming} onClick={() => void resume()}>{resuming ? "Resuming…" : "Resume"}</Button>}
               <Button onClick={() => nav("/projects/new", { state: { again: job } })}>Start again with these settings</Button>
               <Link to={`/logs/${id}`}>View log</Link>
               {job.errorCode && <span className="muted small">Error code {job.errorCode}</span>}
@@ -203,7 +242,10 @@ export default function Processing() {
 
         {job.gcp?.status === "submitted" && (
           <div className="notice" style={{ marginTop: 16 }}>
-            <p>{job.gcp.pointCount} control points, {job.gcp.observationCount} observations in {job.gcp.framesReferenced} frames, coordinate system <code>{job.gcp.crsHeader}</code>. All points are used as control; there are no independent checkpoints.</p>
+            {job.gcp.pointCount > 0 && <p>{job.gcp.pointCount} control points with {job.gcp.observationCount} marks in {job.gcp.framesReferenced} frames, coordinate system <code>{job.gcp.crsHeader}</code>.</p>}
+            <p>{job.gcp.check
+              ? `${job.gcp.check.pointCount} checkpoints with ${job.gcp.check.observationCount} marks, kept from the engine and measured at the end.`
+              : "No checkpoints, so the model’s accuracy will not be checked."}</p>
             {(job.gcp.warnings ?? []).map((w: string) => <p key={w} className="warn">{w}</p>)}
           </div>
         )}

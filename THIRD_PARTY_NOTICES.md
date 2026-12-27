@@ -59,6 +59,10 @@ posEye incorporates, bundles, or interfaces with several open-source and third-p
 - **License:** MIT License
 - **Copyright:** (c) Meta Platforms, Inc. and affiliates; (c) Remix Software Inc.
 
+### Leaflet
+- **License:** BSD 2-Clause License
+- **Copyright:** (c) 2010-2023 Volodymyr Agafonkin; (c) 2010-2011 CloudMade
+
 ### Vite
 - **License:** MIT License
 - **Copyright:** (c) 2019-present Evan You & Vite contributors
@@ -98,6 +102,12 @@ posEye incorporates, bundles, or interfaces with several open-source and third-p
 ### Pillow
 - **License:** MIT-CMU (HPND)
 - **Copyright:** (c) 2010 Jeffrey A. Clark and contributors; (c) Secret Labs AB; (c) Fredrik Lundh
+
+### Rasterio, with GDAL and PROJ
+- **License:** BSD 3-Clause (Rasterio), MIT (GDAL, PROJ). The rasterio wheel also carries the libraries GDAL uses, among them GEOS (LGPL 2.1), libtiff, libjpeg, SQLite, HDF5, netCDF, OpenJPEG, OpenSSL and curl, each under its own license.
+- **Copyright:** (c) 2013-2021 Mapbox and Rasterio contributors; (c) Frank Warmerdam, Even Rouault and others
+- **Source:** https://github.com/rasterio/rasterio, https://github.com/OSGeo/gdal, https://github.com/OSGeo/PROJ, https://github.com/libgeos/geos
+- **Data:** PROJ includes the EPSG Geodetic Parameter Dataset, (c) IOGP, used under the [EPSG terms of use](https://epsg.org/terms-of-use.html).
 
 ### Pydantic, psutil & websockets
 - **License:** MIT (Pydantic), BSD 3-Clause (psutil, websockets)

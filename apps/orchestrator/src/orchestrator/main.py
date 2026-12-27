@@ -2,6 +2,8 @@ from __future__ import annotations
 
 
 
+import asyncio
+
 import collections
 
 import json
@@ -25,7 +27,7 @@ from datetime import datetime, timezone
 
 from pathlib import Path
 
-from typing import Any
+from typing import Any, Literal
 
 
 
@@ -33,25 +35,34 @@ from fastapi import Depends, FastAPI, HTTPException, Query, Request, WebSocket, 
 
 from fastapi.middleware.cors import CORSMiddleware
 
-from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse
+from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, Response
 
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field, FiniteFloat
 
 
 
-from orchestrator.gcp import GCP_FILE_NAME, MANIFEST_NAME, build_gcp_text, read_manifest, validate_gcp_file
+from orchestrator import annotations
+from orchestrator import history
+from orchestrator import tagdraft
+from orchestrator.checkpoints import check_independent
+from orchestrator.gcp import CHECK_FILE_NAME, GCP_FILE_NAME, MANIFEST_NAME, build_gcp_text, read_manifest, validate_gcp_file
+from orchestrator.geomap import MapUnavailable, describe_map, flight_position, project_grid, tile
 
-from orchestrator.jobs import GcpSubmissionConflict, JobStore, point_cloud_file
+from orchestrator.jobs import GcpSubmissionConflict, JobStore, ResumeConflict, export_files, point_cloud_file
 
+from orchestrator.manifest import ManifestError, compare
+
+from orchestrator import quality
 from orchestrator.presets import detect_preset
 
 from orchestrator.system import jobs_root, system_diagnostics_report, system_status
+from orchestrator.terrain import describe_heights, height_tile, heights_at
 
 
 
-ORCHESTRATOR_VERSION = "1.0.0"
+ORCHESTRATOR_VERSION = "1.1.0-beta.1"
 
 
 
@@ -59,7 +70,7 @@ JOBS_ROOT = jobs_root()
 
 MIN_FREE_BYTES = 5 * 1024**3  # frames, the engine archive and its unpacked copy all land on this drive
 
-store = JobStore(JOBS_ROOT)
+store = JobStore(JOBS_ROOT, ORCHESTRATOR_VERSION)
 
 
 
@@ -273,7 +284,9 @@ class CreateJob(BaseModel):
 
 class SubmitGcp(BaseModel):
 
-    gcpPath: str
+    gcpPath: str = ""  # control points, which the engine aligns the model to
+
+    checkPath: str = ""  # checkpoints, which the engine never gets
 
 
 
@@ -283,6 +296,7 @@ class TaggedPoint(BaseModel):
     x: float
     y: float
     z: float
+    role: Literal["control", "checkpoint"] = "control"
 
 
 class TaggedObservation(BaseModel):
@@ -372,6 +386,10 @@ class JobOut(BaseModel):
     pauseForGcp: bool = False
 
     gcp: dict = {}
+
+    reproduces: str | None = None
+
+    resumeFrom: str | None = None  # "queue", "frames", "engine" or "archive"; None when it can only start again
 
 
 
@@ -722,7 +740,7 @@ def probe_telemetry(body: TelemetryProbeBody) -> dict:
 
     """Say before processing whether an SRT really holds positions; without them the model has no metric scale."""
 
-    from pipeline.srt import parse_srt
+    from pipeline.srt import describe, parse_srt
 
     try:
 
@@ -732,13 +750,7 @@ def probe_telemetry(body: TelemetryProbeBody) -> dict:
 
         raise HTTPException(400, f"Could not read the telemetry file: {exc.strerror}") from exc
 
-    return {
-
-        "entries": len(samples),
-
-        "positions": sum(s.latitude is not None and s.longitude is not None for s in samples),
-
-    }
+    return describe(samples)
 
 
 @app.get("/presets/default", dependencies=[Depends(verify_api_token)])
@@ -755,6 +767,88 @@ def default_preset() -> dict:
 
 async def create_job(body: CreateJob) -> JobOut:
 
+    return _start_job(body)
+
+
+@app.post("/jobs/{job_id}/reproduce", response_model=JobOut, dependencies=[Depends(verify_api_token)])
+async def reproduce_job(job_id: str) -> JobOut:
+    """Run a project again from the same files and settings, as a new project."""
+    job = store.get(job_id)
+    if not job:
+        raise HTTPException(404, "Unknown job")
+    inputs = _manifest(job).get("inputs") or {}
+    return _start_job(
+        CreateJob(
+            videoPath=str(job.video_path), srtPath=str(job.srt_path) if job.srt_path else None, preset=job.preset,
+            generateMasks=job.generate_masks, name=f"{job.name} (repeat)", description=job.description, fps=job.fps,
+            blurThreshold=job.blur_threshold, captureStart=job.capture_start, captureEnd=job.capture_end, pauseForGcp=job.pause_for_gcp,
+        ),
+        # The worker checks these before it extracts anything; hashing a long video here would block the request.
+        {"projectId": job.id, "inputs": {kind: (inputs.get(kind) or {}).get("sha256") for kind in ("video", "telemetry")}},
+    )
+
+
+def _manifest(job) -> dict:
+    try:
+        return store.save_manifest(job)
+    except ManifestError as exc:
+        raise HTTPException(409, str(exc)) from exc
+
+
+@app.get("/jobs/{job_id}/compare/{other_id}", dependencies=[Depends(verify_api_token)])
+def compare_jobs(job_id: str, other_id: str) -> dict:
+    """What two runs share and where they differ, from their manifests."""
+    first, second = store.get(job_id), store.get(other_id)
+    if not first or not second:
+        raise HTTPException(404, "Unknown job")
+    return compare(_manifest(first), _manifest(second))
+
+
+def _quality(job) -> dict:
+    """The quality summary of a finished project. Frame positions are used only when the project has a position on Earth."""
+    manifest = _manifest(job)
+    frames = None
+    if job.is_georeferenced:
+        try:
+            frames = describe_map(job.work_dir, srt_path=job.srt_path, manifest=manifest)["frames"]
+        except MapUnavailable:
+            frames = None
+    return quality.build(job, manifest, frames)
+
+
+@app.get("/jobs/{job_id}/quality", dependencies=[Depends(verify_api_token)])
+def job_quality(job_id: str) -> dict:
+    job = store.get(job_id)
+    if not job:
+        raise HTTPException(404, "Unknown job")
+    if job.stage != "ready":
+        raise HTTPException(409, "The quality summary is available when the project is finished.")
+    return _quality(job)
+
+
+def _require_free_space() -> None:
+    free = shutil.disk_usage(JOBS_ROOT).free
+    if free < MIN_FREE_BYTES:
+        raise HTTPException(507, f"Only {free / 1e9:.1f} GB is free on the projects drive. Free at least {MIN_FREE_BYTES / 1e9:.0f} GB and try again.")
+
+
+@app.post("/jobs/{job_id}/resume", response_model=JobOut, dependencies=[Depends(verify_api_token)])
+def resume_job(job_id: str) -> JobOut:
+    """Continue a stopped project from its last finished step, in the same project. /reproduce and POST /jobs start over."""
+    job = store.get(job_id)
+    if not job:
+        raise HTTPException(404, "Unknown job")
+    _require_free_space()
+    try:
+        store.claim_resume(job)
+    except ResumeConflict as exc:
+        raise HTTPException(409, str(exc)) from exc
+    threading.Thread(target=store.run_resumed, args=(job,), name=f"poseye-worker-{job.id}", daemon=True).start()
+    return _out(job)
+
+
+def _start_job(body: CreateJob, reproduces: dict | None = None) -> JobOut:
+
     video = Path(body.videoPath)
 
     if not video.is_file():
@@ -769,11 +863,7 @@ async def create_job(body: CreateJob) -> JobOut:
 
 
 
-    free = shutil.disk_usage(JOBS_ROOT).free
-
-    if free < MIN_FREE_BYTES:
-
-        raise HTTPException(507, f"Only {free / 1e9:.1f} GB is free on the projects drive. Free at least {MIN_FREE_BYTES / 1e9:.0f} GB and try again.")
+    _require_free_space()
 
     if body.captureStart and body.captureEnd:
 
@@ -790,10 +880,6 @@ async def create_job(body: CreateJob) -> JobOut:
         except ValueError as ve:
 
             raise HTTPException(400, f"Invalid capture timestamp format: {ve}")
-
-
-
-    import asyncio
 
 
 
@@ -822,6 +908,8 @@ async def create_job(body: CreateJob) -> JobOut:
         capture_end=body.captureEnd,
 
         pause_for_gcp=body.pauseForGcp,
+
+        reproduces=reproduces,
 
     )
 
@@ -952,27 +1040,66 @@ def job_frame(job_id: str, name: str) -> FileResponse:
 
 @app.post("/jobs/{job_id}/gcp/export", dependencies=[Depends(verify_api_token)])
 def export_gcp_tags(job_id: str, body: ExportGcpTags) -> dict:
-    """Write in-app tags as gcp_list.txt and run the same validator as the external-file import. Submits nothing."""
+    """Write in-app tags as gcp_list.txt and checkpoints.txt and check them like files made elsewhere. Submits nothing."""
     job, manifest = _paused_manifest(job_id)
-    text, errors = build_gcp_text(body.crsHeader, [p.model_dump() for p in body.points], [o.model_dump() for o in body.observations])
-    if errors:
-        return {"ok": False, "errors": errors, "warnings": [], "summary": {}, "path": None}
     out_dir = job.work_dir / "gcp_tagger"
     out_dir.mkdir(exist_ok=True)
-    out = out_dir / GCP_FILE_NAME
-    # Each attempt gets its own temp file beside the target; the last valid export is only replaced once this one passes.
-    fd, tmp_name = tempfile.mkstemp(prefix="gcp_list.", suffix=".tmp.txt", dir=out_dir)
-    tmp = Path(tmp_name)
-    try:
-        with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as fh:
-            fh.write(text)
-        result = validate_gcp_file(tmp, manifest)
-        if not result.ok:
-            return {"ok": False, "errors": result.errors, "warnings": result.warnings, "summary": {}, "path": None}
-        os.replace(tmp, out)  # Atomic: readers see the old valid file or the new one, never a partial write.
-    finally:
-        tmp.unlink(missing_ok=True)
-    return {"ok": True, "errors": [], "warnings": result.warnings, "summary": result.summary, "path": str(out)}
+    marked = {o.pointId for o in body.observations}
+    errors: list[str] = []
+    warnings = [f"{p.id}: not marked in any frame, so it was left out." for p in body.points if p.id not in marked]
+    made = {}
+    # Each attempt gets its own temp files beside the targets; the last valid export is only replaced once this one passes.
+    with tempfile.TemporaryDirectory(prefix="export.", dir=out_dir) as tmp_dir:
+        for role, name in (("control", GCP_FILE_NAME), ("checkpoint", CHECK_FILE_NAME)):
+            points = [p for p in body.points if p.role == role]
+            ids = {p.id for p in points}
+            marks = [o for o in body.observations if o.pointId in ids]
+            if role == "control":  # marks of points that do not exist are reported once
+                known = {p.id for p in body.points}
+                marks += [o for o in body.observations if o.pointId not in known]
+            if not marks:
+                continue
+            text, problems = build_gcp_text(body.crsHeader, [p.model_dump() for p in points], [o.model_dump() for o in marks])
+            if not problems:
+                tmp = Path(tmp_dir) / name
+                tmp.write_text(text, encoding="utf-8", newline="\n")
+                made[role] = validate_gcp_file(tmp, manifest, role)
+                problems = made[role].errors
+                warnings += made[role].warnings
+            errors += [e for e in problems if e not in errors]
+        if not errors and not made:
+            errors = ["Mark at least one point on a frame before exporting."]
+        if not errors and "checkpoint" in made:
+            errors = check_independent(body.crsHeader.strip(), made["control"].points if "control" in made else [], body.crsHeader.strip(), made["checkpoint"].points,
+                                       flight_position(job.work_dir / "extract" / "frames"))
+        if errors:
+            return {"ok": False, "errors": errors, "warnings": warnings, "summary": {}, "path": None, "checkPath": None, "checkSummary": None}
+        for role, name in (("control", GCP_FILE_NAME), ("checkpoint", CHECK_FILE_NAME)):
+            if role in made:
+                os.replace(Path(tmp_dir) / name, out_dir / name)  # Atomic: readers see the old valid file or the new one, never a partial write.
+            else:
+                (out_dir / name).unlink(missing_ok=True)  # an earlier export's points no longer have this role
+    return {
+        "ok": True, "errors": [], "warnings": warnings, "summary": made["control"].summary if "control" in made else {},
+        "path": str(out_dir / GCP_FILE_NAME) if "control" in made else None,
+        "checkSummary": made["checkpoint"].summary if "checkpoint" in made else None,
+        "checkPath": str(out_dir / CHECK_FILE_NAME) if "checkpoint" in made else None,
+    }
+
+
+@app.get("/jobs/{job_id}/gcp/draft", dependencies=[Depends(verify_api_token)])
+def read_tag_draft(job_id: str) -> dict:
+    """The tagger's unfinished marks, and a note when a saved file could not be used."""
+    job, _ = _paused_manifest(job_id)
+    draft, note = tagdraft.load(job.work_dir / "gcp_tagger")
+    return {"draft": draft.model_dump() if draft else None, "note": note}
+
+
+@app.post("/jobs/{job_id}/gcp/draft", dependencies=[Depends(verify_api_token)])
+def save_tag_draft(job_id: str, body: tagdraft.Draft) -> dict:
+    job, _ = _paused_manifest(job_id)
+    tagdraft.save(job.work_dir / "gcp_tagger", body)
+    return {"ok": True}
 
 
 @app.post("/jobs/{job_id}/gcp", response_model=JobOut, dependencies=[Depends(verify_api_token)])
@@ -987,7 +1114,7 @@ def submit_gcp(job_id: str, body: SubmitGcp) -> JobOut:
 
     try:
 
-        result = store.submit_gcp(job, Path(body.gcpPath))
+        result = store.submit_gcp(job, Path(body.gcpPath) if body.gcpPath else None, Path(body.checkPath) if body.checkPath else None)
 
     except GcpSubmissionConflict as exc:
 
@@ -995,7 +1122,7 @@ def submit_gcp(job_id: str, body: SubmitGcp) -> JobOut:
 
     if not result.ok:
 
-        raise HTTPException(400, {"message": "GCP file rejected", "errors": result.errors, "warnings": result.warnings})
+        raise HTTPException(400, {"message": "Points rejected", "errors": result.errors, "warnings": result.warnings})
 
     worker = threading.Thread(target=store.resume_with_gcp, args=(job,), name=f"poseye-worker-{job.id}", daemon=True)
 
@@ -1031,9 +1158,38 @@ def delete_job(job_id: str) -> dict:
 
 
 
+@app.get("/jobs/{job_id}/cloud/hierarchy", dependencies=[Depends(verify_api_token)])
+def cloud_hierarchy(job_id: str) -> JSONResponse:
+    from orchestrator.copc import copc_file, hierarchy
+
+    job = store.get(job_id)
+    if not job:
+        raise HTTPException(404, "Unknown job")
+    path = copc_file(job.work_dir, job.work_dir / "odm")
+    if path is None:
+        raise HTTPException(404, "No point cloud in this project")
+    return JSONResponse(hierarchy(path))
+
+
+@app.get("/jobs/{job_id}/cloud/{d}/{x}/{y}/{z}", dependencies=[Depends(verify_api_token)])
+def cloud_node(job_id: str, d: int, x: int, y: int, z: int) -> Response:
+    from orchestrator.copc import MAX_DEPTH, copc_file, node_bytes
+
+    job = store.get(job_id)
+    if not job:
+        raise HTTPException(404, "Unknown job")
+    if not (0 <= d <= MAX_DEPTH and all(0 <= v < 2**d for v in (x, y, z))):
+        raise HTTPException(404, "No such node")
+    path = copc_file(job.work_dir, job.work_dir / "odm")
+    blob = node_bytes(path, (d, x, y, z)) if path else None
+    if blob is None:
+        raise HTTPException(404, "No points in this node")
+    return Response(blob, media_type="application/octet-stream")
+
+
 @app.get("/jobs/{job_id}/assets/{asset}", dependencies=[Depends(verify_api_token)])
 
-def job_asset(job_id: str, asset: str) -> FileResponse:
+def job_asset(job_id: str, asset: str) -> Response:
 
     job = store.get(job_id)
 
@@ -1041,45 +1197,28 @@ def job_asset(job_id: str, asset: str) -> FileResponse:
 
         raise HTTPException(404, "Unknown job")
 
-    mapping = {
+    if asset in ("quality.json", "quality-report.html"):
+        if job.stage != "ready":
+            raise HTTPException(409, "The quality summary is available when the project is finished.")
+        report = _quality(job)
+        if asset == "quality.json":
+            return JSONResponse(report)
+        return Response(quality.render_html(report), media_type="text/html; charset=utf-8")
 
-        "model.glb": job.work_dir / "model.glb",
+    if asset == "manifest.json":
 
-        "all.zip": job.work_dir / "all.zip",
+        return JSONResponse(_manifest(job))
 
-    }
+    if asset in annotations.EXPORTS:
+        work_dir, crs, _ = _drawings(job_id)
+        content = annotations.export(work_dir, crs, asset)
+        if content is None:
+            raise HTTPException(404, "Nothing has been measured in this project")
+        return Response(content, media_type="application/octet-stream")
 
     odm = job.work_dir / "odm"
 
-    if asset == "orthophoto.tif":
-
-        hits = list(odm.rglob("*orthophoto*.tif"))
-
-        path = hits[0] if hits else None
-
-    elif asset == "model.laz":
-
-        path = point_cloud_file(odm)
-
-    elif asset == "dsm.tif":
-
-        hits = list(odm.rglob("*dsm*.tif"))
-
-        path = hits[0] if hits else None
-
-    elif asset == "dtm.tif":
-
-        hits = list(odm.rglob("*dtm*.tif"))
-
-        path = hits[0] if hits else None
-
-    elif asset == "report.pdf":
-
-        hits = list(odm.rglob("*report*.pdf"))
-
-        path = hits[0] if hits else None
-
-    elif asset == "cloud.json":
+    if asset == "cloud.json":
 
         from orchestrator.preview import cloud_preview
 
@@ -1097,7 +1236,7 @@ def job_asset(job_id: str, asset: str) -> FileResponse:
 
     else:
 
-        path = mapping.get(asset)
+        path = export_files(job.work_dir).get(asset)
 
     if path is None or not path.is_file():
 
@@ -1137,6 +1276,212 @@ def job_asset(job_id: str, asset: str) -> FileResponse:
 
 
 
+
+
+def _map_job(job_id: str):
+    job = store.get(job_id)
+    if not job:
+        raise HTTPException(404, "Unknown job")
+    if job.stage != "ready":
+        raise HTTPException(409, "The map is available when the project is finished.")
+    # The engine gives a project without positions made-up coordinates, so its files alone cannot be trusted here.
+    if not job.is_georeferenced:
+        raise HTTPException(409, "This project has no position on Earth, so it cannot be drawn on a map.")
+    return job
+
+
+@app.get("/jobs/{job_id}/map", dependencies=[Depends(verify_api_token)])
+def job_map(job_id: str) -> dict:
+    """Coordinate system, orthophoto grid, flight path and frame positions. See Docs/MAP_VIEW.md."""
+    job = _map_job(job_id)
+    try:
+        manifest = store.save_manifest(job)
+    except (ManifestError, OSError):  # the map only loses the frame times
+        manifest = None
+    try:
+        return {**describe_map(job.work_dir, srt_path=job.srt_path, manifest=manifest),
+                "heights": describe_heights(job.work_dir, project_grid(job.work_dir)[0], manifest)}
+    except MapUnavailable as exc:
+        raise HTTPException(409, str(exc)) from exc
+
+
+@app.get("/jobs/{job_id}/map/tiles/{level}/{column}/{row}", dependencies=[Depends(verify_api_token)])
+def map_tile(job_id: str, level: int, column: int, row: int) -> Response:
+    png = tile(_map_job(job_id).work_dir, level, column, row)
+    if png is None:
+        raise HTTPException(404, "No such tile")
+    return Response(png, media_type="image/png", headers={"Cache-Control": "private, max-age=3600"})
+
+
+@app.get("/jobs/{job_id}/map/heights", dependencies=[Depends(verify_api_token)])
+def map_heights_at(job_id: str, x: float = Query(allow_inf_nan=False), y: float = Query(allow_inf_nan=False)) -> dict:
+    return heights_at(_map_job(job_id).work_dir, x, y)
+
+
+class Drawing(BaseModel):
+    type: Literal["note", "line", "area"]
+    points: list[tuple[FiniteFloat, FiniteFloat]]
+
+
+class DrawingText(BaseModel):
+    name: str = Field(min_length=1, max_length=200)
+    note: str = Field(max_length=10_000)
+
+
+class VolumeBase(BaseModel):
+    """A level plane at `heightM` metres, or the other height layer."""
+    type: Literal["plane", "layer"]
+    heightM: FiniteFloat | None = None
+    layer: Literal["dsm", "dtm"] | None = None
+
+
+class Volume(BaseModel):
+    surface: Literal["dsm", "dtm"]
+    base: VolumeBase
+    points: list[tuple[FiniteFloat, FiniteFloat]]
+
+
+def _drawings(job_id: str):
+    """The folder and coordinate system of a project's drawings, and what a saved file says about where their numbers come from."""
+    job = _map_job(job_id)
+    try:
+        crs = project_grid(job.work_dir)[0]
+    except MapUnavailable as exc:
+        raise HTTPException(409, str(exc)) from exc
+    try:
+        outputs = {o["name"]: o["sha256"] for o in store.save_manifest(job)["outputs"]}
+    except (ManifestError, OSError):  # then only the hashes are not recorded
+        outputs = {}
+    return job.work_dir, crs, {
+        "savedBy": ORCHESTRATOR_VERSION, "project": {"id": job.id, "name": job.name},
+        "positionsFrom": "ground control points" if job.georeferencing.get("metricScaleStatus") == "gcp_control" else "drone GPS",
+        "heightFiles": {layer: outputs.get(f"{layer}.tif") for layer in ("dsm", "dtm")},
+    }
+
+
+@app.exception_handler(annotations.AnnotationError)
+def _drawing_without_meaning(_request: Request, exc: annotations.AnnotationError) -> JSONResponse:
+    return JSONResponse({"detail": str(exc)}, 422)
+
+
+@app.exception_handler(history.HistoryError)
+def _pair_not_comparable(_request: Request, exc: history.HistoryError) -> JSONResponse:
+    return JSONResponse({"detail": str(exc)}, 409)
+
+
+@app.exception_handler(annotations.AnnotationsUnusable)
+def _drawings_unusable(_request: Request, exc: annotations.AnnotationsUnusable) -> JSONResponse:
+    return JSONResponse({"detail": str(exc)}, 409)
+
+
+@app.post("/jobs/{job_id}/map/measure", dependencies=[Depends(verify_api_token)])
+def measure_drawing(job_id: str, body: Drawing) -> dict:
+    """Measure without saving."""
+    work_dir, crs, _ = _drawings(job_id)
+    measured, profile = annotations.measure(work_dir, crs, body.type, body.points)
+    return {"measured": measured, "profile": profile}
+
+
+def _base_of(base: VolumeBase) -> float | str:
+    """The height of a level plane, or the name of the other layer. Raises 422 when the choice is incomplete."""
+    if base.type == "plane":
+        if base.heightM is None:
+            raise HTTPException(422, "The base plane needs a height in metres")
+        return base.heightM
+    if base.layer is None:
+        raise HTTPException(422, "The base layer needs a name")
+    return base.layer
+
+
+@app.post("/jobs/{job_id}/map/volume", dependencies=[Depends(verify_api_token)])
+def volume_of_drawing(job_id: str, body: Volume) -> dict:
+    """Fill and cut of an outline against a level plane or the other layer. Nothing is saved."""
+    work_dir, crs, _ = _drawings(job_id)
+    return annotations.volume(work_dir, crs, body.points, body.surface, _base_of(body.base))
+
+
+@app.get("/jobs/{job_id}/map/annotations", dependencies=[Depends(verify_api_token)])
+def list_drawings(job_id: str) -> list[dict]:
+    work_dir, crs, _ = _drawings(job_id)
+    return annotations.read(work_dir, crs)["items"]
+
+
+@app.post("/jobs/{job_id}/map/annotations", dependencies=[Depends(verify_api_token)])
+def add_drawing(job_id: str, body: Drawing) -> dict:
+    return annotations.add(*_drawings(job_id), body.type, body.points)
+
+
+@app.post("/jobs/{job_id}/map/annotations/{item_id}", dependencies=[Depends(verify_api_token)])
+def describe_drawing(job_id: str, item_id: str, body: DrawingText) -> dict:
+    try:
+        return annotations.describe(*_drawings(job_id), item_id, body.name, body.note)
+    except KeyError as exc:
+        raise HTTPException(404, "This measurement no longer exists") from exc
+
+
+class VolumeSettings(BaseModel):
+    surface: Literal["dsm", "dtm"]
+    base: VolumeBase
+
+
+@app.post("/jobs/{job_id}/map/annotations/{item_id}/volume", dependencies=[Depends(verify_api_token)])
+def save_volume(job_id: str, item_id: str, body: VolumeSettings) -> dict:
+    """Works out and keeps the volume of a saved area, against the chosen base. Replaces an earlier one."""
+    base = _base_of(body.base)
+    try:
+        return annotations.save_volume(*_drawings(job_id), item_id, body.surface, base)
+    except KeyError as exc:
+        raise HTTPException(404, "This measurement no longer exists") from exc
+
+
+@app.delete("/jobs/{job_id}/map/annotations/{item_id}/volume", dependencies=[Depends(verify_api_token)])
+def remove_volume(job_id: str, item_id: str) -> dict:
+    try:
+        annotations.remove_volume(*_drawings(job_id), item_id)
+    except KeyError as exc:
+        raise HTTPException(404, "This measurement no longer exists") from exc
+    return {"ok": True}
+
+
+@app.delete("/jobs/{job_id}/map/annotations/{item_id}", dependencies=[Depends(verify_api_token)])
+def remove_drawing(job_id: str, item_id: str) -> dict:
+    try:
+        annotations.remove(*_drawings(job_id), item_id)
+    except KeyError as exc:
+        raise HTTPException(404, "This measurement no longer exists") from exc
+    return {"ok": True}
+
+
+def _pair_dirs(job_id: str, other_id: str) -> tuple[Path, Path]:
+    """The earlier and later project of one site, both finished and georeferenced."""
+    return _map_job(job_id).work_dir, _map_job(other_id).work_dir
+
+
+@app.post("/jobs/{job_id}/compare/{other_id}", dependencies=[Depends(verify_api_token)])
+def compare_projects(job_id: str, other_id: str, threshold: float = Query(history.THRESHOLD_M, gt=0, le=2, allow_inf_nan=False)) -> dict:
+    """Change in surface heights from this earlier project to the later one, and the volume of each area saved here. Nothing is saved."""
+    return history.compare(*_pair_dirs(job_id, other_id), threshold)
+
+
+@app.get("/jobs/{job_id}/compare/{other_id}/change.png", dependencies=[Depends(verify_api_token)])
+def compare_heatmap(job_id: str, other_id: str, threshold: float = Query(history.THRESHOLD_M, gt=0, le=2, allow_inf_nan=False)) -> Response:
+    return Response(history.heatmap(*_pair_dirs(job_id, other_id), threshold), media_type="image/png", headers={"Cache-Control": "private, max-age=3600"})
+
+
+@app.get("/jobs/{job_id}/map/heights/{layer}/{style}", dependencies=[Depends(verify_api_token)])
+def map_height_tile(
+    job_id: str, layer: str, style: str,
+    left: float = Query(allow_inf_nan=False), top: float = Query(allow_inf_nan=False),
+    width: float = Query(gt=0, allow_inf_nan=False), height: float = Query(gt=0, allow_inf_nan=False),
+    low: float = Query(allow_inf_nan=False), high: float = Query(allow_inf_nan=False),
+    interval: float = Query(1, gt=0, allow_inf_nan=False),
+) -> Response:
+    if high <= low:
+        raise HTTPException(422, "high must be above low")
+    png = height_tile(_map_job(job_id).work_dir, layer, style, left=left, top=top, width=width, height=height, low=low, high=high, interval=interval)
+    if png is None:
+        raise HTTPException(404, "This project has no such heights")
+    return Response(png, media_type="image/png", headers={"Cache-Control": "private, max-age=3600"})
 
 
 @app.get("/jobs/{job_id}/logs", dependencies=[Depends(verify_api_token)])
@@ -1317,8 +1662,6 @@ async def job_events(websocket: WebSocket, job_id: str) -> None:
 
         try:
 
-            import asyncio
-
             msg = await asyncio.wait_for(websocket.receive_json(), timeout=5.0)
 
             if isinstance(msg, dict) and msg.get("type") == "auth" and msg.get("token") == API_TOKEN:
@@ -1339,6 +1682,7 @@ async def job_events(websocket: WebSocket, job_id: str) -> None:
 
 
 
+    job.loop = asyncio.get_running_loop()  # a project loaded from disk has none yet, and would send no live events
     queue = store.subscribe(job)
 
     try:
@@ -1349,7 +1693,12 @@ async def job_events(websocket: WebSocket, job_id: str) -> None:
 
             await websocket.send_json(event.as_dict())
 
-            if event.stage in {"ready", "error", "cancelled", "interrupted"}:
+            # A resumed job replays the end of its earlier attempt too; only the newest event ends the stream.
+            if event.stage in {"ready", "error", "cancelled", "interrupted"} and event is job.events[-1]:
+
+                # Without this the connection drops, and the page connects again every second for the same events.
+
+                await websocket.close()
 
                 break
 
@@ -1458,6 +1807,10 @@ def _out(job) -> JobOut:
         pauseForGcp=job.pause_for_gcp,
 
         gcp=job.gcp,
+
+        reproduces=job.reproduces.get("projectId"),
+
+        resumeFrom=store.resume_point(job),
 
     )
 

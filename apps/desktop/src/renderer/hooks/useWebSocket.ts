@@ -7,7 +7,8 @@ const MAX_RECONNECT_ATTEMPTS = 8;
 const BASE_RETRY_MS = 1000;
 const MAX_RETRY_MS = 30_000;
 
-export function useJobEvents(jobId: string | undefined) {
+/** Raise `attempt` to listen again after a stopped project is resumed: the stream closes when a project ends. */
+export function useJobEvents(jobId: string | undefined, attempt = 0) {
   const [events, setEvents] = useState<WsEvent[]>([]);
   const [latest, setLatest] = useState<WsEvent | null>(null);
   const wsRef = useRef<WebSocket | null>(null);
@@ -18,7 +19,7 @@ export function useJobEvents(jobId: string | undefined) {
     if (!jobId) return;
 
     let closed = false;
-    let attempt = 0;
+    let retries = 0;
     let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
 
     const connect = async () => {
@@ -33,7 +34,7 @@ export function useJobEvents(jobId: string | undefined) {
       wsRef.current = ws;
 
       ws.onopen = () => {
-        attempt = 0;
+        retries = 0;
         setEvents([]); // the service replays every event on connect
       };
 
@@ -49,11 +50,11 @@ export function useJobEvents(jobId: string | undefined) {
 
       ws.onclose = (ev) => {
         if (wsRef.current === ws) wsRef.current = null;
-        if (closed || ev.wasClean || ev.code === 1000 || attempt >= MAX_RECONNECT_ATTEMPTS) {
+        if (closed || ev.wasClean || ev.code === 1000 || retries >= MAX_RECONNECT_ATTEMPTS) {
           return;
         }
-        const delay = Math.min(MAX_RETRY_MS, BASE_RETRY_MS * Math.pow(2, attempt));
-        attempt += 1;
+        const delay = Math.min(MAX_RETRY_MS, BASE_RETRY_MS * Math.pow(2, retries));
+        retries += 1;
         reconnectTimer = setTimeout(() => {
           reconnectTimer = null;
           if (!closed) void connect();
@@ -72,7 +73,7 @@ export function useJobEvents(jobId: string | undefined) {
       wsRef.current?.close();
       wsRef.current = null;
     };
-  }, [jobId]);
+  }, [jobId, attempt]);
 
   return { events, latest };
 }

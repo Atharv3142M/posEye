@@ -8,9 +8,9 @@ import numpy as np
 import pytest
 
 from pipeline.exif import read_gps_exif, write_gps_exif
-from pipeline.extract import ExtractConfig, ExtractError, extract_frames
+from pipeline.extract import ExtractConfig, ExtractError, _run_ffmpeg, extract_frames
 from pipeline.ffmpeg import resolve_ffmpeg
-from pipeline.filters import dhash64, hamming64, laplacian_variance
+from pipeline.filters import FrameScore, image_movement, laplacian_variance, select_frames, thumbnail
 from pipeline.srt import parse_srt, sample_at
 
 
@@ -104,16 +104,56 @@ def test_exif_roundtrip(tmp_path: Path) -> None:
     assert alt == pytest.approx(900.0, abs=0.1)
 
 
-def test_hash_near_duplicates() -> None:
-    a = np.zeros((64, 64, 3), dtype=np.uint8)
-    a[::8, :] = (10, 200, 20)
-    a[:, ::8] = (240, 40, 20)
-    b = a.copy()
-    b[0, 0] = (11, 81, 21)
-    assert hamming64(dhash64(a), dhash64(b)) <= 4
-    sharp = laplacian_variance(a)
-    blurry = laplacian_variance(cv2.GaussianBlur(a, (15, 15), 5))
-    assert sharp > blurry
+def _ground(shift: int, noise: int = 0) -> np.ndarray:
+    """A 320x180 view of a fixed, softly textured ground, moved sideways by shift pixels."""
+    rng = np.random.default_rng(7)
+    ground = cv2.GaussianBlur(rng.integers(0, 255, (180, 1600), dtype=np.uint8), (0, 0), 3)
+    ground = cv2.normalize(ground, None, 90, 160, cv2.NORM_MINMAX)
+    view = ground[:, shift : shift + 320].astype(np.int16)
+    view += np.random.default_rng(noise).integers(-3, 4, view.shape)
+    return cv2.cvtColor(view.clip(0, 255).astype(np.uint8), cv2.COLOR_GRAY2BGR)
+
+
+def _scores(shifts: list[int], sharpness: list[float] | None = None) -> list[FrameScore]:
+    return [
+        FrameScore(Path(f"f{i}.jpg"), sharpness[i] if sharpness else 100.0, thumbnail(_ground(s, noise=i)))
+        for i, s in enumerate(shifts)
+    ]
+
+
+def test_image_movement_measures_the_shift() -> None:
+    still, moved = thumbnail(_ground(0)), thumbnail(_ground(16, noise=1))
+    assert image_movement(still, moved) == pytest.approx(16 / 320, abs=0.002)
+    assert image_movement(still, thumbnail(_ground(0, noise=2))) < 0.002
+    assert image_movement(np.zeros((180, 320), np.uint8), moved) is None
+
+
+def test_hover_is_dropped_and_steady_flight_is_kept() -> None:
+    hover = [0] * 10
+    flight = [8 * i for i in range(1, 11)]  # 2.5% of the width per frame
+    kept = select_frames(_scores(hover + flight), blur_threshold=40)
+    assert [s.path.name for s in kept] == ["f0.jpg"] + [f"f{i}.jpg" for i in range(10, 20)]
+
+
+def test_slow_movement_adds_up_even_when_each_frame_is_sharper() -> None:
+    """Issue 17: a sharper frame used to replace the reference, so a slow pass collapsed into one frame."""
+    shifts = [2 * i for i in range(41)]
+    kept = select_frames(_scores(shifts, [100.0 + i for i in range(41)]), blur_threshold=40)
+    at = [shifts[int(s.path.stem[1:])] for s in kept]
+    assert at[0] == 0 and at[-1] >= 74
+    assert all(6 <= b - a <= 8 for a, b in zip(at, at[1:]))
+
+
+def test_blurred_frames_are_dropped_before_movement() -> None:
+    kept = select_frames(_scores([0, 8, 16], [100.0, 10.0, 100.0]), blur_threshold=40)
+    assert [s.path.name for s in kept] == ["f0.jpg", "f2.jpg"]
+    sharp = _ground(0)
+    assert laplacian_variance(sharp) > laplacian_variance(cv2.GaussianBlur(sharp, (15, 15), 5))
+
+
+def test_unmatchable_frame_is_kept() -> None:
+    blank = FrameScore(Path("blank.jpg"), 100.0, np.zeros((180, 320), np.uint8))
+    assert len(select_frames([blank, *_scores([0]), blank], blur_threshold=40)) == 3
 
 
 def test_extract_geotags_and_min_frames(tmp_path: Path) -> None:
@@ -129,7 +169,6 @@ def test_extract_geotags_and_min_frames(tmp_path: Path) -> None:
             srt_path=srt,
             fps=4.0,
             blur_threshold=5.0,
-            max_hash_distance=4,
             min_retained_frames=5,
         )
     )
@@ -152,3 +191,13 @@ def test_min_retained_frames_fails(tmp_path: Path) -> None:
                 min_retained_frames=8,
             )
         )
+
+
+def test_stills_come_from_the_moment_their_gps_is_looked_up(tmp_path: Path) -> None:
+    """Still n is tagged with the position at n / fps, so it must show the video at n / fps."""
+    video = tmp_path / "count.mkv"
+    source = "color=black:s=64x64:r=30:d=4,format=gray,geq=lum='2*N'"
+    subprocess.run([resolve_ffmpeg(), "-v", "error", "-f", "lavfi", "-i", source, "-c:v", "ffv1", str(video)], check=True)
+    _run_ffmpeg(resolve_ffmpeg(), video, tmp_path / "frame_%06d.png", 3.0, 92)
+    shown = [cv2.imread(str(p), cv2.IMREAD_GRAYSCALE).mean() / 2 / 30 for p in sorted(tmp_path.glob("frame_*.png"))]
+    assert shown == pytest.approx([n / 3 for n in range(12)], abs=0.05)

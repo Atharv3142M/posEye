@@ -58,6 +58,10 @@ class NodeODMError(RuntimeError):
     pass
 
 
+class TaskLost(NodeODMError):
+    """The engine has nothing left to wait for or download: the task failed, was cancelled, or is unknown."""
+
+
 def parse_odm_phase(line: str) -> str | None:
     """Extract human-readable photogrammetry stage from raw ODM/NodeODM console line."""
     lower = line.lower()
@@ -233,6 +237,8 @@ class NodeODMClient:
             r = client.get(self._url(f"task/{uuid}/info"))
             r.raise_for_status()
             data = r.json()
+        if "status" not in data and data.get("error"):  # an unknown task is reported with HTTP 200
+            raise TaskLost(f"NodeODM no longer knows task {uuid}: {data['error']}")
         status = data.get("status") or {}
         return TaskInfo(
             uuid=uuid,
@@ -295,6 +301,7 @@ class NodeODMClient:
             if new_lines:
                 last_line += len(new_lines)
                 for line in new_lines:
+                    current_phase = parse_odm_phase(line) or current_phase
                     lower_line = line.lower()
                     if (
                         "using gpu for extracting sift features" in lower_line
@@ -305,12 +312,10 @@ class NodeODMClient:
             if progress:
                 pct = round(info.progress, 1)
                 if new_lines:
-                    for line in new_lines:
+                    # Reconnecting to a long task returns its whole log at once; show only its end.
+                    for line in new_lines[-20:] if last_line == len(new_lines) else new_lines:
                         clean_line = line.strip()
                         if clean_line:
-                            phase = parse_odm_phase(clean_line)
-                            if phase:
-                                current_phase = phase
                             progress("reconstructing", pct, clean_line)
                             last_emitted_pct = pct
                             last_emitted_msg = clean_line
@@ -326,7 +331,7 @@ class NodeODMClient:
                 info.gpu_sift_detected = gpu_sift_detected
                 return info
             if info.failed or info.canceled:
-                raise NodeODMError(info.message or f"NodeODM task {uuid} failed ({info.status_code})")
+                raise TaskLost(info.message or f"NodeODM task {uuid} failed ({info.status_code})")
             time.sleep(poll_s)
 
     def cancel_task(self, uuid: str) -> bool:

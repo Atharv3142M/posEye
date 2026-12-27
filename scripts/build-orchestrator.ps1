@@ -44,6 +44,10 @@ Write-Host "Compiling posEye orchestrator to branded standalone executable..."
     --hidden-import "uvicorn.lifespans.on" `
     --hidden-import "pipeline" `
     --hidden-import "orchestrator" `
+    --collect-all "rasterio" `
+    --collect-all "lazrs" `
+    --collect-all "copclib" `
+    --hidden-import "laspy" `
     "apps\orchestrator\src\orchestrator\__main__.py"
 
 $brandedExe = Join-Path $outDir "posEye.Orchestrator.exe"

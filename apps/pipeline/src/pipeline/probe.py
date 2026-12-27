@@ -4,9 +4,11 @@ import re
 import subprocess
 from dataclasses import dataclass
 from datetime import datetime
+from fractions import Fraction
 from pathlib import Path
+from typing import Callable
 
-from pipeline.errors import FfmpegUnavailable, VideoUnreadable
+from pipeline.errors import ExtractCanceledError, FfmpegUnavailable, VideoUnreadable
 from pipeline.ffmpeg import resolve_ffmpeg
 
 
@@ -19,6 +21,7 @@ class VideoInfo:
     fps: float | None
     size_bytes: int
     creation_time: datetime | None = None
+    rotation: float = 0.0
 
 
 def ffmpeg_version(ffmpeg: str | None = None) -> str:
@@ -66,6 +69,41 @@ def probe_video(path: str | Path) -> VideoInfo:
         except Exception:
             creation_time = None
 
+    # "displaymatrix" in FFmpeg 6, "Display Matrix" in FFmpeg 9.
+    turned = re.search(r"display ?matrix: rotation of (-?\d+(?:\.\d+)?)", text, re.I)
+    rotation = float(turned.group(1)) if turned else 0.0
+
     if duration is None and width is None:
         raise VideoUnreadable(text.strip()[:400] or f"Unreadable video: {video}")
-    return VideoInfo(video, duration, width, height, fps, video.stat().st_size, creation_time)
+    return VideoInfo(video, duration, width, height, fps, video.stat().st_size, creation_time, rotation)
+
+
+def video_timing(path: str | Path, should_stop: Callable[[], bool] | None = None) -> dict:
+    """Exact time base and frame times, read from the packets without decoding.
+
+    The rate ffmpeg prints is rounded, and it does not say whether the rate is constant.
+    """
+    cmd = [resolve_ffmpeg(), "-v", "error", "-copyts", "-i", str(path), "-map", "0:v:0", "-c", "copy", "-f", "framecrc", "-"]
+    base: Fraction | None = None
+    times: list[int] = []
+    with subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True) as proc:
+        for line in proc.stdout:
+            if should_stop and should_stop():
+                proc.kill()
+                raise ExtractCanceledError("Extraction canceled while reading the video")
+            if line.startswith("#tb 0:"):
+                base = Fraction(line.split(":", 1)[1].strip())
+            elif not line.startswith("#"):
+                times.append(int(line.split(",")[2]))
+    if base is None or len(times) < 2:
+        return {}
+    times.sort()  # packets are stored in decoding order
+    steps = [b - a for a, b in zip(times, times[1:])]
+    return {
+        "timeBase": f"{base.numerator}/{base.denominator}",
+        "startS": round(float(times[0] * base), 6),
+        "frameCount": len(times),
+        "averageFrameRate": round(float((len(times) - 1) / ((times[-1] - times[0]) * base)), 6) if times[-1] > times[0] else None,
+        # One tick of difference is only rounding to the time base.
+        "variableFrameRate": max(steps) - min(steps) > 1,
+    }

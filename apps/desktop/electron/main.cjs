@@ -1048,13 +1048,13 @@ function createWindow() {
   });
 }
 
-/** Quitting kills a running reconstruction, which cannot be resumed, so ask first. */
+/** Quitting stops a running reconstruction, which has to begin again when resumed, so ask first. */
 async function confirmQuit() {
   if (confirmQuit.open) return;
   confirmQuit.open = true;
   const request = { headers: { Authorization: `Bearer ${API_TOKEN}` } };
   try {
-    // A job paused for GCPs survives a restart; every other unfinished job does not.
+    // A job paused for GCPs survives a restart; every other unfinished job has to be resumed by hand.
     const finished = ["ready", "error", "cancelled", "interrupted", "awaiting_gcp"];
     const jobs = await fetch(`${API_BASE}/jobs`, { ...request, signal: AbortSignal.timeout(2000) }).then((r) => r.json()).catch(() => []);
     const running = Array.isArray(jobs) ? jobs.filter((job) => !finished.includes(job.stage)) : [];
@@ -1065,7 +1065,7 @@ async function confirmQuit() {
         defaultId: 0,
         cancelId: 0,
         message: running.length === 1 ? `“${running[0].name}” is still processing.` : `${running.length} projects are still processing.`,
-        detail: "Quitting stops the reconstruction. It cannot be resumed and would have to start again from the video.",
+        detail: "Quitting stops the work. Prepared frames are kept, so you can resume later, but a running reconstruction would start from its beginning.",
       });
       if (response === 0) return;
       // Cancel first, or the engine would keep computing in Docker after posEye closes.
@@ -1221,8 +1221,8 @@ app.whenReady().then(async () => {
   ipcMain.handle("dialog:gcp", async (e) => {
     if (!isTrustedSender(e)) return null;
     const res = await dialog.showOpenDialog(mainWindow, {
-      title: "Select GCP file (gcp_list.txt)",
-      filters: [{ name: "GCP list", extensions: ["txt"] }],
+      title: "Select a file with marked points",
+      filters: [{ name: "Marked points", extensions: ["txt"] }],
       properties: ["openFile"],
     });
     return res.canceled ? null : res.filePaths[0] || null;

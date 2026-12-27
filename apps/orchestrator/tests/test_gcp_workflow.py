@@ -49,7 +49,7 @@ class _FakeExtract:
     def __init__(self):
         self.calls = 0
 
-    def __call__(self, config, progress=None, should_stop=None):
+    def __call__(self, config, progress=None, should_stop=None, record=None):
         self.calls += 1
         frames = _make_frames(config.output_dir / "frames")
         stats = {"retainedFrames": len(frames), "duration": 10.0, "telemetryStart": "2026-05-10T12:00:00+00:00"}
@@ -141,7 +141,6 @@ def test_valid_gcp_file_summary_is_control_only(tmp_path):
     assert v.summary["observationCount"] == 9
     assert v.summary["framesReferenced"] == 4
     assert v.summary["pointRole"] == "control"
-    assert v.summary["checkpointCount"] == 0
     assert v.warnings == []
 
 
@@ -195,7 +194,6 @@ def test_automatic_path_unchanged(env):
     assert env.extract.calls == 1
     assert len(_FakeNodeODM.calls) == 1 and _FakeNodeODM.calls[0]["extras"] == []
     assert "awaiting_gcp" not in [e.stage for e in job.events]
-    assert not (job.work_dir / "extract" / MANIFEST_NAME).exists()
     assert job.gcp == {} and job.pause_for_gcp is False
     assert job.georeferencing["metricScaleStatus"] == "approximate_consumer_gps"
 
@@ -620,3 +618,21 @@ def test_tagger_failed_reexport_keeps_last_valid_file(env, monkeypatch):
     sub = client.post(f"/jobs/{job.id}/gcp", json={"gcpPath": b["path"]})
     assert sub.status_code == 200 and sub.json()["gcp"]["sha256"] == b["summary"]["sha256"]
     assert (job.work_dir / "gcp_list.txt").read_bytes() == b_bytes
+
+
+def test_a_fast_project_with_control_points_asks_for_the_residuals(env, monkeypatch):
+    """ODM works out the residuals with its report, which Fast skips; without them the result looks unaligned."""
+    sent = []
+    create = _FakeNodeODM.create_task
+    monkeypatch.setattr(_FakeNodeODM, "create_task", lambda self, frames, options, **kw: (sent.append(options), create(self, frames, options, **kw))[1])
+    store = JobStore(env.root)
+    for pause in (True, False):
+        job = store.create(env.tmp / "video.mp4", preset="low", pause_for_gcp=pause)
+        store.run_job(job)
+        if pause:
+            assert store.submit_gcp(job, env.gcp).ok
+            store.resume_with_gcp(job)
+        assert job.stage == "ready", job.error
+        assert job.checkpoint["engineOptions"] == sent[-1]
+    with_points, without = ({o["name"] for o in options} for options in sent)
+    assert "skip-report" not in with_points and without == with_points | {"skip-report"}

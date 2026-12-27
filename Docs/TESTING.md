@@ -10,13 +10,14 @@ This document details the automated test suites, manual verification workflows, 
 
 The Python test suite covers:
 - **Frame Extraction & Probing:** Video stream demuxing, synthetic video parsing, OpenCV decoding, and duration calculation.
-- **Image Quality Filtering:** Laplacian variance blur scoring and 64-bit difference hashing (`dHash`) deduplication.
+- **Image Quality Filtering:** Laplacian variance blur scoring and the movement filter (hover dropped, steady and slow flight kept).
 - **Telemetry Parsing & Geotagging:** Subtitle telemetry parsing (DJI parenthesized, CSV, and key-value formats) and WGS 84 EXIF GPS metadata injection via Piexif.
 - **Dynamic Masking:** YOLOv8 moving-object segmentation with graceful degradation when optional models are missing.
 - **Accuracy Engine:** Strict parsing of OpenDroneMap residual statistics, finite coordinate validation, and separate evaluation of control points versus checkpoints.
 - **FastAPI REST Endpoints:** Job lifecycle (`/jobs`), health check contracts (`/health`, `/system/status`), diagnostics (`/system/diagnostics`), and log retrieval (`/logs`).
 - **3D Mesh Conversion:** Trimesh OBJ-to-GLB conversion, deep binary GLB structure validation, non-empty vertex buffer checks, and texture completeness.
 - **State Machine Lifecycle:** Terminal immutability (`ready`, `error`, `cancelled`, `interrupted`), monotonic progress enforcement, and thread-safe cancellation.
+- **Resume (`test_resume.py`):** Which finished work may be reused, and that changed frames, inputs, versions or options are refused.
 - **Archive Security (Zip-Slip):** Canonical path validation preventing directory traversal, absolute paths, drive letters, UNC paths, and zip bombs.
 - **GPU Hardware Subsystem:** NVIDIA SMI multi-path discovery, exact pinned image checking (`opendronemap/nodeodm:3.6.2-gpu`), container CUDA execution checks, and graceful CPU fallback.
 - **Source Encoding Regression Gate (`test_source_encoding.py`):** Enforces that all Python files are clean UTF-8 without NUL bytes or UTF-16 BOMs.

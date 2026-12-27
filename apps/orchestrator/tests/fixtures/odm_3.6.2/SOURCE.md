@@ -38,3 +38,11 @@ All points are **control**: they were used in the bundle adjustment, so these re
 fit, not independent accuracy. Units are metres in local ENU about the OpenSfM reference;
 the sign is reconstructed minus surveyed (OpenSfM c532843 `opensfm/stats.py` `gcp_errors()`;
 ODM v3.6.2 `stages/odm_georeferencing.py`).
+
+# Camera positions fixture
+
+`shots.geojson` holds 6 of the 166 cameras of a real run on 2026-12-26: [Path5](https://zenodo.org/records/17990832)
+(CC BY 4.0), prepared by posEye at 3 fps, preset `low`, same engine image as above. It was written by the engine's own
+`opendm/shots.py` from the run's `reconstruction.json`, and thinned to every 33rd camera. ODM gives each camera twice:
+`geometry` in longitude and latitude, `translation` in the project's CRS (`+proj=utm +zone=52 +datum=WGS84 +units=m`).
+The map tests use that pair to check posEye's own conversion.

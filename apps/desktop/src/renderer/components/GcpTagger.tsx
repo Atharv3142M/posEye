@@ -1,19 +1,41 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import type { MouseEvent } from "react";
-import { apiFetch } from "../api";
+import type { ChangeEvent, MouseEvent } from "react";
+import { apiFetch, errorText, fetchJson } from "../api";
 import Button from "./Button";
 import {
-  addPoint, boxToImage, deletePoint, framesPerPoint, imageToBox, loadDraft, placeObservation, pointIdErrors,
-  removeObservation, saveDraft, setCrs, updatePoint, type ExportSession, type TagDraft,
+  addPoint, boxToImage, deletePoint, DraftSaver, emptyDraft, framesPerPoint, imageToBox, importPoints, placeObservation, pointIdErrors,
+  removeObservation, setCrs, setRole, updatePoint, type ExportSession, type Role, type TagDraft,
 } from "../utils/gcpTagger";
 
 type Frame = { name: string; width: number; height: number };
 
 const ZOOMS = [1, 2, 4];
 
-/** In-app tagging of surveyed control points on the job's staged frames. Export only: it writes gcp_list.txt and submits nothing. */
-export default function GcpTagger({ jobId, frames, session }: { jobId: string; frames: Frame[]; session: ExportSession }) {
-  const [draft, setDraftState] = useState<TagDraft>(() => loadDraft(jobId));
+type Props = { jobId: string; frames: Frame[]; session: ExportSession };
+
+/** In-app tagging of surveyed points on the job's staged frames. Export only: it writes the point files and submits nothing. */
+export default function GcpTagger(props: Props) {
+  const [saved, setSaved] = useState<{ draft: TagDraft; note: string | null } | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => {
+    let live = true;
+    fetchJson<{ draft: Omit<TagDraft, "revision"> | null; note: string | null }>(`/jobs/${props.jobId}/gcp/draft`)
+      // The revision goes on from the session's, so an export from before the tagger was closed is never taken for this one.
+      .then(({ draft, note }) => live && setSaved({ draft: { ...emptyDraft(), ...draft, revision: props.session.revision }, note }))
+      .catch((e) => live && setError(errorText(e)));
+    return () => { live = false; };
+  }, [props.jobId, props.session]);
+  if (error) return <p role="alert" className="danger" style={{ marginTop: 12 }}>The saved marks could not be opened. {error}</p>;
+  return saved ? <Tagger {...props} {...saved} /> : <p className="muted" style={{ marginTop: 12 }}>Opening the saved marks…</p>;
+}
+
+function Tagger({ jobId, frames, session, draft: saved, note }: Props & { draft: TagDraft; note: string | null }) {
+  const [draft, setDraftState] = useState<TagDraft>(saved);
+  const [, rerender] = useState(0);
+  const [saver] = useState(() => new DraftSaver(({ revision: _, ...body }) => fetchJson(`/jobs/${jobId}/gcp/draft`, {
+    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
+  }), () => rerender((n) => n + 1)));
+  const [importErrors, setImportErrors] = useState<string[]>([]);
   // Selection, marks and deletion all use the point's internal key, so editing its ID never moves its marks.
   const [selected, setSelected] = useState<string | null>(draft.points[0]?.key ?? null);
   const [frameIdx, setFrameIdx] = useState(0);
@@ -26,12 +48,23 @@ export default function GcpTagger({ jobId, frames, session }: { jobId: string; f
   const frame = frames[frameIdx];
   const src = loaded && loaded.name === frame?.name ? loaded.url : null;
 
-  useEffect(() => { session.revision = draft.revision; }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => () => void saver.flush(), [saver]);
 
   function setDraft(next: TagDraft) {
     setDraftState(next);
-    saveDraft(jobId, next);
+    saver.edit(next);
     session.draftChanged(next.revision);
+  }
+
+  async function importFile(e: ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    e.target.value = ""; // so the same file can be chosen again after a correction
+    if (!file) return;
+    const { draft: next, errors: problems } = importPoints(draft, await file.text(), frames.map((f) => f.name), /check/i.test(file.name) ? "checkpoint" : "control");
+    setImportErrors(problems);
+    if (problems.length) return;
+    setDraft(next);
+    setSelected(selected ?? next.points[0].key);
   }
 
   useEffect(() => {
@@ -88,18 +121,17 @@ export default function GcpTagger({ jobId, frames, session }: { jobId: string; f
 
   return (
     <div style={{ marginTop: 12 }}>
-      <div role="note" className="notice is-warn" style={{ marginBottom: 12 }}>
-        Tags are kept only while posEye stays open. Closing the app or restarting it loses them: export <code>gcp_list.txt</code> to keep your work.
-      </div>
+      {note && <p role="alert" className="notice is-warn" style={{ marginBottom: 12 }}>{note}</p>}
+      {saver.error && <p role="alert" className="notice is-danger" style={{ marginBottom: 12 }}>The marks could not be saved. They are lost if you close posEye now. {saver.error}</p>}
 
       <label className="field" style={{ marginBottom: 12, maxWidth: 420 }}>
-        Coordinate system (line 1 of the file)
+        Coordinate system of the survey
         <input type="text" value={draft.crsHeader} placeholder="EPSG:32633 or WGS84 UTM 33N or +proj=…"
           onChange={(e) => setDraft(setCrs(draft, e.target.value))} />
       </label>
 
       <table className="points" style={{ marginBottom: 8 }}>
-        <thead><tr><th></th><th>Point ID</th><th>X</th><th>Y</th><th>Z</th><th>Frames</th><th></th></tr></thead>
+        <thead><tr><th></th><th>Point ID</th><th>Use as</th><th>X</th><th>Y</th><th>Z</th><th>Frames</th><th></th></tr></thead>
         <tbody>
           {draft.points.map((p, i) => {
             const label = p.id.trim() || `row ${i + 1}`;
@@ -107,10 +139,16 @@ export default function GcpTagger({ jobId, frames, session }: { jobId: string; f
               <tr key={p.key} className={p.key === selected ? "selected" : undefined}>
                 <td><input type="radio" name={`gcp-point-${jobId}`} checked={p.key === selected} onChange={() => setSelected(p.key)} aria-label={`Select ${label} for marking`} /></td>
                 <td><input type="text" value={p.id} size={8} onChange={(e) => setDraft(updatePoint(draft, p.key, "id", e.target.value))} aria-label={`Point ID, row ${i + 1}`} /></td>
+                <td>
+                  <select value={p.role} onChange={(e) => setDraft(setRole(draft, p.key, e.target.value as Role))} aria-label={`Use ${label} as`}>
+                    <option value="control">Control</option>
+                    <option value="checkpoint">Checkpoint</option>
+                  </select>
+                </td>
                 {(["x", "y", "z"] as const).map((k) => (
                   <td key={k}><input type="text" inputMode="decimal" value={p[k]} size={12} onChange={(e) => setDraft(updatePoint(draft, p.key, k, e.target.value))} aria-label={`${label} ${k.toUpperCase()}`} /></td>
                 ))}
-                <td className={(counts[p.key] ?? 0) < 3 ? "warn" : undefined}>{counts[p.key] ?? 0} of 3</td>
+                <td className={(counts[p.key] ?? 0) < 3 ? "warn" : undefined}>{(counts[p.key] ?? 0) < 3 ? `${counts[p.key] ?? 0} of 3` : counts[p.key]}</td>
                 <td><Button variant="ghost" onClick={() => { setDraft(deletePoint(draft, p.key)); if (selected === p.key) setSelected(null); }} aria-label={`Delete ${label}`}>Delete</Button></td>
               </tr>
             );
@@ -120,7 +158,15 @@ export default function GcpTagger({ jobId, frames, session }: { jobId: string; f
       {idErrors.length > 0 && (
         <ul role="alert" className="danger" style={{ marginBottom: 8 }}>{idErrors.map((m, i) => <li key={i}>{m}</li>)}</ul>
       )}
-      <Button onClick={() => { const { draft: next, key } = addPoint(draft); setDraft(next); setSelected(key); }}>Add point</Button>
+      <div className="row">
+        <Button onClick={() => { const { draft: next, key } = addPoint(draft); setDraft(next); setSelected(key); }}>Add point</Button>
+        <label className="btn btn-secondary file-button">
+          Import points
+          <input type="file" accept=".csv,.txt" onChange={(e) => void importFile(e)} />
+        </label>
+        <span className="muted small">A CSV file whose first line names the columns, such as <code>id,x,y,z</code>, or an earlier <code>gcp_list.txt</code> or <code>checkpoints.txt</code>.</span>
+      </div>
+      {importErrors.length > 0 && <ul role="alert" className="danger" style={{ marginTop: 8 }}>{importErrors.map((m, i) => <li key={i}>{m}</li>)}</ul>}
 
       <div className="row" style={{ margin: "16px 0 6px" }}>
         <Button disabled={frameIdx === 0} onClick={() => setFrameIdx(frameIdx - 1)}>Previous</Button>
@@ -164,8 +210,8 @@ export default function GcpTagger({ jobId, frames, session }: { jobId: string; f
       </div>
 
       <div className="row" style={{ marginTop: 10 }}>
-        <Button variant="primary" disabled={session.pending} onClick={() => void session.export(draft)}>{session.pending ? "Exporting…" : "Export gcp_list.txt"}</Button>
-        <span>{draft.observations.length} observations of {draft.points.length} points on {markedFrames.size} frames</span>
+        <Button variant="primary" disabled={session.pending} onClick={() => void session.export(draft)}>{session.pending ? "Exporting…" : "Export points"}</Button>
+        <span>{draft.observations.length} marks on {draft.points.length} points on {markedFrames.size} frames</span>
       </div>
       {errors.length > 0 && (
         <ul role="alert" className="danger" style={{ marginTop: 8 }}>{errors.map((m, i) => <li key={i}>{m}</li>)}</ul>
@@ -173,9 +219,9 @@ export default function GcpTagger({ jobId, frames, session }: { jobId: string; f
       {result?.warnings?.length ? <ul className="warn">{result.warnings.map((m, i) => <li key={i}>{m}</li>)}</ul> : null}
       {result?.ok && (
         <div style={{ marginTop: 8 }}>
-          Exported {result.summary.pointCount} control points, {result.summary.observationCount} observations in {result.summary.framesReferenced} frames to{" "}
-          <code className="path">{result.path}</code>.
-          {session.sel.taggerPath ? " It is now the selected GCP file; use “Validate and continue” above to check and submit it." : " You chose another GCP file, so this export was not selected."}
+          {result.path && <p>Exported {result.summary.pointCount} control points with {result.summary.observationCount} marks to <code className="path">{result.path}</code>.</p>}
+          {result.checkPath && <p>Exported {result.checkSummary?.pointCount} checkpoints with {result.checkSummary?.observationCount} marks to <code className="path">{result.checkPath}</code>.</p>}
+          <p>{session.sel.fromTagger ? "Use “Validate and continue” above to submit them." : "You chose other files above, so these were not selected."}</p>
         </div>
       )}
     </div>
