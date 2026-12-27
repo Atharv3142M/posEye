@@ -9,6 +9,7 @@ export type MapData = {
   crs: { name: string | null; epsg: number | null; unit: string; unitToMetre: number; trueNorthDeg: number; gpsDatum: boolean };
   orthophoto: { width: number; height: number; pixelWidth: number; pixelHeight: number; left: number; top: number; tileSize: number; levels: number } | null;
   orthophotoProblem: string | null;
+  heightAgreement?: { status: "ok" | "warn" | "unknown"; message: string | null; reason?: string } | null; // solved cameras against GPS altitude
   modelOffset: XY | null; // what the engine subtracted from the 3D model's coordinates
   track: XY[][];
   frames: MapFrame[];

@@ -44,6 +44,7 @@ from pydantic import BaseModel, Field, FiniteFloat
 
 
 from orchestrator import annotations
+from orchestrator.cameras import height_agreement
 from orchestrator import history
 from orchestrator import tagdraft
 from orchestrator.checkpoints import check_independent
@@ -1300,7 +1301,8 @@ def job_map(job_id: str) -> dict:
         manifest = None
     try:
         return {**describe_map(job.work_dir, srt_path=job.srt_path, manifest=manifest),
-                "heights": describe_heights(job.work_dir, project_grid(job.work_dir)[0], manifest)}
+                "heights": describe_heights(job.work_dir, project_grid(job.work_dir)[0], manifest),
+                "heightAgreement": height_agreement(job.work_dir)}
     except MapUnavailable as exc:
         raise HTTPException(409, str(exc)) from exc
 

@@ -15,6 +15,7 @@ import numpy as np
 from PIL import Image
 
 from orchestrator import annotations, terrain
+from orchestrator.cameras import height_agreement
 from orchestrator.geomap import MapUnavailable, project_grid
 from orchestrator.jobs import export_files
 
@@ -166,11 +167,16 @@ def compare(before: Path, after: Path, threshold: float = THRESHOLD_M, show_unch
     counted = missing <= MISSING_MAX
     # Volumes and the change map assume the two surfaces share one height system and no tilt. Where they do not, they are withheld
     # unless the user asks to see them; then the caution stays with the numbers and with any export.
-    heights_agree = alignment["heightCheck"] == "ok"
-    caution = None if heights_agree else (
-        f"The heights of the two projects differ by {alignment['heightDifferenceM']:.2f} m on average and "
-        f"{math.hypot(*alignment['tiltMPerM']) * 1000:.0f} mm per m of slope over ground that looks unchanged. "
-        "Check the two projects before trusting a volume or a change map. Real change on a site can also move the average.")
+    notes = []
+    if alignment["heightCheck"] != "ok":
+        notes.append(
+            f"The heights of the two projects differ by {alignment['heightDifferenceM']:.2f} m on average and "
+            f"{math.hypot(*alignment['tiltMPerM']) * 1000:.0f} mm per m of slope over ground that looks unchanged. "
+            "Check the two projects before trusting a volume or a change map. Real change on a site can also move the average.")
+    # A camera path that disagrees with GPS in height is a fault of its project, so either project's warning counts.
+    notes.extend(a["message"] for a in (height_agreement(before), height_agreement(after)) if a and a["status"] == "warn")
+    heights_agree = not notes
+    caution = " ".join(notes) if notes else None
     if not counted:
         reason = f"{missing * 100:.0f}% of the overlap has no heights in one of the two projects, so a volume there is not known."
     else:
