@@ -10,12 +10,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **Map.** A finished project with a position on Earth can be shown as a flat map with the orthophoto, the flight path and the frames, in the project's own coordinate system, without an internet connection. Click a frame to compare its GPS position with where the engine placed the camera. The 3D view then looks from that camera, and double-clicking the model marks the place on the map. See [what each layer rests on](Docs/MAP_VIEW.md). The installer grows because it now carries GDAL and PROJ.
 - **Resume.** A project that was interrupted, failed or cancelled can continue from its last finished step: the finished reconstruction, the work the engine still has, or the prepared frames. posEye first checks that these files and the input files are unchanged, and never starts again from the video by itself; that stays a separate button. Projects stopped by an earlier version can only start again. See [how it decides](Docs/PROJECT_MANIFEST.md#resuming).
 - **Project record.** Every project now keeps `project_manifest.json`: input hashes, video timing, telemetry coverage, why each frame was kept or dropped, settings, engine version and options, and hashes of the exported files. It holds no coordinates or folder paths. Projects from earlier versions still open; what they never recorded is shown as not recorded. See [the format](Docs/PROJECT_MANIFEST.md).
 - **Run again and compare.** Repeats a finished project from the same files and settings, stops if a file has changed, and shows what is the same.
 - **Telemetry warnings before a run**: heights above take-off only, coordinates rounded to about 11 m, and an SRT whose length does not fit the video.
 
 ### Fixed
+- **The 3D view labelled its own coordinates as east and north.** In a project with a position it now shows the project's real coordinates.
 - **A Fast project with ground control points said nothing about how well it fits them**, and described its scale as ordinary GPS. The engine works this out together with its report, which Fast leaves out. Projects with control points now always ask for it.
 - **Phantom 4 RTK flights lost all positions** when the drone wrote `RTK(...)` instead of `GPS(...)`, which it does while it receives corrections.
 - **Deleting a stopped project left its work running in the engine**, and the next project waited behind it.

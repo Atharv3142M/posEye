@@ -109,6 +109,7 @@ def test_a_finished_run_records_inputs_settings_engine_frames_and_outputs(rig):
     assert (m["schema"], m["schemaVersion"], m["recordedBy"]) == (SCHEMA, 1, "run")
     assert m["inputs"]["video"] == {"fileName": "flight.mp4", "bytes": 5, "sha256": _sha(b"video"), "width": 320, "height": 180, "timeBase": "1/30000"}
     assert m["inputs"]["telemetry"]["sha256"] == _sha(b"telemetry")
+    assert (job.work_dir / "telemetry.srt").read_bytes() == b"telemetry", "kept for the map"
     assert m["settings"]["preset"] == "low" and m["settings"]["fps"] == 3.0 and m["settings"]["minMovement"] == 0.02
     assert m["software"]["poseye"] == "9.9.9" and m["software"]["ffmpeg"] == "ffmpeg version test"
     assert m["engine"]["engineVersion"] == "3.6.2"

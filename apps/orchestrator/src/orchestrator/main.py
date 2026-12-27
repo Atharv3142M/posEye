@@ -44,6 +44,7 @@ from pydantic import BaseModel
 
 
 from orchestrator.gcp import GCP_FILE_NAME, MANIFEST_NAME, build_gcp_text, read_manifest, validate_gcp_file
+from orchestrator.geomap import MapUnavailable, describe_map, tile
 
 from orchestrator.jobs import GcpSubmissionConflict, JobStore, ResumeConflict, export_files, point_cloud_file
 
@@ -1161,6 +1162,40 @@ def job_asset(job_id: str, asset: str) -> Response:
 
 
 
+
+
+def _map_job(job_id: str):
+    job = store.get(job_id)
+    if not job:
+        raise HTTPException(404, "Unknown job")
+    if job.stage != "ready":
+        raise HTTPException(409, "The map is available when the project is finished.")
+    # The engine gives a project without positions made-up coordinates, so its files alone cannot be trusted here.
+    if not job.is_georeferenced:
+        raise HTTPException(409, "This project has no position on Earth, so it cannot be drawn on a map.")
+    return job
+
+
+@app.get("/jobs/{job_id}/map", dependencies=[Depends(verify_api_token)])
+def job_map(job_id: str) -> dict:
+    """Coordinate system, orthophoto grid, flight path and frame positions. See Docs/MAP_VIEW.md."""
+    job = _map_job(job_id)
+    try:
+        manifest = store.save_manifest(job)
+    except (ManifestError, OSError):  # the map only loses the frame times
+        manifest = None
+    try:
+        return describe_map(job.work_dir, srt_path=job.srt_path, manifest=manifest)
+    except MapUnavailable as exc:
+        raise HTTPException(409, str(exc)) from exc
+
+
+@app.get("/jobs/{job_id}/map/tiles/{level}/{column}/{row}", dependencies=[Depends(verify_api_token)])
+def map_tile(job_id: str, level: int, column: int, row: int) -> Response:
+    png = tile(_map_job(job_id).work_dir, level, column, row)
+    if png is None:
+        raise HTTPException(404, "No such tile")
+    return Response(png, media_type="image/png", headers={"Cache-Control": "private, max-age=3600"})
 
 
 @app.get("/jobs/{job_id}/logs", dependencies=[Depends(verify_api_token)])

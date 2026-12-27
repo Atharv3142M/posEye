@@ -79,7 +79,8 @@ def write_gps_exif(
 
 
 def read_gps_exif(image_path: str | Path) -> tuple[float | None, float | None, float | None]:
-    exif = piexif.load(str(image_path))
+    with open(image_path, "rb") as fh:
+        exif = piexif.load(fh.read(1 << 17))  # EXIF is a single block of at most 64 KB at the start of a JPEG
     gps = exif.get("GPS") or {}
     if piexif.GPSIFD.GPSLatitude not in gps or piexif.GPSIFD.GPSLongitude not in gps:
         return None, None, None

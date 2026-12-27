@@ -35,7 +35,7 @@ In accordance with photogrammetric best practices established by WebODM, forcing
 └──────────────────────────────┘              └──────────────────────────────┘             └──────────────────────────────┘
 ```
 
-In posEye v0.1.9, the **Three.js Mesh Viewer** is fully operational and hardened for local desktop execution, while dense LAZ point clouds and GeoTIFF orthophotos are exposed via dedicated, memory-safe export panels.
+In posEye v0.1.9, the **Three.js Mesh Viewer** is fully operational and hardened for local desktop execution, while dense LAZ point clouds and GeoTIFF orthophotos are exposed via dedicated, memory-safe export panels. The 2D map that followed uses Leaflet instead of OpenLayers, because nothing is reprojected in the window: see [MAP_VIEW.md](MAP_VIEW.md).
 
 ---
 
