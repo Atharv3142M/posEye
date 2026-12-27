@@ -23,44 +23,123 @@ function formatBytes(bytes) {
   return `${mb.toFixed(1)} MB`;
 }
 
+function escapeHtml(text) {
+  return text
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+// Release text comes from the GitHub API, so every piece is escaped before any tag is added.
+// Only https links are turned into anchors.
+function renderInline(text) {
+  const codes = [];
+  let html = escapeHtml(text).replace(/`([^`]+)`/g, (_, code) => {
+    codes.push(code);
+    return '\u0000' + (codes.length - 1) + '\u0000';
+  });
+  html = html.replace(/\[([^\]]+)\]\((https:\/\/[^)\s]+)\)/g, (_, label, url) =>
+    '<a href="' + url + '" target="_blank" rel="noreferrer">' + label + '</a>');
+  html = html.replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>');
+  return html.replace(/\u0000(\d+)\u0000/g, (_, i) => '<code>' + escapeHtml(codes[Number(i)]) + '</code>');
+}
+
+function splitTableRow(line) {
+  return line.trim().replace(/^\|/, '').replace(/\|$/, '').split('|').map((cell) => cell.trim());
+}
+
 function renderReleaseMarkdown(bodyText) {
   if (!bodyText) return 'No changelog description provided for this release.';
-  const lines = bodyText.split('\n');
-  const htmlParts = [];
-  let inList = false;
+  const lines = bodyText.replace(/\r/g, '').split('\n');
+  const out = [];
+  let i = 0;
 
-  for (const rawLine of lines) {
-    const line = rawLine.trim();
-    if (!line) {
-      if (inList) {
-        htmlParts.push('</ul>');
-        inList = false;
+  while (i < lines.length) {
+    const line = lines[i].trim();
+
+    if (!line) { i++; continue; }
+
+    if (line.startsWith('```')) {
+      const code = [];
+      i++;
+      while (i < lines.length && !lines[i].trim().startsWith('```')) {
+        code.push(lines[i]);
+        i++;
       }
+      i++;
+      out.push('<pre class="code-block" style="font-size:12px;margin:8px 0;"><code>' + escapeHtml(code.join('\n')) + '</code></pre>');
+      continue;
+    }
+
+    if (line.startsWith('|') && i + 1 < lines.length && /^\|?\s*:?-{3,}/.test(lines[i + 1].trim())) {
+      const header = splitTableRow(line);
+      const rows = [];
+      i += 2;
+      while (i < lines.length && lines[i].trim().startsWith('|')) {
+        rows.push(splitTableRow(lines[i]));
+        i++;
+      }
+      const hasHeader = header.some((cell) => cell.length > 0);
+      const cellStyle = 'padding:6px 8px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top;';
+      let table = '<div style="overflow-x:auto;margin:8px 0;"><table style="width:100%;border-collapse:collapse;font-size:12px;">';
+      if (hasHeader) {
+        table += '<thead><tr>' + header.map((c) => '<th style="' + cellStyle + 'color:var(--ink);">' + renderInline(c) + '</th>').join('') + '</tr></thead>';
+      }
+      table += '<tbody>' + rows.map((r) => '<tr>' + r.map((c) => '<td style="' + cellStyle + '">' + renderInline(c) + '</td>').join('') + '</tr>').join('') + '</tbody></table></div>';
+      out.push(table);
+      continue;
+    }
+
+    if (line.startsWith('>')) {
+      const quote = [];
+      while (i < lines.length && lines[i].trim().startsWith('>')) {
+        quote.push(lines[i].trim().replace(/^>\s?/, ''));
+        i++;
+      }
+      const body = quote
+        .filter((q) => q.length > 0)
+        .map((q) => {
+          const marker = q.match(/^\[!(\w+)\]$/);
+          if (marker) return '<strong>' + marker[1].charAt(0) + marker[1].slice(1).toLowerCase() + ':</strong>';
+          return renderInline(q);
+        })
+        .join('<br>');
+      out.push('<blockquote style="margin:10px 0;padding:8px 12px;border-left:3px solid var(--accent);color:var(--ink);">' + body + '</blockquote>');
       continue;
     }
 
     if (line.startsWith('### ')) {
-      if (inList) { htmlParts.push('</ul>'); inList = false; }
-      htmlParts.push(`<h4 style="margin:14px 0 6px;color:var(--ink);">${line.slice(4)}</h4>`);
-    } else if (line.startsWith('## ')) {
-      if (inList) { htmlParts.push('</ul>'); inList = false; }
-      htmlParts.push(`<h4 style="margin:16px 0 8px;color:var(--accent);">${line.slice(3)}</h4>`);
-    } else if (line.startsWith('- ') || line.startsWith('* ')) {
-      if (!inList) {
-        htmlParts.push('<ul style="margin:6px 0;padding-left:18px;">');
-        inList = true;
-      }
-      const itemText = line.slice(2).replace(/\*\*(.*?)\*\*/g, '<strong>$1</strong>');
-      htmlParts.push(`<li>${itemText}</li>`);
-    } else {
-      if (inList) { htmlParts.push('</ul>'); inList = false; }
-      const pText = line.replace(/\*\*(.*?)\*\*/g, '<strong>$1</strong>');
-      htmlParts.push(`<p style="margin:6px 0;">${pText}</p>`);
+      out.push('<h4 style="margin:14px 0 6px;color:var(--ink);">' + renderInline(line.slice(4)) + '</h4>');
+      i++;
+      continue;
     }
+    if (line.startsWith('## ')) {
+      out.push('<h4 style="margin:16px 0 8px;color:var(--accent);">' + renderInline(line.slice(3)) + '</h4>');
+      i++;
+      continue;
+    }
+    if (line.startsWith('# ')) {
+      out.push('<h4 style="margin:16px 0 8px;color:var(--accent);">' + renderInline(line.slice(2)) + '</h4>');
+      i++;
+      continue;
+    }
+
+    if (line.startsWith('- ') || line.startsWith('* ')) {
+      const items = [];
+      while (i < lines.length && /^\s*[-*] /.test(lines[i])) {
+        items.push('<li>' + renderInline(lines[i].trim().slice(2)) + '</li>');
+        i++;
+      }
+      out.push('<ul style="margin:6px 0;padding-left:18px;">' + items.join('') + '</ul>');
+      continue;
+    }
+
+    out.push('<p style="margin:6px 0;">' + renderInline(line) + '</p>');
+    i++;
   }
 
-  if (inList) htmlParts.push('</ul>');
-  return htmlParts.join('');
+  return out.join('');
 }
 
 async function fetchLatestRelease() {
