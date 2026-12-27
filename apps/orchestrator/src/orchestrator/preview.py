@@ -1,4 +1,4 @@
-"""Lightweight viewer previews. No LAZ decoder and no new dependencies."""
+"""Lightweight viewer previews."""
 
 from __future__ import annotations
 
@@ -6,11 +6,21 @@ import json
 import random
 from pathlib import Path
 
-# shortcut: OBJ vertex sample is the mesh, not the dense LAZ cloud; swap in laspy when a decoder is added.
+import numpy as np
+
+from orchestrator.geomap import _model_offset
+
 # shortcut: orthophoto JPEG decodes the whole GeoTIFF; switch to windowed reads if previews run out of memory.
+# shortcut: preview is JSON, about 40 bytes a point; move to a binary buffer if 200k points feel slow to load.
 
 
-def cloud_preview(work_dir: Path, odm: Path, limit: int = 25000) -> Path | None:
+def cloud_preview(work_dir: Path, odm: Path, limit: int = 200_000) -> Path | None:
+    from orchestrator.jobs import point_cloud_file
+
+    laz = point_cloud_file(odm) if odm.is_dir() else None
+    if laz is not None:
+        return _laz_preview(work_dir, laz, _model_offset(work_dir), limit)
+
     cache = work_dir / "cloud_preview.json"
     if cache.is_file() and cache.stat().st_size > 20:
         return cache
@@ -45,6 +55,48 @@ def cloud_preview(work_dir: Path, odm: Path, limit: int = 25000) -> Path | None:
     for x, y, z in kept:
         flat.extend((x, y, z))
     cache.write_text(json.dumps({"count": len(kept), "positions": flat}), encoding="utf-8")
+    return cache
+
+
+def _laz_preview(work_dir: Path, laz: Path, offset: list[float] | None, limit: int) -> Path | None:
+    """Random sample of the full LAZ cloud, streamed in chunks. Points are moved into the mesh's frame, like the OBJ path."""
+    cache = work_dir / "cloud_preview_laz.json"
+    if cache.is_file() and cache.stat().st_size > 20:
+        return cache
+    import laspy
+
+    rng = np.random.default_rng(0)
+    xyz_parts: list[np.ndarray] = []
+    rgb_parts: list[np.ndarray] = []
+    with laspy.open(laz) as reader:
+        total = reader.header.point_count
+        keep = min(1.0, limit / max(total, 1))
+        has_rgb = {"red", "green", "blue"} <= set(reader.header.point_format.dimension_names)
+        for chunk in reader.chunk_iterator(1_000_000):
+            pick = rng.random(len(chunk)) < keep
+            if not pick.any():
+                continue
+            x, y = chunk.x[pick], chunk.y[pick]
+            if offset:
+                x, y = x - offset[0], y - offset[1]
+            xyz_parts.append(np.column_stack((x, y, chunk.z[pick])))
+            if has_rgb:
+                rgb_parts.append(np.column_stack((chunk.red[pick], chunk.green[pick], chunk.blue[pick])))
+    if not xyz_parts:
+        return None
+
+    xyz = np.vstack(xyz_parts)
+    rgb = np.vstack(rgb_parts) if rgb_parts else None
+    if len(xyz) > limit:
+        pick = rng.choice(len(xyz), limit, replace=False)
+        xyz = xyz[pick]
+        rgb = rgb[pick] if rgb is not None else None
+
+    data: dict[str, object] = {"count": len(xyz), "positions": xyz.astype(np.float32).ravel().tolist()}
+    if rgb is not None:
+        # LAS stores colours as 16-bit values in every point format.
+        data["colors"] = (rgb / 65535.0).astype(np.float32).ravel().tolist()
+    cache.write_text(json.dumps(data), encoding="utf-8")
     return cache
 
 

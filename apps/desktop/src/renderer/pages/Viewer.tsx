@@ -556,7 +556,7 @@ function ProjectViewer({ id }: { id: string }) {
               <h2>Layers</h2>
               <div className="stack" style={{ gap: 8 }}>
                 {layerRow("mesh", "3D model", job.hasModel)}
-                {layerRow("cloud", "Points", job.assets?.laz, "A sample of the model’s surface, not the full LAZ cloud")}
+                {layerRow("cloud", "Points", job.assets?.laz, "A random sample of the full LAZ cloud, not every point")}
                 {layerRow("ortho", "Orthophoto", job.assets?.orthophoto, "Placed approximately under the model")}
               </div>
             </section>
