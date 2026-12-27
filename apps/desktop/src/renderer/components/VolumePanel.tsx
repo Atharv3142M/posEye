@@ -9,7 +9,7 @@ type Layer = "dsm" | "dtm";
 
 const NAME: Record<Layer, string> = { dsm: "surface (DSM)", dtm: "ground (DTM)" };
 const JSON_HEADERS = { "Content-Type": "application/json" };
-const LIMIT_NOTE = "A planning figure from the drone's heights. Not for invoices, payments or survey-grade work.";
+const LIMIT_NOTE = "A planning figure from the drone's heights. Not for invoices, payments or survey-grade work. The engine is not repeatable: on Path5, two identical runs gave 30 m outlines up to 2,200 m³ apart, far more than the uncertainty here, which covers a shared height error only.";
 
 /** How a saved volume is described: what it is measured on, against what, and how much it may be off. */
 function baseText(base: Volume["base"]) {
@@ -21,7 +21,7 @@ function numbers(v: Volume): [string, string][] {
   if (v.fillM3 == null) return [...rows, ["Not known", `${Math.max(1, Math.round(v.missing * 100))}% of the area has no heights`]];
   rows.push(["Fill (above the base)", formatVolume(v.fillM3)], ["Cut (below the base)", formatVolume(v.cutM3!)], ["Net", formatVolume(v.netM3!)]);
   if (v.areaM2 != null) rows.push(["Area over the heights", formatArea(v.areaM2)]);
-  if (v.uncertaintyM3 != null) rows.push(["Uncertainty", `±${formatVolume(v.uncertaintyM3)}, assuming 14 cm error per height (not measured)`]);
+  if (v.uncertaintyM3 != null) rows.push(["Uncertainty (shared height error only)", `±${formatVolume(v.uncertaintyM3)}, assuming 14 cm per height (not measured)`]);
   return rows;
 }
 
