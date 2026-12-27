@@ -87,6 +87,24 @@ Choose **Note**, **Line** or **Area** above the map and click. Enter, a double-c
 - **Engine repeatability test** (Path5, first 14 s, Balanced with DTM, two identical runs): the 60 m square's net differed by 87 m³ (within the 504 m³ shown); a flat 30 m square by 293 m³ and a poor 30 m square by 2,194 m³, both far above the 126 m³ shown. The engine alone changes heights by metres in parts of the overlap; the median is about zero. Until the source of this is known, treat volumes as unreliable on uneven or poorly matched ground.
 - Not done: a survey-grade uncertainty, a cut-and-fill map, comparison between two flights (site history), and any check against surveyed volumes.
 
+### Site history
+
+**Compare** in the viewer's header opens two finished projects of one site side by side, with the change between them in the middle. `POST /jobs/{id}/compare/{other}` gives the numbers and `GET /jobs/{id}/compare/{other}/change.png` the heatmap; nothing is saved.
+
+![Earlier and later surface heights and the change between them, with the volume of an area](screenshots/1.2/history-compare.png)
+*Two synthetic test projects made by `scripts/history/make_test_projects.py`, with a 3 m stockpile added in the later one. Not a real site.*
+
+- **Refused, with the reason shown**: different coordinate systems, units that are not metres, cell sizes more than 2% apart (different scale), less than 100 m² of overlap, a project without a DSM, and a second surface that lines up better 1 m or more away than where it is (checked on 0.5 m squares, in both directions, with the mean height difference removed).
+
+![A refused pair, with the reason shown above both surfaces](screenshots/1.2/history-refused.png)
+
+- **Change**: later minus earlier on 1 m squares over the overlap. Changes under the threshold count as nothing. **The default threshold is 2 m**, not 14 cm. It was measured on a repeat pair: two identical Balanced runs of the same 14 s clip. Over the whole overlap, 59% of cells differed by more than 14 cm, with a 5th to 95th percentile of −1.8 m to +2.5 m. The differences are not single-cell noise: neighbouring cells agree (correlation 0.85), so they come in patches several metres across. On 60 m squares of dry ground, 2 m leaves about 1% changed, against about 40% at 14 cm; over water they are much higher. Fixture and test: `tests/fixtures/history`. The threshold can be moved from 0.1 m in the app.
+- **Water and vegetation** are the least reliable: the same pair differed by more than 1 m over 43% of its water cells, and by more than 14 cm over 90%. Read a change over water with care.
+- **Net volume of an unchanged site is not zero.** The same pair's mean difference is +7 cm, which is about +3,900 m³ over its overlap. Treat a single net volume as relative only, not as a measured change.
+- **Line-up** is accepted when the surfaces need no shift; the rms difference is reported, and a large one means a large engine difference, not a bad line-up. The repeat pair has 1.8 m rms with no shift needed.
+- **Areas**: each area saved in the earlier project gets its volume between the two surfaces, using the same rules as Volumes.
+- Not done: any real pair of flights of one site (none is known). The threshold and the water warning come from one 14 s, water-heavy clip, not from a survey.
+
 ### Export
 
 **Save all as**, below the list:
