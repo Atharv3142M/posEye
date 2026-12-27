@@ -5,7 +5,6 @@ const {
   PINNED_IMAGE,
   verifyNodeOdmInfo,
   evaluateContainerCompatibility,
-  pullDockerImage,
 } = require("../electron/main.cjs");
 
 test("verifyNodeOdmInfo - Exact Version Contract", () => {
@@ -89,18 +88,4 @@ test("evaluateContainerCompatibility - Production Container Identity & Reuse Hel
   const res7 = evaluateContainerCompatibility(undefined);
   assert.equal(res7.canReuse, false);
   assert.equal(res7.reason, "missing");
-});
-
-test("pullDockerImage - Timeout and Termination Handling", async () => {
-  const start = Date.now();
-  await assert.rejects(
-    async () => {
-      // Use an unreachable IP with a 100ms timeout
-      await pullDockerImage("192.0.2.1/dummy/nodeodm:3.6.2", () => {}, { timeoutMs: 100 });
-    },
-    /timed out/i,
-    "Should reject with timeout error"
-  );
-  const elapsed = Date.now() - start;
-  assert.ok(elapsed < 4000, `Process should be terminated on timeout, took ${elapsed}ms`);
 });

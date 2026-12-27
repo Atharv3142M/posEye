@@ -105,14 +105,13 @@ This guide addresses common setup, runtime, reconstruction, and visualization is
 ### Symptom: Docker Container Exits Out-of-Memory (OOM)
 - **Cause:** OpenMVS dense point-cloud reconstruction and Poisson surface meshing require significant RAM for large photo sets.
 - **Resolution:**
-  1. posEye v0.1.9 introduces automated hardware-aware planning (`nodeodm_plan.cjs`) that dynamically limits `--max-concurrency` and bounds memory allocation based on system physical memory.
-  2. In Docker Desktop Settings -> **Resources** -> **Advanced**, ensure memory allocation is set to at least 16 GB (or configure a larger swap buffer in `%USERPROFILE%\.wslconfig`):
+  1. In Docker Desktop Settings -> **Resources** -> **Advanced**, ensure memory allocation is set to at least 16 GB (or configure a larger swap buffer in `%USERPROFILE%\.wslconfig`):
      ```ini
      [wsl2]
      memory=16GB
      swap=8GB
      ```
-  3. Select the **Balanced** or **Fast** preset in posEye instead of **High Precision**.
+  2. Choose **Fast** or **Balanced** instead of **High**, or a lower frame rate. posEye does not limit engine memory itself.
 
 ### Symptom: Reconstruction Stalls Without Progress Updates
 - **Cause:** Large high-resolution image sets require extended processing time during feature matching.
@@ -131,7 +130,7 @@ This guide addresses common setup, runtime, reconstruction, and visualization is
   2. If the 45-second watchdog timer expires, the viewer presents an error card with a **Retry** button. Click Retry to re-initiate asset transfer.
   3. Check that the output model file exists on disk:
      ```text
-     %APPDATA%\posEye\jobs\<jobId>\assets\model.glb
+     %APPDATA%\poseye-desktop\jobs\<jobId>\model.glb
      ```
 
 ### Symptom: 3D Viewer In a Continuous Reload Loop
@@ -163,6 +162,6 @@ Click the **Diagnostics** icon in the sidebar or navigate to **Settings** -> **D
 ### Crash Dumps & Log Files
 Automated crash dumps are written to:
 ```text
-%APPDATA%\posEye\logs\crash-<timestamp>.log
+%APPDATA%\poseye-desktop\crash.log
 ```
 All Bearer authentication tokens, secret query parameters, and private directory paths are scrubbed with `[REDACTED]` before write operations.

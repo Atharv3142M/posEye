@@ -1,0 +1,16 @@
+name: Drone or SRT not recognised
+description: The telemetry file is rejected or gives no GPS positions
+labels: [enhancement]
+body:
+  - type: input
+    id: drone
+    attributes:
+      label: Drone model and firmware
+    validations: { required: true }
+  - type: textarea
+    id: sample
+    attributes:
+      label: First two blocks of the SRT file
+      description: Change the digits of the coordinates if you do not want to share the location. Keep the punctuation and spacing exactly.
+      render: text
+    validations: { required: true }

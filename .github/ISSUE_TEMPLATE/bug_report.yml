@@ -1,0 +1,36 @@
+name: Bug report
+description: Something in posEye does not work
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Logs and SRT files can contain GPS positions, user names and file paths. Remove them before posting.
+        For security problems use [private reporting](https://github.com/Atharv3142M/posEye/security/advisories/new) instead.
+  - type: input
+    id: version
+    attributes:
+      label: posEye version
+      placeholder: 1.0.0-rc.1 (shown in Settings)
+    validations: { required: true }
+  - type: input
+    id: system
+    attributes:
+      label: Windows, Docker Desktop and memory
+      placeholder: Windows 11 24H2, Docker Desktop 4.x, 32 GB
+    validations: { required: true }
+  - type: textarea
+    id: steps
+    attributes:
+      label: What did you do, what did you expect, what happened?
+    validations: { required: true }
+  - type: input
+    id: flight
+    attributes:
+      label: Drone model and video (if it matters)
+      placeholder: DJI Mini 4 Pro, 4K 30 fps, 2 min, with SRT
+  - type: textarea
+    id: logs
+    attributes:
+      label: Error code and the last log lines
+      render: text

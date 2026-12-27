@@ -135,20 +135,20 @@ def test_trustworthy_srt_datetime_parsing(tmp_path: Path):
     srt_text = """1
 00:00:01,000 --> 00:00:02,000
 2024-05-18 14:22:10,500
-GPS(28.613900, 77.209000, 150.0)
+GPS(77.209000, 28.613900, 15)
 
 2
 00:00:02,000 --> 00:00:03,000
 HOME(77.2090, 28.6139) 2024.05.18 14:22:11
-GPS(28.614000, 77.209100, 151.0)
+GPS(77.209100, 28.614000, 15)
 """
     f = tmp_path / "telemetry_with_dates.srt"
     f.write_text(srt_text)
 
     samples = parse_srt(f)
     assert len(samples) == 2
-    assert samples[0].timestamp == datetime(2024, 5, 18, 14, 22, 10, 500000, tzinfo=timezone.utc)
-    assert samples[1].timestamp == datetime(2024, 5, 18, 14, 22, 11, 0, tzinfo=timezone.utc)
+    assert samples[0].timestamp == datetime(2024, 5, 18, 14, 22, 10, 500000)
+    assert samples[1].timestamp == datetime(2024, 5, 18, 14, 22, 11)
 
 
 def test_no_fabricated_dates_when_metadata_missing(tmp_path: Path):

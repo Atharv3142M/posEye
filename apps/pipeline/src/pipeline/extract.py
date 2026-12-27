@@ -300,7 +300,7 @@ def extract_frames(
             _emit(progress, "masking", 88.0, "Masking skipped: optional model not available")
 
     shutil.rmtree(raw_dir, ignore_errors=True)
-    _emit(progress, "geotagging", 100.0, f"Preprocessing complete: {len(written)} sharp, geotagged frames ready for reconstruction")
+    _emit(progress, "geotagging", 100.0, f"{len(written)} sharp frames ready, {geotagged} with GPS")
 
     capture_start: str | None = None
     capture_end: str | None = None

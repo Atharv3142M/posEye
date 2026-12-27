@@ -9,7 +9,7 @@ One operator, one machine. Docker and NodeODM must already be running (Electron 
 3. Load NodeODM (`scripts\nodeodm-up.ps1` or Electron first launch).
 4. Start the desktop app (`npm run dev:electron` from `apps/desktop`) or the orchestrator plus Vite.
 
-Dashboard should show **Docker: Running**, **NodeODM: Connected**, **FFmpeg: detected**. GPU reads **Unavailable** if nvidia-smi is missing.
+The sidebar should show **Engine ready**. Settings lists Docker, NodeODM and FFmpeg; GPU reads unavailable if `nvidia-smi` is missing.
 
 ## Happy path
 

@@ -10,5 +10,5 @@
     "noEmit": true
   },
   "include": ["src/renderer"],
-  "exclude": ["src/main.ts", "src/viewer.ts", "node_modules"]
+  "exclude": ["node_modules"]
 }

@@ -17,7 +17,7 @@ export default function ToastHost() {
       setItems((current) => [...current, { id, text, kind }]);
       window.setTimeout(() => {
         setItems((current) => current.filter((item) => item.id !== id));
-      }, 3200);
+      }, kind === "err" ? 9000 : 3200);
     };
     return () => {
       emit = () => {};
@@ -25,7 +25,7 @@ export default function ToastHost() {
   }, []);
 
   return (
-    <div className="toast-host">
+    <div className="toast-host" role="status">
       {items.map((item) => (
         <div key={item.id} className={`toast toast-${item.kind}`}>{item.text}</div>
       ))}

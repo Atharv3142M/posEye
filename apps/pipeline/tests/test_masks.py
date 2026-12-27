@@ -40,7 +40,7 @@ def test_masks_black_out_moving_classes(tmp_path: Path, monkeypatch) -> None:
 
     ultra = types.ModuleType("ultralytics")
     ultra.YOLO = lambda name: _FakeModel()
-    sys.modules["ultralytics"] = ultra
+    monkeypatch.setitem(sys.modules, "ultralytics", ultra)
 
     paths = generate_moving_object_masks([frame])
     assert len(paths) == 1

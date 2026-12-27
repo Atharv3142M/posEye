@@ -4,7 +4,7 @@ const { contextBridge, ipcRenderer, webUtils } = require("electron");
 const envData = {
   apiBase: "http://127.0.0.1:8765",
   apiToken: "",
-  version: "0.2.0",
+  version: "unknown",
   isPackaged: false,
 };
 
@@ -23,17 +23,14 @@ contextBridge.exposeInMainWorld("dt", {
   // File dialogs
   pickVideo:    () => ipcRenderer.invoke("dialog:video"),
   pickSrt:      () => ipcRenderer.invoke("dialog:srt"),
-  pickGlb:      () => ipcRenderer.invoke("dialog:glb"),
   pickGcp:      () => ipcRenderer.invoke("dialog:gcp"),
   openJobFrames: (jobId) => ipcRenderer.invoke("open:job-frames", jobId),
-  saveFile:     (defaultName, ext) => ipcRenderer.invoke("dialog:save", defaultName, ext),
 
   // Environment / config - instant synchronous access with zero race conditions
   env:          () => Promise.resolve(envData),
   envSync:      () => envData,
 
   // File utilities
-  readFile:     (filePath) => ipcRenderer.invoke("read:file", filePath),
   saveAsset:    (opts) => ipcRenderer.invoke("asset:save", opts),
   pathForFile:  (file) => webUtils.getPathForFile(file),
 
@@ -43,7 +40,7 @@ contextBridge.exposeInMainWorld("dt", {
   // Backend control
   getLogs:      () => ipcRenderer.invoke("get:logs"),
   getStatus:    () => ipcRenderer.invoke("get:status"),
-  restartApi:   () => ipcRenderer.invoke("restart:api"),
+  retryEngineSetup: () => ipcRenderer.invoke("retry:engine-setup"),
   getPrefs:     () => ipcRenderer.invoke("prefs:get"),
   setPrefs:     (partial) => ipcRenderer.invoke("prefs:set", partial),
 

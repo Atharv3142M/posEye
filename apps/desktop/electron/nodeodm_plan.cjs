@@ -3,6 +3,11 @@
 const DEFAULT_CONTAINER_NAME = "poseye-nodeodm";
 const DEFAULT_CPU_IMAGE = "opendronemap/nodeodm:3.6.2";
 const DEFAULT_GPU_IMAGE = "opendronemap/nodeodm:3.6.2-gpu";
+// Tags can be moved on Docker Hub; a digest always names the build that was tested.
+const IMAGE_DIGESTS = {
+  [DEFAULT_CPU_IMAGE]: "sha256:fcd99eb23d8db194a7d1dc95f029f518283b3d6be32dd64422395f4e7af56720",
+  [DEFAULT_GPU_IMAGE]: "sha256:4013b4977c267afa8d7bb3ba99a2fcdf55f710ec32f26061800c989f48f3a3c9",
+};
 const MANAGED_LABEL_KEY = "org.posEye.managed";
 const MANAGED_LABEL_VALUE = "true";
 
@@ -32,7 +37,8 @@ function buildDockerRunArgs({
     "--name", containerName,
     "--label", `${MANAGED_LABEL_KEY}=${MANAGED_LABEL_VALUE}`,
     "--restart", "unless-stopped",
-    "-p", `${port}:3000`,
+    // NodeODM has no authentication, so it must never be reachable from the network.
+    "-p", `127.0.0.1:${port}:3000`,
   ];
   if (gpu) {
     args.push(
@@ -56,7 +62,7 @@ function isGpuLaunchError(err) {
 function containerMatchesTarget(container, { targetImage, gpu }) {
   if (!container || container.status !== "running") return false;
   const img = container.image || container.configImage || "";
-  if (img !== targetImage) return false;
+  if (img !== targetImage || container.publicPort) return false;
   return gpu ? Boolean(container.hasGpu) : !container.hasGpu;
 }
 
@@ -83,10 +89,10 @@ async function planNodeOdm(ops, opts = {}) {
   const existing = await ops.inspectContainer(containerName);
   if (existing && !isPosEyeManaged(existing, { cpuImage, gpuImage, containerName })) {
     const existingImg = existing.image || existing.configImage || "unknown";
-    throw new Error(
+    throw Object.assign(new Error(
       `Container '${containerName}' exists and is not managed by posEye (image: '${existingImg}'). ` +
-      `Refusing to remove an unmanaged container. Please stop or remove '${containerName}' manually.`,
-    );
+      `Refusing to remove an unmanaged container. Please stop or remove '${containerName}' manually, then select Retry setup.`,
+    ), { phase: "nodeodm_error" });
   }
 
   const gpuUsable = Boolean(gpuPreferred && (await ops.hostGpuUsable()));
@@ -155,14 +161,32 @@ async function planNodeOdm(ops, opts = {}) {
   }
 }
 
+/** Start or reuse the engine and wait until it answers; a reused container that stays silent is recreated once. */
+async function provisionNodeOdm(ops, opts = {}) {
+  const plan = await planNodeOdm(ops, opts);
+  try {
+    await ops.waitReady(plan);
+    return plan;
+  } catch (err) {
+    if (plan.action !== "reused") throw err;
+    if (ops.log) ops.log("warn", `Running NodeODM container did not respond (${err.message}); recreating it`);
+  }
+  await ops.removeContainer(opts.containerName || DEFAULT_CONTAINER_NAME);
+  const fresh = await planNodeOdm(ops, opts);
+  await ops.waitReady(fresh);
+  return fresh;
+}
+
 module.exports = {
   DEFAULT_CONTAINER_NAME,
   DEFAULT_CPU_IMAGE,
   DEFAULT_GPU_IMAGE,
+  IMAGE_DIGESTS,
   MANAGED_LABEL_KEY,
   MANAGED_LABEL_VALUE,
   isPosEyeManaged,
   buildDockerRunArgs,
   isGpuLaunchError,
   planNodeOdm,
+  provisionNodeOdm,
 };

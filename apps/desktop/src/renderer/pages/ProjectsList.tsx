@@ -1,143 +1,112 @@
-import { useMemo, useState } from "react";
-import { useNavigate } from "react-router-dom";
-import { downloadAsset, fetchJson, formatDuration } from "../api";
+import { useState } from "react";
+import { Link, useNavigate } from "react-router-dom";
+import { errorText, fetchJson, formatDateTime, formatDuration, type Job } from "../api";
 import Button from "../components/Button";
-import Card from "../components/Card";
+import EngineSetup from "../components/EngineSetup";
 import StatusBadge from "../components/StatusBadge";
+import { toast } from "../components/Toast";
+import { useEngine } from "../hooks/useEngine";
 import { useProjects } from "../hooks/useProject";
+import { hasEnded, jobState } from "../utils/stages";
+
+const FILTERS: Record<string, (stage: string) => boolean> = {
+  All: () => true,
+  "In progress": (stage) => !hasEnded(stage),
+  Completed: (stage) => stage === "ready",
+  Unfinished: (stage) => hasEnded(stage) && stage !== "ready",
+};
 
 export default function ProjectsList() {
   const nav = useNavigate();
-  const { jobs, refresh } = useProjects();
+  const engine = useEngine();
+  const { jobs, error, refresh } = useProjects();
   const [q, setQ] = useState("");
-  const [filter, setFilter] = useState("all");
-  const [shown, setShown] = useState(20);
+  const [filter, setFilter] = useState("All");
+  const [shown, setShown] = useState(50);
 
-  const filtered = useMemo(() => {
-    return jobs.filter((j) => {
-      if (filter === "ready" && j.stage !== "ready") return false;
-      if (filter === "error" && j.stage !== "error") return false;
-      if (q && !(`${j.name} ${j.id}`).toLowerCase().includes(q.toLowerCase())) return false;
-      return true;
-    });
-  }, [jobs, q, filter]);
+  const matches = (jobs ?? [])
+    .filter((j) => FILTERS[filter](j.stage) && `${j.name} ${j.id}`.toLowerCase().includes(q.toLowerCase()))
+    .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
 
-  async function remove(id: string) {
-    if (!confirm("Delete this project and all its data?")) return;
-    await fetchJson(`/jobs/${id}`, { method: "DELETE" });
+  async function remove(job: Job) {
+    if (!confirm(`Delete “${job.name || job.id}”?\n\nIts frames, 3D model and exports stored by posEye are removed. The original video is kept.`)) return;
+    try {
+      await fetchJson(`/jobs/${job.id}`, { method: "DELETE" });
+    } catch (err) {
+      toast(`Could not delete the project. ${errorText(err)}`, "err");
+    }
     await refresh();
-  }
-
-  function download(id: string, asset: string) {
-    downloadAsset(id, asset, asset);
   }
 
   return (
     <main className="page">
       <div className="container">
-        <div className="row" style={{ justifyContent: "space-between", marginBottom: 16 }}>
-          <h1 style={{ marginBottom: 0 }}>Projects</h1>
-          <Button variant="primary" onClick={() => nav("/projects/new")}>+ New Project</Button>
-        </div>
+        <header className="page-head">
+          <h1>Projects</h1>
+          {jobs?.length !== 0 && <Button variant={engine.state === "failed" ? "secondary" : "primary"} onClick={() => nav("/projects/new")}>New project</Button>}
+        </header>
 
-        <div className="row" style={{ marginBottom: 16 }}>
-          <input
-            type="search"
-            value={q}
-            onChange={(e) => setQ(e.target.value)}
-            placeholder="Search by name or ID…"
-            style={{ minWidth: 240 }}
-          />
-          <select value={filter} onChange={(e) => setFilter(e.target.value)}>
-            <option value="all">All</option>
-            <option value="ready">Completed</option>
-            <option value="error">Failed</option>
-          </select>
-        </div>
+        <EngineSetup engine={engine} />
+        {error && engine.phase !== "api_error" && engine.state !== "working" && (
+          <p className="notice is-danger" role="alert" style={{ marginBottom: 16 }}>Could not load projects. {error}</p>
+        )}
 
-        {filtered.length === 0 ? (
-          <Card>
-            <p className="muted" style={{ textAlign: "center", padding: "24px 0" }}>
-              {jobs.length === 0
-                ? "No projects yet. Create a new project to get started."
-                : "No projects match the current filter."}
+        {jobs?.length === 0 && (
+          <div className="empty">
+            <h2>Turn a drone video into a 3D model</h2>
+            <p className="muted">
+              You need one video that moves slowly around or over the subject. Add the drone’s SRT telemetry file if you have it:
+              without GPS positions the model has no real-world scale.
             </p>
-          </Card>
-        ) : (
-          <Card>
-            <table className="table-view">
+            <Button variant="primary" onClick={() => nav("/projects/new")}>New project</Button>
+          </div>
+        )}
+
+        {Boolean(jobs?.length) && (
+          <>
+            <div className="row" style={{ marginBottom: 12 }}>
+              <input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search projects" aria-label="Search projects" style={{ width: 240 }} />
+              <div className="segmented" role="group" aria-label="Filter by status">
+                {Object.keys(FILTERS).map((name) => (
+                  <button key={name} type="button" aria-pressed={filter === name} onClick={() => setFilter(name)}>{name}</button>
+                ))}
+              </div>
+            </div>
+            <table className="table">
               <thead>
-                <tr>
-                  <th>Name</th>
-                  <th>Status</th>
-                  <th>Duration</th>
-                  <th>Preset</th>
-                  <th>Frames</th>
-                  <th>Created</th>
-                  <th>Actions</th>
-                </tr>
+                <tr><th>Name</th><th>Status</th><th>Frames</th><th>Processing time</th><th>Created</th><th><span className="visually-hidden">Actions</span></th></tr>
               </thead>
               <tbody>
-                {filtered.slice(0, shown).map((j) => (
+                {matches.slice(0, shown).map((j) => (
                   <tr key={j.id}>
+                    <td className="name"><Link to={j.stage === "ready" ? `/viewer/${j.id}` : `/processing/${j.id}`}>{j.name || j.id}</Link></td>
                     <td>
-                      <strong
-                        style={{ cursor: "pointer", color: "var(--color-primary)" }}
-                        onClick={() => nav(j.stage === "ready" ? `/viewer/${j.id}` : `/processing/${j.id}`)}
+                      <StatusBadge stage={j.stage} />
+                      {jobState(j.stage).label === "Processing" && <span className="muted"> {Math.round(j.percent)}%</span>}
+                    </td>
+                    <td className="num">{j.frameCount || "—"}</td>
+                    <td className="num">{j.durationSeconds ? formatDuration(j.durationSeconds) : "—"}</td>
+                    <td className="num">{formatDateTime(j.createdAt)}</td>
+                    <td>
+                      <Button
+                        variant="ghost"
+                        disabled={!hasEnded(j.stage)}
+                        title={hasEnded(j.stage) ? undefined : "Cancel processing before deleting"}
+                        aria-label={`Delete ${j.name || j.id}`}
+                        onClick={() => void remove(j)}
                       >
-                        {j.name || j.id.slice(0, 8)}
-                      </strong>
-                      <div className="muted" style={{ fontSize: 11 }}>{j.id}</div>
-                    </td>
-                    <td><StatusBadge stage={j.stage} /></td>
-                    <td className="muted" style={{ fontFamily: "var(--font-mono)", fontSize: 11 }}>
-                      {formatDuration(j.durationSeconds)}
-                    </td>
-                    <td className="muted">{j.preset}</td>
-                    <td className="muted">{j.frameCount || "—"}</td>
-                    <td className="muted">{fmtDate(j.createdAt)}</td>
-                    <td className="col-actions">
-                      <div className="row" style={{ gap: 6 }}>
-                        <Button
-                          variant="primary"
-                          onClick={() => nav(j.stage === "ready" ? `/viewer/${j.id}` : `/processing/${j.id}`)}
-                        >
-                          {j.stage === "ready" ? "View 3D" : "Monitor"}
-                        </Button>
-                        {j.hasModel && (
-                          <Button onClick={() => download(j.id, "model.glb")}>GLB</Button>
-                        )}
-                        {j.assets?.laz && (
-                          <Button onClick={() => download(j.id, "model.laz")}>LAZ</Button>
-                        )}
-                        {j.assets?.orthophoto && (
-                          <Button onClick={() => download(j.id, "orthophoto.tif")}>GeoTIFF</Button>
-                        )}
-                        <Button variant="danger" onClick={() => void remove(j.id)}>Delete</Button>
-                      </div>
+                        Delete
+                      </Button>
                     </td>
                   </tr>
                 ))}
               </tbody>
             </table>
-            {shown < filtered.length && (
-              <div className="actions">
-                <Button onClick={() => setShown((n) => n + 20)}>Load more</Button>
-              </div>
-            )}
-          </Card>
+            {matches.length === 0 && <p className="muted" style={{ padding: "24px 12px" }}>No projects match this search and filter.</p>}
+            {shown < matches.length && <Button style={{ marginTop: 12 }} onClick={() => setShown(shown + 50)}>Show more</Button>}
+          </>
         )}
       </div>
     </main>
   );
-}
-
-function fmtDate(iso: string): string {
-  try {
-    return new Date(iso).toLocaleDateString(undefined, {
-      month: "short", day: "numeric", hour: "2-digit", minute: "2-digit",
-    });
-  } catch {
-    return iso.slice(0, 10);
-  }
 }

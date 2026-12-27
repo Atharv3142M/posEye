@@ -3,7 +3,6 @@ import {
   AmbientLight,
   Box3,
   BufferGeometry,
-  Color,
   DirectionalLight,
   DoubleSide,
   Float32BufferAttribute,
@@ -13,7 +12,6 @@ import {
   LineBasicMaterial,
   Mesh,
   MeshBasicMaterial,
-  MeshStandardMaterial,
   PerspectiveCamera,
   PlaneGeometry,
   Points,
@@ -32,6 +30,7 @@ import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { DRACOLoader } from "three/examples/jsm/loaders/DRACOLoader.js";
 import { apiTokenSync } from "../api";
+import { toast } from "./Toast";
 import {
   extractCesiumRtcCenter,
   scenePointToSource,
@@ -39,6 +38,7 @@ import {
   type ModelTransform,
   type Vec3Tuple,
 } from "../utils/coords";
+import { FIT_DIRECTION, fitDistance } from "../utils/framing";
 import { resolveDracoDecoderPath } from "../utils/draco";
 
 export type MeasureResult = {
@@ -100,6 +100,8 @@ interface ThreeViewerProps {
   onLoadPhase?: (phase: ModelLoadPhase, detail?: { progress?: number; message?: string }) => void;
 }
 
+const ACCENT = 0xf56a1d;
+
 const ThreeViewer = forwardRef<ThreeViewerHandle, ThreeViewerProps>(function ThreeViewer(
   {
     modelUrl,
@@ -127,6 +129,7 @@ const ThreeViewer = forwardRef<ThreeViewerHandle, ThreeViewerProps>(function Thr
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const sceneRef = useRef<Scene | null>(null);
   const rootRef = useRef<Group | null>(null);
+  const gridRef = useRef<GridHelper | null>(null);
   const cloudGroupRef = useRef<Group | null>(null);
   const measuresRef = useRef<Group | null>(null);
   const hoverMarkerRef = useRef<Mesh | null>(null);
@@ -179,6 +182,7 @@ const ThreeViewer = forwardRef<ThreeViewerHandle, ThreeViewerProps>(function Thr
   const picksRef = useRef<Vector3[]>([]);
   const totalDistRef = useRef(0);
   const loadIdRef = useRef<number>(0);
+  const markerSizeRef = useRef(0.25);
 
   const disposeObjectTree = (obj: any) => {
     if (!obj) return;
@@ -241,8 +245,12 @@ const ThreeViewer = forwardRef<ThreeViewerHandle, ThreeViewerProps>(function Thr
     const size = box.getSize(new Vector3());
     const maxDim = Math.max(size.x, size.y, size.z, 5);
 
+    // Grid cells stay round numbers (0.5, 5, 50 m...) and sit under the model.
+    gridRef.current?.scale.setScalar(10 ** Math.ceil(Math.log10(maxDim / 200)));
+    gridRef.current?.position.set(center.x, box.min.y, center.z);
+
     controls.target.copy(center);
-    camera.position.copy(center).add(new Vector3(maxDim * 0.85, maxDim * 0.7, maxDim * 0.85));
+    camera.position.copy(center).addScaledVector(FIT_DIRECTION, fitDistance(size, camera.fov, camera.aspect));
     camera.near = Math.max(0.01, maxDim / 1000);
     camera.far = Math.max(2000, maxDim * 50);
     camera.updateProjectionMatrix();
@@ -299,7 +307,7 @@ const ThreeViewer = forwardRef<ThreeViewerHandle, ThreeViewerProps>(function Thr
         preserveDrawingBuffer: true,
       });
     } catch (e: any) {
-      const msg = `WebGL initialization failed: ${e?.message || "WebGL hardware acceleration unavailable"}`;
+      const msg = `3D graphics are not available on this computer. Update the graphics driver, then restart posEye. (${e?.message || "WebGL unavailable"})`;
       loadCallbacksRef.current.onLoadPhase?.("failed", { message: msg });
       loadCallbacksRef.current.onLoadError?.(msg);
       return;
@@ -309,7 +317,6 @@ const ThreeViewer = forwardRef<ThreeViewerHandle, ThreeViewerProps>(function Thr
     rendererRef.current = renderer;
 
     const scene = new Scene();
-    scene.background = new Color("#1e272e");
     sceneRef.current = scene;
 
     const camera = new PerspectiveCamera(50, 1, 0.1, 100000);
@@ -334,7 +341,10 @@ const ThreeViewer = forwardRef<ThreeViewerHandle, ThreeViewerProps>(function Thr
     scene.add(new AmbientLight(0xffffff, 0.65));
 
     // Ground reference grid
-    const grid = new GridHelper(200, 40, 0x4a5568, 0x2d3748);
+    const grid = new GridHelper(200, 40, 0x7d8896, 0x7d8896);
+    gridRef.current = grid;
+    grid.material.transparent = true;
+    grid.material.opacity = 0.3; // visible on both the light and the dark viewport
     scene.add(grid);
 
     // Groups
@@ -351,7 +361,7 @@ const ThreeViewer = forwardRef<ThreeViewerHandle, ThreeViewerProps>(function Thr
     // Hover marker for measuring
     const hoverMarker = new Mesh(
       new RingGeometry(0.08, 0.22, 24),
-      new MeshBasicMaterial({ color: 0x18bc9c, side: DoubleSide, transparent: true, opacity: 0.85 })
+      new MeshBasicMaterial({ color: ACCENT, side: DoubleSide, transparent: true, opacity: 0.85 })
     );
     hoverMarker.visible = false;
     scene.add(hoverMarker);
@@ -444,6 +454,7 @@ const ThreeViewer = forwardRef<ThreeViewerHandle, ThreeViewerProps>(function Thr
           if (hit.face) {
             hoverMarkerRef.current.quaternion.setFromUnitVectors(new Vector3(0, 0, 1), hit.face.normal);
           }
+          hoverMarkerRef.current.scale.setScalar(markerSizeRef.current * 5);
           hoverMarkerRef.current.visible = true;
           requestRender();
         } else if (hoverMarkerRef.current?.visible) {
@@ -453,8 +464,15 @@ const ThreeViewer = forwardRef<ThreeViewerHandle, ThreeViewerProps>(function Thr
       });
     };
 
+    // Orbiting works while measuring, so only a press and release in place adds a point.
+    let press: { x: number; y: number } | null = null;
     const onPointerDown = (ev: PointerEvent) => {
-      if (ev.button !== 0 || !measuringRef.current) return;
+      press = ev.button === 0 ? { x: ev.clientX, y: ev.clientY } : null;
+    };
+    const onPointerUp = (ev: PointerEvent) => {
+      const start = press;
+      press = null;
+      if (!start || !measuringRef.current || Math.hypot(ev.clientX - start.x, ev.clientY - start.y) > 4) return;
 
       const rect = canvas.getBoundingClientRect();
       pointer.x = ((ev.clientX - rect.left) / rect.width) * 2 - 1;
@@ -469,12 +487,9 @@ const ThreeViewer = forwardRef<ThreeViewerHandle, ThreeViewerProps>(function Thr
       const pt = hit.point.clone();
       const picks = picksRef.current;
 
-      const markerGeom = new SphereGeometry(0.25, 16, 16);
-      const markerMat = new MeshStandardMaterial({
-        color: 0x18bc9c,
-        emissive: 0x18bc9c,
-        emissiveIntensity: 0.6,
-      });
+      const markerGeom = new SphereGeometry(markerSizeRef.current, 16, 16);
+      // Drawn over the terrain: a straight measurement line would otherwise disappear into it.
+      const markerMat = new MeshBasicMaterial({ color: ACCENT, depthTest: false });
       const marker = new Mesh(markerGeom, markerMat);
       marker.position.copy(pt);
       measures.add(marker);
@@ -482,7 +497,7 @@ const ThreeViewer = forwardRef<ThreeViewerHandle, ThreeViewerProps>(function Thr
       if (picks.length > 0) {
         const prev = picks[picks.length - 1];
         const lineGeom = new BufferGeometry().setFromPoints([prev, pt]);
-        const lineMat = new LineBasicMaterial({ color: 0x18bc9c, linewidth: 2 });
+        const lineMat = new LineBasicMaterial({ color: ACCENT, depthTest: false });
         measures.add(new Line(lineGeom, lineMat));
 
         const segDist = prev.distanceTo(pt);
@@ -512,8 +527,10 @@ const ThreeViewer = forwardRef<ThreeViewerHandle, ThreeViewerProps>(function Thr
 
     canvas.addEventListener("pointermove", onPointerMove);
     canvas.addEventListener("pointerdown", onPointerDown);
+    canvas.addEventListener("pointerup", onPointerUp);
 
     const onKeyDown = (e: KeyboardEvent) => {
+      if (e.ctrlKey || e.metaKey || e.altKey) return; // Ctrl+R is not "fit model"
       if (e.key === "r" || e.key === "R") {
         doResetCamera();
       } else if (e.key === "Escape") {
@@ -525,9 +542,10 @@ const ThreeViewer = forwardRef<ThreeViewerHandle, ThreeViewerProps>(function Thr
     // WebGL Context Loss Handling
     const onContextLost = (e: Event) => {
       e.preventDefault();
-      loadCallbacksRef.current.onLoadError?.("WebGL graphics context lost. Restoring…");
+      loadCallbacksRef.current.onLoadError?.("The graphics driver was reset. The view returns as soon as Windows restores it.");
     };
     const onContextRestored = () => {
+      loadCallbacksRef.current.onLoadPhase?.(cachedMeshesRef.current.length ? "loaded" : "idle");
       requestRender();
     };
     canvas.addEventListener("webglcontextlost", onContextLost);
@@ -539,6 +557,7 @@ const ThreeViewer = forwardRef<ThreeViewerHandle, ThreeViewerProps>(function Thr
     return () => {
       canvas.removeEventListener("pointermove", onPointerMove);
       canvas.removeEventListener("pointerdown", onPointerDown);
+      canvas.removeEventListener("pointerup", onPointerUp);
       canvas.removeEventListener("webglcontextlost", onContextLost);
       canvas.removeEventListener("webglcontextrestored", onContextRestored);
       window.removeEventListener("keydown", onKeyDown);
@@ -640,7 +659,7 @@ const ThreeViewer = forwardRef<ThreeViewerHandle, ThreeViewerProps>(function Thr
       },
       undefined,
       () => {
-        // Silent failure for optional raster
+        if (!disposed) toast("Could not load the orthophoto layer.", "err");
       }
     );
     return () => {
@@ -704,7 +723,7 @@ const ThreeViewer = forwardRef<ThreeViewerHandle, ThreeViewerProps>(function Thr
         requestRenderRef.current();
       })
       .catch(() => {
-        // Optional preview layer; ignore abort or unavailable asset
+        if (!controller.signal.aborted) toast("Could not load the points layer.", "err");
       });
 
     return () => {
@@ -803,6 +822,11 @@ const ThreeViewer = forwardRef<ThreeViewerHandle, ThreeViewerProps>(function Thr
                 obj.material.forEach((m) => {
                   m.side = DoubleSide;
                 });
+              } else if (obj.material.map) {
+                // Photo textures already contain the daylight; lighting them again hides the real colours.
+                const lit = obj.material;
+                obj.material = new MeshBasicMaterial({ map: lit.map, side: DoubleSide });
+                lit.dispose();
               } else if ("side" in obj.material) {
                 obj.material.side = DoubleSide;
               }
@@ -846,6 +870,7 @@ const ThreeViewer = forwardRef<ThreeViewerHandle, ThreeViewerProps>(function Thr
         const origBox = new Box3().setFromObject(gltf.scene);
         const center = origBox.getCenter(new Vector3());
         const size = origBox.getSize(new Vector3());
+        markerSizeRef.current = Math.max(size.x, size.y, size.z) / 160;
 
         gltf.scene.position.sub(center);
         modelOffsetRef.current.copy(center);
