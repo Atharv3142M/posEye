@@ -50,6 +50,9 @@ posEye leaves a height file out, and says why, when it has no position, is rotat
 
 Choose **Note**, **Line** or **Area** above the map and click. Enter, a double-click or **Done** finishes a line or an area, Backspace takes back the last point, Esc cancels. With the keyboard alone: move the map with the arrow keys and press Space to place a point in its middle. What you finish is kept with the project at once. Open it from the list in the inspector to name it, write a note or delete it.
 
+![A line with its elevation profile, an area and a note](screenshots/1.2/map-measure.jpg)
+*First 14 s of Path5 (CC BY 4.0) at Balanced, with a DTM.*
+
 | Number | What it is |
 | --- | --- |
 | Length, Area, Perimeter | On the flat map, as in a drawing seen from straight above. Exact for the points you clicked |
@@ -57,6 +60,7 @@ Choose **Note**, **Line** or **Area** above the map and click. Enter, a double-c
 | Not known | More than 1% of the line or area has no heights. A square metre beside a gap counts as having none. Up to 1% is taken to be like the rest |
 
 - **How sure is this?** A size is only as good as the model's scale. With drone GPS alone that is approximate and has not been checked against surveyed distances.
+- **Errors in the heights add size.** The pond in the picture is flat, but the engine's heights on water are not: it measures 808 m² flat, 822 m² along the ground and 851 m² along the surface. On water, glass and other places the engine sees badly, use the flat number.
 - **The grid.** In UTM, lengths on the map differ from those on the ground by up to 0.1% (areas 0.2%), and a little more high above sea level. posEye does not correct for this. QGIS does by default, so it can show slightly different numbers; set its ellipsoid to None to compare.
 - An area that spans more than about 1 km by 1 km is measured over squares larger than 1 m, which smooths it more.
 - An outline that crosses itself has no clear area and cannot be kept.
