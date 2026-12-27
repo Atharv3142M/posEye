@@ -622,3 +622,15 @@
   max-width: 42ch;
   margin: 22px 0 40px;
 }
+
+/* Section rhythm: one vertical step for the three paper and stage sections below the scene. */
+:root {
+  --section-y: clamp(88px, 10vw, 136px);
+}
+
+.outputs,
+.before,
+.closing {
+  padding-top: var(--section-y);
+  padding-bottom: var(--section-y);
+}

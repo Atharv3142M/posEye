@@ -413,6 +413,12 @@ svg {
   display: block;
 }
 
+/* The 3D Lab canvas is taken out of flow: its drawing-buffer height otherwise feeds back into the stage height. */
+.viewer-stage .stage-canvas {
+  position: absolute;
+  inset: 0;
+}
+
 .stage-loader {
   position: absolute;
   left: 20px;
