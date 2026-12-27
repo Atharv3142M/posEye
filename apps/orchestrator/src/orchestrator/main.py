@@ -1429,14 +1429,14 @@ def _pair_dirs(job_id: str, other_id: str) -> tuple[Path, Path]:
 
 
 @app.post("/jobs/{job_id}/compare/{other_id}", dependencies=[Depends(verify_api_token)])
-def compare_projects(job_id: str, other_id: str) -> dict:
+def compare_projects(job_id: str, other_id: str, threshold: float = Query(history.THRESHOLD_M, gt=0, le=2, allow_inf_nan=False)) -> dict:
     """Change in surface heights from this earlier project to the later one, and the volume of each area saved here. Nothing is saved."""
-    return history.compare(*_pair_dirs(job_id, other_id))
+    return history.compare(*_pair_dirs(job_id, other_id), threshold)
 
 
 @app.get("/jobs/{job_id}/compare/{other_id}/change.png", dependencies=[Depends(verify_api_token)])
-def compare_heatmap(job_id: str, other_id: str) -> Response:
-    return Response(history.heatmap(*_pair_dirs(job_id, other_id)), media_type="image/png", headers={"Cache-Control": "private, max-age=3600"})
+def compare_heatmap(job_id: str, other_id: str, threshold: float = Query(history.THRESHOLD_M, gt=0, le=2, allow_inf_nan=False)) -> Response:
+    return Response(history.heatmap(*_pair_dirs(job_id, other_id), threshold), media_type="image/png", headers={"Cache-Control": "private, max-age=3600"})
 
 
 @app.get("/jobs/{job_id}/map/heights/{layer}/{style}", dependencies=[Depends(verify_api_token)])

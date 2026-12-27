@@ -23,7 +23,9 @@ SHIFT_CELLS = 2  # the second surface may be moved this many cells each way to f
 SHIFT_GAIN = 0.9  # a move must cut the difference to this fraction of its size, or the surfaces are taken to line up as they are
 SCALE_TOLERANCE = 0.02  # cell sizes may differ by this much; more means the two are not at the same scale
 MIN_OVERLAP_M2 = 100.0
-THRESHOLD_M = terrain.VERTICAL_ERROR_M  # ASSUMED: a change smaller than this is treated as the engine's noise, as in the volumes
+# Measured on one repeat pair (14 s of Path5, two identical Balanced runs; see tests/fixtures/history): on dry ground 99% of 60 m squares
+# stay under this, while at 14 cm about 40% of dry ground would paint as changed. Water and vegetation do much worse; see Docs/MAP_VIEW.md.
+THRESHOLD_M = 2.0
 SHOW_M = 2.0  # changes of this size or more get the strongest colour in the heatmap
 MISSING_MAX = terrain.MISSING_MAX
 _FILL, _CUT, _NONE = (178, 24, 43), (33, 102, 172), (255, 255, 255)
@@ -107,7 +109,7 @@ def _line_up(before: np.ndarray, after: np.ndarray) -> dict[str, Any]:
     return {"offsetM": [0.0, 0.0], "residualM": scores[(0, 0)], "searchM": SHIFT_CELLS * ALIGN_CELL_M}
 
 
-def _difference(before: Path, after: Path) -> tuple[dict[str, Any], np.ndarray, np.ndarray, float, dict[str, Any]]:
+def _difference(before: Path, after: Path, threshold: float) -> tuple[dict[str, Any], np.ndarray, np.ndarray, float, dict[str, Any]]:
     """The checked pair, the change after minus before on the overlap (zero where smaller than THRESHOLD_M), where both are known, the square size, and the line-up."""
     pair = _prepare(before, after)
     align_cell = _cell(pair["box"], ALIGN_CELL_M)
@@ -116,16 +118,16 @@ def _difference(before: Path, after: Path) -> tuple[dict[str, Any], np.ndarray, 
     z_before, z_after = _grid(pair["before"], pair["box"], cell), _grid(pair["after"], pair["box"], cell)
     known = np.isfinite(z_before) & np.isfinite(z_after)
     change = np.where(known, z_after - z_before, 0.0)
-    change[np.abs(change) < THRESHOLD_M] = 0.0
+    change[np.abs(change) < threshold] = 0.0
     return pair, change, known, cell, alignment
 
 
-def compare(before: Path, after: Path) -> dict[str, Any]:
+def compare(before: Path, after: Path, threshold: float = THRESHOLD_M) -> dict[str, Any]:
     """The change from the earlier to the later project on the whole overlap, and the volume of each area saved in the earlier one.
 
     Raises HistoryError for a pair that cannot be compared.
     """
-    pair, change, known, cell, alignment = _difference(before, after)
+    pair, change, known, cell, alignment = _difference(before, after, threshold)
     square = cell**2
     missing = float(1 - known.mean())
     fill = float(np.clip(change, 0, None).sum() * square)
@@ -134,8 +136,9 @@ def compare(before: Path, after: Path) -> dict[str, Any]:
     counted = missing <= MISSING_MAX
     result = {
         "crs": pair["crs"].to_epsg(), "cellM": cell, "alignment": alignment, "overlapM2": overlap, "missing": missing,
-        "change": {"thresholdM": THRESHOLD_M, "fillM3": fill if counted else None, "cutM3": cut if counted else None,
-                   "netM3": fill - cut if counted else None, "noiseM3": THRESHOLD_M * overlap if counted else None},
+        "overlap": pair["box"],
+        "change": {"thresholdM": threshold, "fillM3": fill if counted else None, "cutM3": cut if counted else None,
+                   "netM3": fill - cut if counted else None},
         "areas": [],
     }
     crs = pair["crs"]
@@ -149,9 +152,9 @@ def compare(before: Path, after: Path) -> dict[str, Any]:
     return result
 
 
-def heatmap(before: Path, after: Path) -> bytes:
+def heatmap(before: Path, after: Path, threshold: float = THRESHOLD_M) -> bytes:
     """A PNG of the change over the overlap, red where the surface rose and blue where it fell, clear where it did not change."""
-    _, change, known, _, _ = _difference(before, after)
+    _, change, known, _, _ = _difference(before, after, threshold)
     t = np.clip(change / SHOW_M, -1, 1)[..., None]
     end = np.where(t >= 0, _FILL, _CUT).astype(float)
     rgb = np.array(_NONE, float) + (end - np.array(_NONE, float)) * np.abs(t)

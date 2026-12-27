@@ -64,7 +64,7 @@ def test_engine_noise_below_the_threshold_is_not_a_change(tmp_path):
     z = _surface()
     before, after = _pair(tmp_path, z, z + rng.normal(0, 0.05, z.shape))
     change = history.compare(before, after)["change"]
-    assert abs(change["netM3"]) < change["noiseM3"], "noise of 5 cm does not add up to a volume"
+    assert change["fillM3"] == 0 and change["cutM3"] == 0, "noise of 5 cm is not a change"
 
 
 def test_a_stockpile_is_fill_and_its_volume_is_its_height_times_its_area(tmp_path):
@@ -72,10 +72,10 @@ def test_a_stockpile_is_fill_and_its_volume_is_its_height_times_its_area(tmp_pat
     raised = z.copy()
     x, y = _grid()
     inside = (np.abs(x - (LEFT + 100)) < 10) & (np.abs(y - (TOP - 75)) < 10)  # 20 m by 20 m
-    raised[inside] += 1.0
+    raised[inside] += 3.0
     before, after = _pair(tmp_path, z, raised)
     change = history.compare(before, after)["change"]
-    assert change["fillM3"] == pytest.approx(400.0, rel=0.02)
+    assert change["fillM3"] == pytest.approx(1200.0, rel=0.02)
     assert change["cutM3"] == pytest.approx(0.0, abs=1e-6)
 
 
@@ -83,10 +83,10 @@ def test_an_excavation_is_cut(tmp_path):
     z = _surface()
     dug = z.copy()
     x, y = _grid()
-    dug[(np.abs(x - (LEFT + 100)) < 5) & (np.abs(y - (TOP - 75)) < 5)] -= 0.5  # 10 m by 10 m at 0.5 m deep
+    dug[(np.abs(x - (LEFT + 100)) < 5) & (np.abs(y - (TOP - 75)) < 5)] -= 3.0  # 10 m by 10 m, 3 m deep
     before, after = _pair(tmp_path, z, dug)
     change = history.compare(before, after)["change"]
-    assert change["cutM3"] == pytest.approx(50.0, rel=0.02) and change["fillM3"] == pytest.approx(0.0, abs=1e-6)
+    assert change["cutM3"] == pytest.approx(300.0, rel=0.02) and change["fillM3"] == pytest.approx(0.0, abs=1e-6)
 
 
 def test_a_second_flight_moved_on_the_ground_is_refused(tmp_path):
@@ -131,24 +131,38 @@ def test_areas_saved_in_the_earlier_flight_get_their_volume_in_the_later_one(tmp
     z = _surface()
     raised = z.copy()
     x, y = _grid()
-    raised[(np.abs(x - (LEFT + 100)) < 10) & (np.abs(y - (TOP - 75)) < 10)] += 1.0
+    raised[(np.abs(x - (LEFT + 100)) < 10) & (np.abs(y - (TOP - 75)) < 10)] += 3.0
     before, after = _pair(tmp_path, z, raised)
     crs = history.project_grid(before)[0]
     square = [(LEFT + 80, TOP - 55), (LEFT + 120, TOP - 55), (LEFT + 120, TOP - 95), (LEFT + 80, TOP - 95)]  # 40 m by 40 m around the stockpile
     annotations.add(before, crs, PROVENANCE, "area", square)
     (area,) = history.compare(before, after)["areas"]
     assert area["name"] == "Area 1"
-    assert area["fillM3"] == pytest.approx(400.0, rel=0.02)
+    assert area["fillM3"] == pytest.approx(1200.0, rel=0.02)
 
 
 def test_the_heatmap_is_red_where_it_rose_and_clear_where_it_did_not(tmp_path):
     z = _surface()
     raised = z.copy()
     x, y = _grid()
-    raised[(np.abs(x - (LEFT + 100)) < 10) & (np.abs(y - (TOP - 75)) < 10)] += 1.0
+    raised[(np.abs(x - (LEFT + 100)) < 10) & (np.abs(y - (TOP - 75)) < 10)] += 3.0
     before, after = _pair(tmp_path, z, raised)
     pixels = np.asarray(Image.open(io.BytesIO(history.heatmap(before, after))))
     rows, columns = np.nonzero(pixels[..., 3])
     assert rows.size and (pixels[rows, columns, 0] > pixels[rows, columns, 2]).all(), "the stockpile is red"
     assert pixels.shape[:2] == (ROWS * CELL, COLUMNS * CELL), "one pixel per metre, the square the change is measured on"
     assert pixels[0, 0, 3] == 0, "unchanged ground is clear"
+
+
+FIXTURES = Path(__file__).parent / "fixtures" / "history"
+
+
+def test_dry_ground_of_a_repeat_flight_is_not_shown_as_changed():
+    """Two identical runs of one 14 s clip, 60 m of dry ground. At the default threshold nothing here may count as a change;
+    at 14 cm about 13% of it would be painted, which is why the default is 2 m. See tests/fixtures/history/README.md."""
+    found = history.compare(FIXTURES / "run-a", FIXTURES / "run-b")
+    assert found["change"]["thresholdM"] == history.THRESHOLD_M == 2.0
+    assert abs(found["change"]["netM3"]) < 10 and found["change"]["fillM3"] < 10 and found["change"]["cutM3"] < 10
+    painted = np.asarray(Image.open(io.BytesIO(history.heatmap(FIXTURES / "run-a", FIXTURES / "run-b"))))[..., 3]
+    assert np.mean(painted > 0) < 0.01
+    assert history.compare(FIXTURES / "run-a", FIXTURES / "run-b", 0.14)["change"]["fillM3"] > 10, "at 14 cm the same ground reads as changed"
