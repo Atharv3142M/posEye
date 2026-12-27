@@ -213,7 +213,7 @@ export default function Compare() {
           <>
             {result.change.caution && <p role="status" style={{ margin: 0 }}>Caution: {result.change.caution}</p>}
             {result.change.withheldReason ? (
-              <p style={{ margin: 0 }}>Volumes withheld. {result.change.withheldReason} Tick “Show volumes and the change map anyway” to see them.</p>
+              <p style={{ margin: 0 }}>Volumes withheld. {result.change.withheldReason}{result.alignment.heightCheck === "check" && result.missing <= 0.01 ? " Tick “Show volumes and the change map anyway” to see them." : ""}</p>
             ) : (
               <p style={{ margin: 0 }}>
                 Whole overlap, {Math.round(result.overlapM2).toLocaleString()} m²: fill {volumeText(result.change.fillM3)}, cut {volumeText(result.change.cutM3)}, net {volumeText(result.change.netM3)}.

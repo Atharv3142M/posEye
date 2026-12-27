@@ -180,8 +180,10 @@ def test_tiles_show_the_picture_at_its_place_and_leave_the_export_untouched(proj
     assert tuple(whole[60, 80]) == (200, 0, 0, 255) and tuple(whole[60, 95]) == (0, 0, 200, 255) and not whole[:, 175:].any()
     edge = whole[12, 40]
     assert edge[3] == 0 or edge[0] >= 190, "half-covered pixels must not turn dark"
-    for outside in ((0, 3, 0), (0, 0, 2), (2, 1, 0), (-1, 0, 0), (0, -1, 0), (31, 0, 0), (10**9, 0, 0)):
-        assert geomap.tile(project, *outside) is None, outside
+    for outside in ((0, 3, 0), (0, 0, 2), (2, 1, 0), (0, -1, 0), (0, 10**9, 0)):
+        # Outside the picture the map still asks for a tile: an empty image, never an error body the browser refuses.
+        assert not np.asarray(Image.open(io.BytesIO(geomap.tile(project, *outside))))[..., 3].any(), outside
+    assert geomap.tile(project, 31, 0, 0) is None and geomap.tile(project, -1, 0, 0) is None
 
     assert file_sha256(source) == before and [p.name for p in source.parent.iterdir()] == [source.name]
 
@@ -254,4 +256,6 @@ def test_the_service_only_maps_finished_projects_with_a_position(project, tmp_pa
     assert client.get(url).json()["orthophoto"]["width"] == 700
     png = client.get(f"{url}/tiles/0/0/0")
     assert png.status_code == 200 and png.headers["content-type"] == "image/png"
-    assert client.get(f"{url}/tiles/0/9/9").status_code == 404
+    edge = client.get(f"{url}/tiles/0/9/9")
+    assert edge.status_code == 200 and edge.headers["content-type"] == "image/png"
+    assert client.get(f"{url}/tiles/31/0/0").status_code == 404

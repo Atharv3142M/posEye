@@ -241,18 +241,31 @@ def describe_map(work_dir: Path, *, srt_path: Path | None = None, manifest: dict
     }
 
 
+def _blank_tile() -> bytes:
+    out = io.BytesIO()
+    Image.new("RGBA", (TILE, TILE), (0, 0, 0, 0)).save(out, "PNG")
+    return out.getvalue()
+
+
 def tile(work_dir: Path, level: int, column: int, row: int) -> bytes | None:
-    """One PNG tile. Level 0 has the orthophoto's own pixels; each further level halves them. None when outside it."""
+    """One PNG tile. Level 0 has the orthophoto's own pixels; each further level halves them.
+
+    A tile outside the picture is an empty PNG, not an error: the map asks for the edge tiles, and a browser refuses an
+    error body where it expects an image (ERR_BLOCKED_BY_ORB), which the map then shows as an unreadable picture.
+    None only for a level or file that does not exist.
+    """
     path = _orthophoto_file(work_dir)
-    if path is None or min(level, column, row) < 0 or level > 30:
+    if path is None or level < 0 or level > 30:
         return None
+    if min(column, row) < 0:
+        return _blank_tile()
     # shortcut: NodeODM always asks ODM for a Cloud Optimized GeoTIFF, which holds smaller versions of the picture; an engine
     # that does not would make the low zoom levels of a large picture slow, and then needs a prepared copy.
     span = TILE << level
     with rasterio.open(path, driver=DRIVER) as src:
         x, y = column * span, row * span
         if x >= src.width or y >= src.height:
-            return None
+            return _blank_tile()
         window = Window(x, y, min(span, src.width - x), min(span, src.height - y))
         shape = (max(1, round(window.height / (1 << level))), max(1, round(window.width / (1 << level))))
         pixels = np.zeros((TILE, TILE, 4), np.uint8)

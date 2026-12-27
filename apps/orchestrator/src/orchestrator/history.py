@@ -171,13 +171,17 @@ def compare(before: Path, after: Path, threshold: float = THRESHOLD_M, show_unch
         f"The heights of the two projects differ by {alignment['heightDifferenceM']:.2f} m on average and "
         f"{math.hypot(*alignment['tiltMPerM']) * 1000:.0f} mm per m of slope over ground that looks unchanged. "
         "Check the two projects before trusting a volume or a change map. Real change on a site can also move the average.")
+    if not counted:
+        reason = f"{missing * 100:.0f}% of the overlap has no heights in one of the two projects, so a volume there is not known."
+    else:
+        reason = None if heights_agree or show_unchecked else caution
     shown = counted and (heights_agree or show_unchecked)
     result = {
         "crs": pair["crs"].to_epsg(), "cellM": cell, "alignment": alignment, "overlapM2": overlap, "missing": missing,
         "overlap": pair["box"],
         "change": {"thresholdM": threshold, "fillM3": fill if shown else None, "cutM3": cut if shown else None,
                    "netM3": fill - cut if shown else None,
-                   "withheldReason": None if shown else caution, "caution": caution if shown else None},
+                   "withheldReason": None if shown else reason, "caution": caution if shown else None},
         "areas": [],
     }
     crs = pair["crs"]
