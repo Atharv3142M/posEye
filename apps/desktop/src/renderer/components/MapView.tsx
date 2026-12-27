@@ -265,6 +265,7 @@ export default function MapView({ jobId, data, layers, selected, fitKey, items, 
         Grid N
       </div>
       {(layers.picture === "dsm" || layers.picture === "dtm") && data.heights[layers.picture] && <Legend heights={data.heights} layer={layers.picture} slope={layers.slope} />}
+      {data.heightAgreement?.status === "warn" && data.heightAgreement.message && <div className="float" role="alert">{data.heightAgreement.message}</div>}
       {data.orthophotoProblem && layers.picture === "none" && <div className="float" role="status">{data.orthophotoProblem} The map shows positions only.</div>}
       {tool && points.length > 0 && outsideHeights(points, data.heights) && (
         <div className="float" role="status">Part of this outline is outside the height data, so a volume or height over it will not be known.</div>
