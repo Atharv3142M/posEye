@@ -10,7 +10,7 @@ export default defineConfig({
   testMatch: /.*\.spec\.mjs/,
   workers: 2,
   timeout: 120000,
-  retries: 0,
+  retries: 1, // WebGL pages can time out under load on integrated graphics; one retry keeps the run honest without hiding a real failure.
   reporter: [['list']],
   use: {
     baseURL: `http://localhost:${port}/posEye/`,

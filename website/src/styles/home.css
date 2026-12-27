@@ -590,3 +590,35 @@
     position: static;
   }
 }
+
+/* Visual pass 3: larger display type for the last two sections, readable requirement text, more room before the closing call. */
+.before h2,
+.closing h2 {
+  font-size: clamp(44px, 6.4vw, 96px);
+  line-height: 0.95;
+  max-width: 14ch;
+}
+
+.requirements dt {
+  font-size: 13px;
+}
+
+.requirements dd {
+  font-size: 17px;
+  line-height: 1.55;
+  max-width: 38ch;
+}
+
+.before {
+  padding: 128px 0;
+}
+
+.closing {
+  padding: 144px 0;
+}
+
+.closing p {
+  font-size: 20px;
+  max-width: 42ch;
+  margin: 22px 0 40px;
+}
