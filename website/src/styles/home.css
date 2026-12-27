@@ -410,7 +410,7 @@
 
 .file-list li {
   display: grid;
-  grid-template-columns: minmax(0, 1.3fr) minmax(0, 0.8fr) minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1.5fr) minmax(0, 0.8fr) minmax(0, 1fr);
   gap: 12px 40px;
   align-items: baseline;
   padding: 28px 0;
@@ -421,9 +421,10 @@
   font-family: var(--font-display);
   font-stretch: 125%;
   font-weight: 800;
-  font-size: clamp(34px, 5.2vw, 80px);
+  font-size: clamp(28px, 3.6vw, 58px);
   line-height: 0.95;
   letter-spacing: -0.03em;
+  white-space: nowrap;
 }
 
 .file-list strong {
@@ -514,5 +515,25 @@
 
   .outputs {
     padding: 80px 0 64px;
+  }
+}
+
+/* Scroll progress: a 2px accent rule along the bottom of the stage, filled by --p (set in home-story.js). */
+.stage-progress {
+  display: none;
+}
+
+@media (min-width: 1024px) {
+  .story.has-scene .stage-progress {
+    display: block;
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    height: 2px;
+    background: var(--stage-accent);
+    transform-origin: 0 50%;
+    transform: scaleX(var(--p, 0));
+    z-index: 3;
   }
 }

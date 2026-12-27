@@ -39,6 +39,7 @@ export async function startStory({ story, stage, canvas, chapters }) {
     const lookSettled = Math.abs(look.tx - look.x) < 0.001 && Math.abs(look.ty - look.y) < 0.001;
     castle.setParallax(look.x, look.y);
     castle.render(current);
+    stage.style.setProperty('--p', current.toFixed(4));
     const phase = phaseOf(current);
     if (stage.dataset.phase !== phase) stage.dataset.phase = phase;
     if ((current !== target || !lookSettled) && visible && alive) raf = requestAnimationFrame(frame);
