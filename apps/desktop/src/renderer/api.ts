@@ -231,6 +231,7 @@ function withTimeout<T>(promise: Promise<T>, ms = 30_000): Promise<T> {
 }
 
 export async function fetchJson<T>(path: string, init?: RequestInit): Promise<T> {
+  await waitForBackendStart();
   const base = await apiBase();
   const token = apiTokenSync();
   const headers = new Headers(init?.headers);
@@ -252,6 +253,7 @@ export async function fetchJson<T>(path: string, init?: RequestInit): Promise<T>
 }
 
 export async function apiFetch(path: string, init?: RequestInit): Promise<Response> {
+  await waitForBackendStart();
   const base = await apiBase();
   const token = apiTokenSync();
   const headers = new Headers(init?.headers);
@@ -261,6 +263,25 @@ export async function apiFetch(path: string, init?: RequestInit): Promise<Respon
   return withTimeout(fetch(`${base}${path}`, { ...init, headers }));
 }
 
+/**
+ * Resolves once Electron has started the orchestrator or given up on it. The window opens before the backend listens,
+ * so a check sent sooner is refused and logged as a connection error.
+ */
+let backendStarted = false;
+async function waitForBackendStart(timeoutMs = 60_000): Promise<void> {
+  const dt = typeof window !== "undefined" ? window.dt : undefined;
+  if (backendStarted || !dt?.getStatus) return;
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    const status = await dt.getStatus().catch(() => null);
+    if (!status || (status.phase !== "starting" && status.phase !== "api")) {
+      backendStarted = true;
+      return;
+    }
+    await new Promise((resolve) => setTimeout(resolve, 250));
+  }
+}
+
 /** Poll /health every `intervalMs` ms and return connectivity status */
 export function useHealth(intervalMs = 10_000): HealthStatus {
   const [status, setStatus] = useState<HealthStatus>({ ok: false, message: "Connecting…" });
@@ -268,6 +289,8 @@ export function useHealth(intervalMs = 10_000): HealthStatus {
   useEffect(() => {
     let mounted = true;
     async function check() {
+      await waitForBackendStart();
+      if (!mounted) return;
       try {
         const data = await fetchJson<{
           ok: boolean;

@@ -22,6 +22,8 @@ ALIGN_CELL_M = 0.5  # the line-up is judged on squares this size
 SHIFT_CELLS = 2  # the second surface may be moved this many cells each way to find where it lines up best
 SHIFT_GAIN = 0.9  # a move must cut the difference to this fraction of its size, or the surfaces are taken to line up as they are
 SCALE_TOLERANCE = 0.02  # cell sizes may differ by this much; more means the two are not at the same scale
+HEIGHT_CHECK_M = 0.5  # a mean height difference over the overlap this large is reported for checking; heights are never corrected
+TILT_CHECK = 0.01  # a slope of the height difference, in metres per metre (1 cm per m), is reported for checking too
 MIN_OVERLAP_M2 = 100.0
 # Measured on one repeat pair (14 s of Path5, two identical Balanced runs; see tests/fixtures/history): on dry ground 99% of 60 m squares
 # stay under this, while at 14 cm about 40% of dry ground would paint as changed. Water and vegetation do much worse; see Docs/MAP_VIEW.md.
@@ -83,10 +85,12 @@ def _grid(path: Path, box: dict[str, float], cell: float) -> np.ndarray:
     return terrain._heights(path, left, top, cell, cell, rows, columns, full=True)[1:-1, 1:-1]
 
 
-def _line_up(before: np.ndarray, after: np.ndarray) -> dict[str, Any]:
-    """Where the after surface lies best on the before one, in cells, with the height difference left over there.
+def _line_up(before: np.ndarray, after: np.ndarray, cell: float) -> dict[str, Any]:
+    """Where the after surface lies best on the before one, in cells, and whether the heights agree on average and in slope.
 
-    The difference is taken without its mean, so a height offset between two flights does not count as a bad line-up.
+    The sideways search takes the difference without its mean, so a height offset does not count as a bad line-up.
+    The heights are compared separately: a mean difference or a tilt over the overlap is reported for checking, not corrected.
+    Real change on a site can also move the mean, so the result is something to check, not proof of misalignment.
     """
     def differ(dy: int, dx: int) -> float:
         h, w = before.shape
@@ -106,14 +110,40 @@ def _line_up(before: np.ndarray, after: np.ndarray) -> dict[str, Any]:
         dy, dx = best
         raise HistoryError(f"The second flight does not line up with the first: it lies {abs(dx) * ALIGN_CELL_M:g} m east or west and "
                            f"{abs(dy) * ALIGN_CELL_M:g} m north or south of it on the ground. Its heights cannot be compared.")
-    return {"offsetM": [0.0, 0.0], "residualM": scores[(0, 0)], "searchM": SHIFT_CELLS * ALIGN_CELL_M}
+    mask = np.isfinite(before) & np.isfinite(after)
+    rows, columns = np.nonzero(mask)
+    diff = (after - before)[mask]
+    x = (columns - columns.mean()) * cell
+    y = -(rows - rows.mean()) * cell
+    offset, slope_x, slope_y = _robust_plane(diff, x, y)
+    checked = abs(offset) > HEIGHT_CHECK_M or math.hypot(slope_x, slope_y) > TILT_CHECK
+    return {"offsetM": [0.0, 0.0], "residualM": scores[(0, 0)], "searchM": SHIFT_CELLS * ALIGN_CELL_M,
+            "heightDifferenceM": round(offset, 3), "tiltMPerM": [round(slope_x, 4), round(slope_y, 4)],
+            "heightCheck": "check" if checked else "ok"}
+
+
+def _robust_plane(diff: np.ndarray, x: np.ndarray, y: np.ndarray) -> tuple[float, float, float]:
+    """The offset and the slopes of a plane fitted to the difference where the ground is unchanged.
+
+    Points that differ from the plane by more than three robust standard deviations are left out and the plane is fitted again,
+    so an excavation or a stockpile on otherwise level ground does not move the fit. Returns offset (m), slope x and slope y (m per m).
+    """
+    design = np.column_stack([np.ones_like(x), x, y])
+    keep = np.ones(diff.size, dtype=bool)
+    coef = np.zeros(3)
+    for _ in range(6):
+        coef = np.linalg.lstsq(design[keep], diff[keep], rcond=None)[0]
+        residual = diff - design @ coef
+        spread = max(1.4826 * float(np.median(np.abs(residual[keep]))), 0.02)  # 2 cm floor: smooth ground is not a perfect plane
+        keep = np.abs(residual) <= 3 * spread
+    return float(coef[0]), float(coef[1]), float(coef[2])
 
 
 def _difference(before: Path, after: Path, threshold: float) -> tuple[dict[str, Any], np.ndarray, np.ndarray, float, dict[str, Any]]:
     """The checked pair, the change after minus before on the overlap (zero where smaller than THRESHOLD_M), where both are known, the square size, and the line-up."""
     pair = _prepare(before, after)
     align_cell = _cell(pair["box"], ALIGN_CELL_M)
-    alignment = _line_up(_grid(pair["before"], pair["box"], align_cell), _grid(pair["after"], pair["box"], align_cell))
+    alignment = _line_up(_grid(pair["before"], pair["box"], align_cell), _grid(pair["after"], pair["box"], align_cell), align_cell)
     cell = _cell(pair["box"], max(terrain.SMOOTH_M, pair["cell"]))
     z_before, z_after = _grid(pair["before"], pair["box"], cell), _grid(pair["after"], pair["box"], cell)
     known = np.isfinite(z_before) & np.isfinite(z_after)
@@ -122,7 +152,7 @@ def _difference(before: Path, after: Path, threshold: float) -> tuple[dict[str, 
     return pair, change, known, cell, alignment
 
 
-def compare(before: Path, after: Path, threshold: float = THRESHOLD_M) -> dict[str, Any]:
+def compare(before: Path, after: Path, threshold: float = THRESHOLD_M, show_unchecked: bool = False) -> dict[str, Any]:
     """The change from the earlier to the later project on the whole overlap, and the volume of each area saved in the earlier one.
 
     Raises HistoryError for a pair that cannot be compared.
@@ -134,11 +164,24 @@ def compare(before: Path, after: Path, threshold: float = THRESHOLD_M) -> dict[s
     cut = float(np.clip(-change, 0, None).sum() * square)
     overlap = float(known.size * square)
     counted = missing <= MISSING_MAX
+    # Volumes and the change map assume the two surfaces share one height system and no tilt. Where they do not, they are withheld
+    # unless the user asks to see them; then the caution stays with the numbers and with any export.
+    heights_agree = alignment["heightCheck"] == "ok"
+    caution = None if heights_agree else (
+        f"The heights of the two projects differ by {alignment['heightDifferenceM']:.2f} m on average and "
+        f"{math.hypot(*alignment['tiltMPerM']) * 1000:.0f} mm per m of slope over ground that looks unchanged. "
+        "Check the two projects before trusting a volume or a change map. Real change on a site can also move the average.")
+    if not counted:
+        reason = f"{missing * 100:.0f}% of the overlap has no heights in one of the two projects, so a volume there is not known."
+    else:
+        reason = None if heights_agree or show_unchecked else caution
+    shown = counted and (heights_agree or show_unchecked)
     result = {
         "crs": pair["crs"].to_epsg(), "cellM": cell, "alignment": alignment, "overlapM2": overlap, "missing": missing,
         "overlap": pair["box"],
-        "change": {"thresholdM": threshold, "fillM3": fill if counted else None, "cutM3": cut if counted else None,
-                   "netM3": fill - cut if counted else None},
+        "change": {"thresholdM": threshold, "fillM3": fill if shown else None, "cutM3": cut if shown else None,
+                   "netM3": fill - cut if shown else None,
+                   "withheldReason": None if shown else reason, "caution": caution if shown else None},
         "areas": [],
     }
     crs = pair["crs"]
@@ -148,6 +191,8 @@ def compare(before: Path, after: Path, threshold: float = THRESHOLD_M) -> dict[s
         points = [tuple(p) for p in item["points"]]
         flat = annotations._outline_area(crs, points)
         volume = terrain.surface_volume(pair["after"], pair["before"], points, flat)
+        if not shown:
+            volume = {**volume, **{k: None for k in ("fillM3", "cutM3", "netM3") if k in volume}}
         result["areas"].append({"id": item["id"], "name": item["name"], **volume})
     return result
 

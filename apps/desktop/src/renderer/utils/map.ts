@@ -114,3 +114,10 @@ export function northStatement(deg: number): string {
   if (Math.abs(deg) < 0.05) return "Up is grid north, which is also true north here.";
   return `Up is grid north. True north is ${Math.abs(deg).toFixed(1)}° ${deg > 0 ? "clockwise" : "anticlockwise"} from it.`;
 }
+
+/** True when a point lies outside every height file of the project, so a volume over it cannot be known. */
+export function outsideHeights(points: XY[], heights: Heights): boolean {
+  const areas = [heights.dsm, heights.dtm].filter((a): a is HeightArea => a != null);
+  if (areas.length === 0) return false;
+  return points.some(([x, y]) => !areas.some((a) => x >= a.left && x <= a.right && y >= a.bottom && y <= a.top));
+}
