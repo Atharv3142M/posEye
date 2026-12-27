@@ -166,3 +166,33 @@ def test_dry_ground_of_a_repeat_flight_is_not_shown_as_changed():
     painted = np.asarray(Image.open(io.BytesIO(history.heatmap(FIXTURES / "run-a", FIXTURES / "run-b"))))[..., 3]
     assert np.mean(painted > 0) < 0.01
     assert history.compare(FIXTURES / "run-a", FIXTURES / "run-b", 0.14)["change"]["fillM3"] > 10, "at 14 cm the same ground reads as changed"
+
+
+def test_a_height_offset_between_flights_is_reported_and_volumes_withheld(tmp_path):
+    z = _surface()
+    before, after = _pair(tmp_path, z, z + 7.66)
+    found = history.compare(before, after)
+    assert found["alignment"]["heightCheck"] == "check"
+    assert found["alignment"]["heightDifferenceM"] == pytest.approx(7.66, abs=0.01)
+    assert found["change"]["fillM3"] is None and found["change"]["netM3"] is None
+    assert "differ by 7.66 m" in found["change"]["withheldReason"]
+
+
+def test_a_tilt_between_flights_is_reported_and_volumes_withheld(tmp_path):
+    z = _surface()
+    x, _ = _grid()
+    before, after = _pair(tmp_path, z, z + 0.041 * (x - LEFT))  # 41 mm per metre along x
+    found = history.compare(before, after)
+    assert found["alignment"]["heightCheck"] == "check"
+    assert found["alignment"]["tiltMPerM"][0] == pytest.approx(0.041, abs=0.002)
+    assert found["change"]["cutM3"] is None
+
+
+def test_a_small_repeat_offset_passes_the_height_check(tmp_path):
+    z = _surface()
+    x, _ = _grid()
+    before, after = _pair(tmp_path, z, z - 0.07 + 0.001 * (x - LEFT))  # 7 cm offset and 1 mm per m tilt, as in the repeat runs
+    found = history.compare(before, after)
+    assert found["alignment"]["heightCheck"] == "ok"
+    assert found["change"]["withheldReason"] is None
+    assert found["change"]["fillM3"] is not None

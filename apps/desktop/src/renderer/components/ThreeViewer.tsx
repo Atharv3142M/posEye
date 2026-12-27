@@ -205,6 +205,7 @@ const ThreeViewer = forwardRef<ThreeViewerHandle, ThreeViewerProps>(function Thr
   const clipRef = useRef(clip);
   clipRef.current = clip;
   const modelBaseYRef = useRef(0); // scene Y of the model's lowest point
+  const cloudUpdate = useRef<(() => void) | null>(null); // recounts the streamed points when the height band changes
 
   // Mesh and points share the same height band; a material needs its planes set before it draws.
   // Picks skip what clipping hides: a click must not land on a surface the user cannot see.
@@ -862,6 +863,27 @@ const ThreeViewer = forwardRef<ThreeViewerHandle, ThreeViewerProps>(function Thr
     let reserved = 0; // points loaded or being loaded, against the budget
     let failedOnce = false;
     let lastShown = -1;
+    // Points inside the height band, per loaded node; recounted only when the band or the model's base changes.
+    let countedBand = "";
+    const inBand = new Map<string, number>();
+    const shownInBand = (k: string, p: Points, band: { low: number; high: number } | null, base: number): number => {
+      if (!band) return p.userData.count;
+      const key = `${band.low}:${band.high}:${base}`;
+      if (key !== countedBand) { countedBand = key; inBand.clear(); }
+      let n = inBand.get(k);
+      if (n === undefined) {
+        const attr = p.geometry.getAttribute("position");
+        const v = new Vector3();
+        p.updateWorldMatrix(true, false);
+        n = 0;
+        for (let i = 0; i < attr.count; i++) {
+          v.fromBufferAttribute(attr, i).applyMatrix4(p.matrixWorld);
+          if (inClipBand(band, base, v.y)) n++;
+        }
+        inBand.set(k, n);
+      }
+      return n;
+    };
 
     // The GLB is recentred on the model origin: model point p sits at p - origin in the GLB, then at -modelOffset in the scene.
     const o = modelOriginRef.current;
@@ -887,7 +909,7 @@ const ThreeViewer = forwardRef<ThreeViewerHandle, ThreeViewerProps>(function Thr
       for (const k of plan.show) {
         const p = loaded.get(k);
         if (!p) continue;
-        shownPoints += p.userData.count;
+        shownPoints += shownInBand(k, p, clipRef.current, modelBaseYRef.current);
         if (!shown.has(k)) {
           group.add(p);
           shown.add(k);
@@ -907,6 +929,7 @@ const ThreeViewer = forwardRef<ThreeViewerHandle, ThreeViewerProps>(function Thr
       requestRenderRef.current();
     };
 
+    cloudUpdate.current = update;
     const load = (key: string) => {
       const count = counts.get(key) ?? 0;
       inFlight.add(key);
@@ -975,6 +998,7 @@ const ThreeViewer = forwardRef<ThreeViewerHandle, ThreeViewerProps>(function Thr
   useEffect(() => {
     if (rootRef.current) applyClip(rootRef.current);
     if (cloudGroupRef.current) applyClip(cloudGroupRef.current);
+    cloudUpdate.current?.();
     requestRenderRef.current();
   }, [clip, modelReady, reloadKey]);
 

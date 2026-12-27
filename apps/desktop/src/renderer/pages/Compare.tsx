@@ -11,11 +11,11 @@ type Area = { name: string; fillM3: number | null; cutM3: number | null; netM3: 
 type Compared = {
   crs: number | null;
   cellM: number;
-  alignment: { offsetM: number[]; residualM: number; searchM: number };
+  alignment: { offsetM: number[]; residualM: number; searchM: number; heightDifferenceM: number; tiltMPerM: number[]; heightCheck: "ok" | "check" };
   overlap: { left: number; right: number; bottom: number; top: number };
   overlapM2: number;
   missing: number;
-  change: { thresholdM: number; fillM3: number | null; cutM3: number | null; netM3: number | null };
+  change: { thresholdM: number; fillM3: number | null; cutM3: number | null; netM3: number | null; withheldReason: string | null };
   areas: Area[];
 };
 
@@ -164,7 +164,8 @@ export default function Compare() {
     const map = mount(element, { left: overlap.left, top: overlap.top });
     heightTiles(other, maps.later, 0.35).addTo(map);
     const bounds = L.latLngBounds([overlap.bottom, overlap.left], [overlap.top, overlap.right]);
-    L.imageOverlay(`${apiBaseSync()}/jobs/${id}/compare/${other}/change.png?threshold=${shown}`, bounds, { interactive: false }).addTo(map);
+    // The change map is withheld with the volumes when the two heights disagree in offset or tilt.
+    if (!result.change.withheldReason) L.imageOverlay(`${apiBaseSync()}/jobs/${id}/compare/${other}/change.png?threshold=${shown}`, bounds, { interactive: false }).addTo(map);
     map.fitBounds(bounds, { padding: [8, 8] });
     leaflet.current.change = map;
     follow("change", map);
@@ -187,7 +188,9 @@ export default function Compare() {
           <input type="range" min={0.1} max={5} step={0.1} value={threshold} onChange={(e) => setThreshold(Number(e.target.value))} />{" "}
           <output>{threshold.toFixed(1)} m</output>
         </label>
-        {result && <span>Line-up: {result.alignment.offsetM.every((v) => v === 0) ? "checked, no shift" : "shifted"}, the surfaces differ by {result.alignment.residualM.toFixed(2)} m rms</span>}
+        {result && (result.alignment.heightCheck === "check"
+          ? <span>Line-up: sideways position checked. The heights differ by {result.alignment.heightDifferenceM.toFixed(2)} m on average and by {Math.round(Math.hypot(...result.alignment.tiltMPerM) * 1000)} mm per m of slope. Check these two projects before using a volume or the change map.</span>
+          : <span>Line-up: {result.alignment.offsetM.every((v) => v === 0) ? "checked, no shift" : "shifted"}, the surfaces differ by {result.alignment.residualM.toFixed(2)} m rms</span>)}
       </header>
 
       {refusal && <p role="alert" style={{ color: "#8a1c1c", margin: 0 }}>These two flights cannot be compared: {refusal}</p>}
@@ -203,10 +206,14 @@ export default function Compare() {
       <section aria-label="Volumes">
         {result && (
           <>
-            <p style={{ margin: 0 }}>
-              Whole overlap, {Math.round(result.overlapM2).toLocaleString()} m²: fill {volumeText(result.change.fillM3)}, cut {volumeText(result.change.cutM3)}, net {volumeText(result.change.netM3)}.
-              Height changes under {result.change.thresholdM.toFixed(1)} m are not counted. Water and vegetation can differ from one run to the next by more than that, so read the change over them with care.
-            </p>
+            {result.change.withheldReason ? (
+              <p role="status" style={{ margin: 0 }}>Volumes withheld. {result.change.withheldReason}</p>
+            ) : (
+              <p style={{ margin: 0 }}>
+                Whole overlap, {Math.round(result.overlapM2).toLocaleString()} m²: fill {volumeText(result.change.fillM3)}, cut {volumeText(result.change.cutM3)}, net {volumeText(result.change.netM3)}.
+                Height changes under {result.change.thresholdM.toFixed(1)} m are not counted. Water and vegetation can differ from one run to the next by more than that, so read the change over them with care.
+              </p>
+            )}
             {result.areas.length > 0 && (
               <table>
                 <thead><tr><th>Area</th><th>Fill</th><th>Cut</th><th>Net</th></tr></thead>

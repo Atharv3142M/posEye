@@ -261,6 +261,21 @@ export async function apiFetch(path: string, init?: RequestInit): Promise<Respon
   return withTimeout(fetch(`${base}${path}`, { ...init, headers }));
 }
 
+/**
+ * Resolves once Electron has started the orchestrator or given up on it. The window opens before the backend listens,
+ * so a check sent sooner is refused and logged as a connection error.
+ */
+async function waitForBackendStart(timeoutMs = 60_000): Promise<void> {
+  const dt = typeof window !== "undefined" ? window.dt : undefined;
+  if (!dt?.getStatus) return;
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    const status = await dt.getStatus().catch(() => null);
+    if (!status || (status.phase !== "starting" && status.phase !== "api")) return;
+    await new Promise((resolve) => setTimeout(resolve, 250));
+  }
+}
+
 /** Poll /health every `intervalMs` ms and return connectivity status */
 export function useHealth(intervalMs = 10_000): HealthStatus {
   const [status, setStatus] = useState<HealthStatus>({ ok: false, message: "Connecting…" });
@@ -268,6 +283,8 @@ export function useHealth(intervalMs = 10_000): HealthStatus {
   useEffect(() => {
     let mounted = true;
     async function check() {
+      await waitForBackendStart();
+      if (!mounted) return;
       try {
         const data = await fetchJson<{
           ok: boolean;
