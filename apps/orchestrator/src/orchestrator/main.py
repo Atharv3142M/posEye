@@ -1298,6 +1298,19 @@ class DrawingText(BaseModel):
     note: str = Field(max_length=10_000)
 
 
+class VolumeBase(BaseModel):
+    """A level plane at `heightM` metres, or the other height layer."""
+    type: Literal["plane", "layer"]
+    heightM: FiniteFloat | None = None
+    layer: Literal["dsm", "dtm"] | None = None
+
+
+class Volume(BaseModel):
+    surface: Literal["dsm", "dtm"]
+    base: VolumeBase
+    points: list[tuple[FiniteFloat, FiniteFloat]]
+
+
 def _drawings(job_id: str):
     """The folder and coordinate system of a project's drawings, and what a saved file says about where their numbers come from."""
     job = _map_job(job_id)
@@ -1332,6 +1345,21 @@ def measure_drawing(job_id: str, body: Drawing) -> dict:
     work_dir, crs, _ = _drawings(job_id)
     measured, profile = annotations.measure(work_dir, crs, body.type, body.points)
     return {"measured": measured, "profile": profile}
+
+
+@app.post("/jobs/{job_id}/map/volume", dependencies=[Depends(verify_api_token)])
+def volume_of_drawing(job_id: str, body: Volume) -> dict:
+    """Fill and cut of an outline against a level plane or the other layer. Nothing is saved."""
+    work_dir, crs, _ = _drawings(job_id)
+    if body.base.type == "plane":
+        if body.base.heightM is None:
+            raise HTTPException(422, "The base plane needs a height in metres")
+        base: float | str = body.base.heightM
+    else:
+        if body.base.layer is None:
+            raise HTTPException(422, "The base layer needs a name")
+        base = body.base.layer
+    return annotations.volume(work_dir, crs, body.points, body.surface, base)
 
 
 @app.get("/jobs/{job_id}/map/annotations", dependencies=[Depends(verify_api_token)])

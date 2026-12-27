@@ -32,6 +32,7 @@ SMOOTH_M = 1.0  # slope and contours of single 5 cm cells would show the noise o
 PROFILE_POINTS = 4000
 AREA_SQUARES = 10**6  # an area's surface is measured on at most this many squares
 MISSING_MAX = 0.01  # with more of it empty, a length or area over the heights is not known
+VOLUME_TOLERANCE_M = 0.05  # a height difference this small is the engine's noise, one 5 cm cell of the DSM
 FULL_CELLS = 2500**2  # about 0.2 s and 60 MB for one tile
 _SUN = math.radians(45)  # light from the north-west, 45 degrees up, as gdaldem and QGIS do by default
 
@@ -286,6 +287,14 @@ def _length_along(distance: np.ndarray, z: np.ndarray, starts: list[int]) -> dic
     return {"lengthM": float(total) if missing <= MISSING_MAX else None, "missing": missing}
 
 
+def _share(points: list[tuple[float, float]], shape: tuple[int, int], left: float, top: float, cell: float) -> np.ndarray:
+    """The part of each square of `shape`, from the top left corner, that lies inside the outline."""
+    parts = min(32, max(4, int(math.sqrt(4 * AREA_SQUARES / (shape[0] * shape[1])))))  # how finely the outline cuts the squares at its edge
+    fine = (shape[0] * parts, shape[1] * parts)
+    inside = rasterize([{"type": "Polygon", "coordinates": [[*points, points[0]]]}], out_shape=fine, transform=from_origin(left, top, cell / parts, cell / parts), dtype="uint8")
+    return inside.reshape(shape[0], parts, shape[1], parts).mean(axis=(1, 3))
+
+
 def surface_area(path: Path, points: list[tuple[float, float]], flat: float) -> dict[str, float | None]:
     """Area over the heights inside an outline that covers `flat` square metres on the map: each square metre counts by its slope."""
     xs, ys = (np.array([min(v), max(v)]) for v in zip(*points))
@@ -295,12 +304,42 @@ def surface_area(path: Path, points: list[tuple[float, float]], flat: float) -> 
     z, left, top = _squares(path, xs, ys, cell)
     east, north = _gradient(z, cell, cell)
     steeper = np.sqrt(1 + east**2 + north**2)
-    parts = min(32, max(4, int(math.sqrt(4 * AREA_SQUARES / steeper.size))))  # how finely the outline cuts the squares at its edge
-    fine = tuple(n * parts for n in steeper.shape)
-    inside = rasterize([{"type": "Polygon", "coordinates": [[*points, points[0]]]}], out_shape=fine, transform=from_origin(left, top, cell / parts, cell / parts), dtype="uint8")
-    share = inside.reshape(steeper.shape[0], parts, steeper.shape[1], parts).mean(axis=(1, 3))
+    share = _share(points, steeper.shape, left, top, cell)
     known = ~np.isnan(steeper)
     if not share[known].sum():
         return {"areaM2": None, "missing": 1.0}
     missing = float(1 - share[known].sum() / share.sum())
     return {"areaM2": float(flat * (steeper * share)[known].sum() / share[known].sum()) if missing <= MISSING_MAX else None, "missing": missing}
+
+
+def surface_volume(surface: Path, base: Path | float, points: list[tuple[float, float]], flat: float) -> dict[str, float | None]:
+    """Volume between the surface and a base inside an outline that covers `flat` square metres on the map.
+
+    `base` is a file of heights or one height for a level plane. Fill is where the surface is above the base, cut where it is below.
+    Both are read on the same squares, so they line up whatever their own cells are. Each square counts by its flat area, not its slope.
+    Height differences under VOLUME_TOLERANCE_M are the engine's noise and count as nothing.
+    """
+    xs, ys = (np.array([min(v), max(v)]) for v in zip(*points))
+    paths = [surface] if isinstance(base, float) else [surface, base]
+    cell = max(_smooth_cell(path) for path in paths)
+    while np.ptp(xs) * np.ptp(ys) / cell**2 > AREA_SQUARES:
+        cell *= 2
+    z, left, top = _squares(surface, xs, ys, cell)
+    floor = np.full_like(z, base) if isinstance(base, float) else _squares(base, xs, ys, cell)[0]
+    inner = (slice(1, -1), slice(1, -1))  # the margin only feeds the averages at the edges
+    top_z, low_z = z[inner], floor[inner]
+    share = _share(points, top_z.shape, left, top, cell)
+    known = ~np.isnan(top_z) & ~np.isnan(low_z)
+    if not share[known].sum():
+        return {"fillM3": None, "cutM3": None, "netM3": None, "areaM2": None, "missing": 1.0, "toleranceM3": None, "squareM": cell}
+    missing = float(1 - share[known].sum() / share.sum())
+    difference = np.where(known, top_z - low_z, 0.0)
+    difference[np.abs(difference) < VOLUME_TOLERANCE_M] = 0.0
+    counted = np.where(known, share, 0.0)
+    fill = float((np.clip(difference, 0, None) * counted).sum() * cell**2)
+    cut = float((np.clip(-difference, 0, None) * counted).sum() * cell**2)
+    area = flat * counted.sum() / share.sum()
+    if missing > MISSING_MAX:
+        return {"fillM3": None, "cutM3": None, "netM3": None, "areaM2": None, "missing": missing, "toleranceM3": None, "squareM": cell}
+    # Every square inside could hide up to the tolerance, in either direction.
+    return {"fillM3": fill, "cutM3": cut, "netM3": fill - cut, "areaM2": float(area), "missing": missing, "toleranceM3": float(VOLUME_TOLERANCE_M * area), "squareM": cell}

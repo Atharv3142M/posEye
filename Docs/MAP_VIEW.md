@@ -66,6 +66,23 @@ Choose **Note**, **Line** or **Area** above the map and click. Enter, a double-c
 - An outline that crosses itself has no clear area and cannot be kept.
 - Points cannot be moved afterwards; delete the drawing and draw it again. Drawings show on the map, not in the 3D view, and running a project again does not copy them.
 
+### Volumes
+
+`POST /jobs/{id}/map/volume` gives the volume between a surface and a base inside an outline. Nothing is saved. The base is either a level plane at a height in metres, or the other layer: the DTM as ground under a DSM stockpile, or the DSM as surface above a DTM excavation.
+
+| Number | What it is |
+| --- | --- |
+| Fill, cut, net | Cubic metres where the surface is above the base, below it, and fill minus cut |
+| Area | The outline's flat area on the map, counted over the squares that have heights |
+| Tolerance | Area times 5 cm. Every square could hide this much in either direction; it is a bound on the engine's noise, not an error estimate |
+| Not known | More than 1% of the outline has no heights in one of the two layers |
+
+- Both layers are read on the same 1 m squares (or larger for a very big outline), so cells of different size or offset in the two files line up.
+- Each square counts by its flat area, not its slope, which is what a cut-and-fill volume means.
+- Height differences under 5 cm count as nothing.
+- A plane base is only as good as the project's height reference. Drone altitude that is not absolute gives heights from the take-off point, so a plane height must come from the same project.
+- Not done: a survey-grade uncertainty, a volume saved with the drawing, a cut-and-fill map, and comparison between two flights (site history).
+
 ### Export
 
 **Save all as**, below the list:
