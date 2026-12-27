@@ -53,6 +53,7 @@ from orchestrator.jobs import GcpSubmissionConflict, JobStore, ResumeConflict, e
 
 from orchestrator.manifest import ManifestError, compare
 
+from orchestrator import quality
 from orchestrator.presets import detect_preset
 
 from orchestrator.system import jobs_root, system_diagnostics_report, system_status
@@ -802,6 +803,28 @@ def compare_jobs(job_id: str, other_id: str) -> dict:
     return compare(_manifest(first), _manifest(second))
 
 
+def _quality(job) -> dict:
+    """The quality summary of a finished project. Frame positions are used only when the project has a position on Earth."""
+    manifest = _manifest(job)
+    frames = None
+    if job.is_georeferenced:
+        try:
+            frames = describe_map(job.work_dir, srt_path=job.srt_path, manifest=manifest)["frames"]
+        except MapUnavailable:
+            frames = None
+    return quality.build(job, manifest, frames)
+
+
+@app.get("/jobs/{job_id}/quality", dependencies=[Depends(verify_api_token)])
+def job_quality(job_id: str) -> dict:
+    job = store.get(job_id)
+    if not job:
+        raise HTTPException(404, "Unknown job")
+    if job.stage != "ready":
+        raise HTTPException(409, "The quality summary is available when the project is finished.")
+    return _quality(job)
+
+
 def _require_free_space() -> None:
     free = shutil.disk_usage(JOBS_ROOT).free
     if free < MIN_FREE_BYTES:
@@ -1143,6 +1166,14 @@ def job_asset(job_id: str, asset: str) -> Response:
     if not job:
 
         raise HTTPException(404, "Unknown job")
+
+    if asset in ("quality.json", "quality-report.html"):
+        if job.stage != "ready":
+            raise HTTPException(409, "The quality summary is available when the project is finished.")
+        report = _quality(job)
+        if asset == "quality.json":
+            return JSONResponse(report)
+        return Response(quality.render_html(report), media_type="text/html; charset=utf-8")
 
     if asset == "manifest.json":
 
