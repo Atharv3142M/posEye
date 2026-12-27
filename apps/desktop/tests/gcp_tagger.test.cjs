@@ -117,7 +117,7 @@ test("export body keeps exact frame names and rejects non-numeric coordinates", 
   assert.deepEqual(errors, []);
   assert.deepEqual(body, {
     crsHeader: "EPSG:32633",
-    points: [{ id: "GCP1", x: 500000.5, y: 4649776.25, z: 12 }],
+    points: [{ id: "GCP1", x: 500000.5, y: 4649776.25, z: 12, role: "control" }],
     observations: [{ pointId: "GCP1", frame: "DJI_0001.JPG", px: 1.5, py: 2 }],
   });
   assert.match(T.exportBody(T.updatePoint(d, r.key, "x", "")).errors[0], /must be numbers/);
@@ -148,19 +148,19 @@ test("finding 2: a response for an older draft revision is dropped, never shown 
   calls[0].resolve(okResult("/job/gcp_tagger/gcp_list.txt"));
   assert.equal(await first, "stale");
   assert.equal(s.result, null);
-  assert.deepEqual(s.sel, { gcpPath: "", taggerPath: null });
+  assert.deepEqual(s.sel, { gcpPath: "", checkPath: "", fromTagger: false });
 
   const fresh = s.export(d);
   calls[1].resolve(okResult("/job/gcp_tagger/gcp_list.txt"));
   assert.equal(await fresh, "ok");
-  assert.deepEqual(s.sel, { gcpPath: "/job/gcp_tagger/gcp_list.txt", taggerPath: "/job/gcp_tagger/gcp_list.txt" });
+  assert.deepEqual(s.sel, { gcpPath: "/job/gcp_tagger/gcp_list.txt", checkPath: "", fromTagger: true });
   assert.equal(s.result.ok, true);
 
   // Any later edit invalidates the shown result and unselects the tagger's file.
   d = T.updatePoint(d, k1, "z", "102");
   s.draftChanged(d.revision);
   assert.equal(s.result, null);
-  assert.deepEqual(s.sel, { gcpPath: "", taggerPath: null });
+  assert.deepEqual(s.sel, { gcpPath: "", checkPath: "", fromTagger: false });
 });
 
 test("finding 2: neither a stale nor a late response replaces an external file the operator chose", async () => {
@@ -181,7 +181,7 @@ test("finding 2: neither a stale nor a late response replaces an external file t
   s.chooseFile("C:/survey/other.txt");
   calls[1].resolve(okResult("/job/gcp_tagger/gcp_list.txt"));
   assert.equal(await late, "ok");
-  assert.deepEqual(s.sel, { gcpPath: "C:/survey/other.txt", taggerPath: null });
+  assert.deepEqual(s.sel, { gcpPath: "C:/survey/other.txt", checkPath: "", fromTagger: false });
 
   // Editing the draft keeps the external file selected.
   s.draftChanged(T.setCrs(d, "EPSG:4326").revision);
@@ -198,7 +198,7 @@ test("an external file chosen before the export starts stays selected after a su
   assert.equal(await run, "ok");
   assert.equal(s.result.ok, true);
   assert.equal(s.result.path, "/job/gcp_tagger/gcp_list.txt");
-  assert.deepEqual(s.sel, { gcpPath: "C:/survey/gcp_list.txt", taggerPath: null });
+  assert.deepEqual(s.sel, { gcpPath: "C:/survey/gcp_list.txt", checkPath: "", fromTagger: false });
 });
 
 test("finding 3 (UI side): a failed re-export never leaves the earlier export selected", async () => {
@@ -211,12 +211,95 @@ test("finding 3 (UI side): a failed re-export never leaves the earlier export se
   const b = s.export(d);
   calls[1].resolve({ ok: false, errors: ["Line 2: pixel outside"], warnings: [], summary: {}, path: null });
   assert.equal(await b, "rejected");
-  assert.deepEqual(s.sel, { gcpPath: "", taggerPath: null });
+  assert.deepEqual(s.sel, { gcpPath: "", checkPath: "", fromTagger: false });
   assert.deepEqual(s.result.errors, ["Line 2: pixel outside"]);
 });
 
-test("draft is kept per job for the app session", () => {
-  T.saveDraft("aaaaaaaaaaaa", { ...T.emptyDraft(), crsHeader: "EPSG:4326" });
-  assert.equal(T.loadDraft("aaaaaaaaaaaa").crsHeader, "EPSG:4326");
-  assert.equal(T.loadDraft("bbbbbbbbbbbb").crsHeader, "");
+test("control and checkpoint files from one export are selected together and dropped together", async () => {
+  let { d, k2 } = twoPoints();
+  d = T.setRole(d, k2, "checkpoint");
+  assert.deepEqual(T.exportBody(d).body.points.map((p) => p.role), ["control", "checkpoint"]);
+  const { post, calls } = deferredPost();
+  const s = new T.ExportSession(post);
+  const run = s.export(d);
+  calls[0].resolve({ ...okResult("/job/gcp_list.txt"), checkPath: "/job/checkpoints.txt" });
+  await run;
+  assert.deepEqual(s.sel, { gcpPath: "/job/gcp_list.txt", checkPath: "/job/checkpoints.txt", fromTagger: true });
+  // A file picked by hand never goes together with one from the tagger, which could hold the same points.
+  s.chooseFile("C:/survey/checks.txt", "checkpoint");
+  assert.deepEqual(s.sel, { gcpPath: "", checkPath: "C:/survey/checks.txt", fromTagger: false });
+  s.chooseFile("C:/survey/gcp.txt");
+  assert.deepEqual(s.sel, { gcpPath: "C:/survey/gcp.txt", checkPath: "C:/survey/checks.txt", fromTagger: false });
+});
+
+test("an export with only checkpoints is selected", async () => {
+  const { post, calls } = deferredPost();
+  const s = new T.ExportSession(post);
+  const run = s.export(twoPoints().d);
+  calls[0].resolve({ ...okResult(null), checkPath: "/job/checkpoints.txt" });
+  await run;
+  assert.deepEqual(s.sel, { gcpPath: "", checkPath: "/job/checkpoints.txt", fromTagger: true });
+});
+
+const FRAMES = ["image_000001.jpg", "image_000002.jpg"];
+
+test("a table is read by its column names, whatever their order, separator or decimal sign", () => {
+  const a = T.importPoints(T.emptyDraft(), "\uFEFFName,Northing (m),Easting [m],Height,Role\r\nA1,4649800.5,500100.25,101.2,check\r\nA2,4649850,500180.75,99.8,GCP\r\n", FRAMES);
+  assert.deepEqual(a.errors, []);
+  assert.deepEqual(a.draft.points, [
+    { key: "p1", id: "A1", x: "500100.25", y: "4649800.5", z: "101.2", role: "checkpoint" },
+    { key: "p2", id: "A2", x: "500180.75", y: "4649850", z: "99.8", role: "control" },
+  ]);
+  const b = T.importPoints(a.draft, "point;x;y;z\nTarget 3;500100,25;4649800,5;101,2", FRAMES, "checkpoint");
+  assert.deepEqual(b.draft.points[2], { key: "p3", id: "Target_3", x: "500100.25", y: "4649800.5", z: "101.2", role: "checkpoint" });
+  assert.equal(T.addPoint(b.draft).key, "p4");
+});
+
+test("an exported file comes back with its marks", () => {
+  const file = "EPSG:32633\n500100.25 4649800.5 101.2 10.5 20 image_000001.jpg A1\n500100.25 4649800.5 101.2 11 21 image_000002.jpg A1\n500180.75 4649850 99.8 5 6 image_000002.jpg A2\n";
+  const { draft, added, errors } = T.importPoints(T.emptyDraft(), file, FRAMES, "checkpoint");
+  assert.deepEqual(errors, []);
+  assert.equal(added, 2);
+  assert.equal(draft.crsHeader, "EPSG:32633");
+  assert.deepEqual(T.framesPerPoint(draft.observations), { p1: 2, p2: 1 });
+  assert.deepEqual(T.exportBody(draft).body.observations[0], { pointId: "A1", frame: "image_000001.jpg", px: 10.5, py: 20 });
+  assert.ok(T.exportBody(draft).body.points.every((p) => p.role === "checkpoint"));
+});
+
+test("an import with anything wrong changes nothing and says what to correct", () => {
+  const { d } = twoPoints();
+  const cases = [
+    ["", /empty/],
+    ["A1,500100,4649800,101", /first line must name the columns/],
+    ["id,x,y,z", /no points/],
+    ["id,x,y,z\nA1,500100,,101", /Line 2: X, Y and Z must be numbers/],
+    ["id,x,y,z\nGCP1,1,2,3", /GCP1 is already in the list/],
+    ["id,x,y,z,role\nA1,1,2,3,tie", /neither control nor checkpoint/],
+    ["EPSG:32633\n1 2 3 4 5 other.jpg A1", /other\.jpg is not one of this project/],
+    ["EPSG:32633\n1 2 3 4", /Line 2 is not an observation/],
+  ];
+  for (const [text, message] of cases) {
+    const r = T.importPoints(d, text, FRAMES);
+    assert.match(r.errors.join("\n"), message);
+    assert.equal(r.draft, d);
+  }
+  assert.match(T.importPoints(T.setCrs(d, "EPSG:32633"), "EPSG:4326\n1 2 3 4 5 image_000001.jpg A1", FRAMES).errors[0], /same coordinate system/);
+});
+
+test("drafts are saved one at a time, newest last, and a failed save is reported until one succeeds", async () => {
+  const { post, calls } = deferredPost();
+  const s = new T.DraftSaver(post, () => {}, 1e6);
+  const at = (revision) => ({ ...T.emptyDraft(), revision });
+  s.edit(at(1));
+  const done = s.flush();
+  s.edit(at(2)); s.edit(at(3));
+  void s.flush();
+  assert.deepEqual(calls.map((c) => c.body.revision), [1]); // the second save waits for the first
+  calls[0].reject(new Error("disk full"));
+  await new Promise(setImmediate);
+  assert.equal(s.error, "disk full");
+  assert.deepEqual(calls.map((c) => c.body.revision), [1, 3]);
+  calls[1].resolve();
+  await done;
+  assert.equal(s.error, null);
 });

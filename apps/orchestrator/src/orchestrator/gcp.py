@@ -9,6 +9,7 @@ Contract (verified against NodeODM v3.6.2 / ODM v3.6.2 sources; see Docs/BASELIN
   `geo_x geo_y geo_z im_x im_y image_name [extras...]`, one pixel observation per line.
 - ODM groups observations into points by their exact geo coordinates, matches image_name
   case-sensitively against the photos, and treats every line as control: there is no checkpoint role.
+  Checkpoints therefore go into a second file of the same format that the engine never gets (see checkpoints.py).
 """
 from __future__ import annotations
 
@@ -27,6 +28,7 @@ from orchestrator.manifest import file_sha256 as _sha256
 
 MANIFEST_NAME = "frames_manifest.json"
 GCP_FILE_NAME = "gcp_list.txt"  # Not geo.txt / image_groups.txt, so NodeODM treats it as the GCP file.
+CHECK_FILE_NAME = "checkpoints.txt"  # Stays on this computer.
 MAX_GCP_BYTES = 1024 * 1024
 ENGINE = "ODM 3.6.2 (NodeODM 3.6.2)"
 UPLOAD_SUFFIXES = {".jpg", ".jpeg", ".tif", ".tiff", ".png"}  # Same filter as NodeODMClient.create_task.
@@ -152,34 +154,40 @@ class GcpValidation:
     errors: list[str] = field(default_factory=list)
     warnings: list[str] = field(default_factory=list)
     summary: dict[str, Any] = field(default_factory=dict)
+    points: list[dict[str, Any]] = field(default_factory=list)  # {name, xyz, marks: [(image, px, py)]}
 
     @property
     def ok(self) -> bool:
         return not self.errors
 
 
-def validate_gcp_file(path: Path, manifest: dict[str, Any]) -> GcpValidation:
-    """Validate an operator-prepared gcp_list.txt against the pinned engine contract and the exact staged frames."""
+def validate_gcp_file(path: Path, manifest: dict[str, Any], role: str = "control") -> GcpValidation:
+    """Validate a file of surveyed points against the pinned engine contract and the exact staged frames.
+
+    role: "control" for the file the engine aligns the model to, "checkpoint" for the one it never gets.
+    """
     v = GcpValidation()
+    control = role == "control"
+    what = "GCP file" if control else "Checkpoint file"
     if path.suffix.lower() != ".txt":
-        v.errors.append("GCP file must be a .txt file.")
+        v.errors.append(f"{what} must be a .txt file.")
         return v
     if not path.is_file():
-        v.errors.append(f"GCP file not found: {path}")
+        v.errors.append(f"{what} not found: {path}")
         return v
     raw = path.read_bytes()
     if len(raw) > MAX_GCP_BYTES:
-        v.errors.append(f"GCP file is larger than {MAX_GCP_BYTES // 1024} KiB.")
+        v.errors.append(f"{what} is larger than {MAX_GCP_BYTES // 1024} KiB.")
         return v
     try:
         text = raw.decode("utf-8").replace("\ufeff", "")
     except UnicodeDecodeError:
-        v.errors.append("GCP file is not valid UTF-8 text.")
+        v.errors.append(f"{what} is not valid UTF-8 text.")
         return v
 
     lines = [ln.strip() for ln in text.strip().split("\n")]
     if not lines or not lines[0]:
-        v.errors.append("GCP file is empty.")
+        v.errors.append(f"{what} is empty.")
         return v
     header = lines[0]
     header_kind = _parse_header(header)
@@ -225,7 +233,7 @@ def validate_gcp_file(path: Path, manifest: dict[str, Any]) -> GcpValidation:
             continue
         key = (x, y, z)
         name = parts[6] if len(parts) > 6 else None
-        point = points.setdefault(key, {"name": name, "images": set()})
+        point = points.setdefault(key, {"name": name, "xyz": key, "images": set(), "marks": []})
         if name and point["name"] and name != point["name"]:
             v.errors.append(f"Line {lineno}: point named '{name}' has the same coordinates as '{point['name']}'.")
             continue
@@ -234,6 +242,7 @@ def validate_gcp_file(path: Path, manifest: dict[str, Any]) -> GcpValidation:
             v.warnings.append(f"Line {lineno}: duplicate observation of the same point in {image}.")
         seen_obs.add((key, image))
         point["images"].add(image)
+        point["marks"].append((image, px, py))
         observations += 1
 
     names: dict[str, int] = {}
@@ -245,30 +254,32 @@ def validate_gcp_file(path: Path, manifest: dict[str, Any]) -> GcpValidation:
             v.errors.append(f"Point name '{n}' is used with {count} different coordinates.")
 
     if observations == 0 and not v.errors:
-        v.errors.append("GCP file has no observation lines.")
+        v.errors.append(f"{what} has no observation lines.")
     for p in points.values():
-        if len(p["images"]) < 3:
-            label = p["name"] or "unnamed point"
+        label = p["name"] or "unnamed point"
+        if not control and len(p["images"]) < 2:
+            v.warnings.append(f"{label}: marked in one frame only, so it cannot be measured. Mark it in at least 2 frames, better 3 or more.")
+        elif control and len(p["images"]) < 3:
             v.warnings.append(f"{label}: tagged in {len(p['images'])} image(s); the engine recommends at least 3.")
-    if 0 < len(points) < 3:
+    if control and 0 < len(points) < 3:
         v.warnings.append(f"Only {len(points)} distinct GCP(s); the engine recommends at least 3 (5 for best results).")
 
     v.summary = {
-        "fileName": GCP_FILE_NAME,
+        "fileName": GCP_FILE_NAME if control else CHECK_FILE_NAME,
         "sha256": hashlib.sha256(raw).hexdigest(),
         "crsHeader": header,
         "crsHeaderKind": header_kind,
         "pointCount": len(points),
         "observationCount": observations,
         "framesReferenced": len({img for p in points.values() for img in p["images"]}),
-        "pointRole": "control",
-        "checkpointCount": 0,
+        "pointRole": role,
         "engine": ENGINE,
         "disclosure": (
             "Every point in this file is used as control to align the model. "
-            "The engine has no checkpoint role, so withhold any checkpoints from this file."
-        ),
+            "Checkpoints belong in a separate file, which the engine never gets."
+        ) if control else "These points are kept from the engine and compared with the finished reconstruction.",
     }
+    v.points = [{"name": p["name"], "xyz": p["xyz"], "marks": p["marks"]} for p in points.values()]
     return v
 
 

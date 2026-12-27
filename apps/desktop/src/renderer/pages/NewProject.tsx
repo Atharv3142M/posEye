@@ -187,8 +187,8 @@ export default function NewProject() {
                   <label className="check">
                     <input type="checkbox" checked={pauseForGcp} onChange={(e) => setPauseForGcp(e.target.checked)} />
                     <span>
-                      Pause to add ground control points (experimental)
-                      <small>Processing stops after the frames are ready, so you can mark surveyed points on them.</small>
+                      Pause to add surveyed points (experimental)
+                      <small>Processing stops after the frames are ready, so you can mark control points and checkpoints on them.</small>
                     </span>
                   </label>
                 </div>

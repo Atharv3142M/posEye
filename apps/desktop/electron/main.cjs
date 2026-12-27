@@ -1221,8 +1221,8 @@ app.whenReady().then(async () => {
   ipcMain.handle("dialog:gcp", async (e) => {
     if (!isTrustedSender(e)) return null;
     const res = await dialog.showOpenDialog(mainWindow, {
-      title: "Select GCP file (gcp_list.txt)",
-      filters: [{ name: "GCP list", extensions: ["txt"] }],
+      title: "Select a file with marked points",
+      filters: [{ name: "Marked points", extensions: ["txt"] }],
       properties: ["openFile"],
     });
     return res.canceled ? null : res.filePaths[0] || null;

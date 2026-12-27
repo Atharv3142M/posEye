@@ -44,8 +44,10 @@ from pydantic import BaseModel, Field, FiniteFloat
 
 
 from orchestrator import annotations
-from orchestrator.gcp import GCP_FILE_NAME, MANIFEST_NAME, build_gcp_text, read_manifest, validate_gcp_file
-from orchestrator.geomap import MapUnavailable, describe_map, project_grid, tile
+from orchestrator import tagdraft
+from orchestrator.checkpoints import check_independent
+from orchestrator.gcp import CHECK_FILE_NAME, GCP_FILE_NAME, MANIFEST_NAME, build_gcp_text, read_manifest, validate_gcp_file
+from orchestrator.geomap import MapUnavailable, describe_map, flight_position, project_grid, tile
 
 from orchestrator.jobs import GcpSubmissionConflict, JobStore, ResumeConflict, export_files, point_cloud_file
 
@@ -280,7 +282,9 @@ class CreateJob(BaseModel):
 
 class SubmitGcp(BaseModel):
 
-    gcpPath: str
+    gcpPath: str = ""  # control points, which the engine aligns the model to
+
+    checkPath: str = ""  # checkpoints, which the engine never gets
 
 
 
@@ -290,6 +294,7 @@ class TaggedPoint(BaseModel):
     x: float
     y: float
     z: float
+    role: Literal["control", "checkpoint"] = "control"
 
 
 class TaggedObservation(BaseModel):
@@ -1011,27 +1016,66 @@ def job_frame(job_id: str, name: str) -> FileResponse:
 
 @app.post("/jobs/{job_id}/gcp/export", dependencies=[Depends(verify_api_token)])
 def export_gcp_tags(job_id: str, body: ExportGcpTags) -> dict:
-    """Write in-app tags as gcp_list.txt and run the same validator as the external-file import. Submits nothing."""
+    """Write in-app tags as gcp_list.txt and checkpoints.txt and check them like files made elsewhere. Submits nothing."""
     job, manifest = _paused_manifest(job_id)
-    text, errors = build_gcp_text(body.crsHeader, [p.model_dump() for p in body.points], [o.model_dump() for o in body.observations])
-    if errors:
-        return {"ok": False, "errors": errors, "warnings": [], "summary": {}, "path": None}
     out_dir = job.work_dir / "gcp_tagger"
     out_dir.mkdir(exist_ok=True)
-    out = out_dir / GCP_FILE_NAME
-    # Each attempt gets its own temp file beside the target; the last valid export is only replaced once this one passes.
-    fd, tmp_name = tempfile.mkstemp(prefix="gcp_list.", suffix=".tmp.txt", dir=out_dir)
-    tmp = Path(tmp_name)
-    try:
-        with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as fh:
-            fh.write(text)
-        result = validate_gcp_file(tmp, manifest)
-        if not result.ok:
-            return {"ok": False, "errors": result.errors, "warnings": result.warnings, "summary": {}, "path": None}
-        os.replace(tmp, out)  # Atomic: readers see the old valid file or the new one, never a partial write.
-    finally:
-        tmp.unlink(missing_ok=True)
-    return {"ok": True, "errors": [], "warnings": result.warnings, "summary": result.summary, "path": str(out)}
+    marked = {o.pointId for o in body.observations}
+    errors: list[str] = []
+    warnings = [f"{p.id}: not marked in any frame, so it was left out." for p in body.points if p.id not in marked]
+    made = {}
+    # Each attempt gets its own temp files beside the targets; the last valid export is only replaced once this one passes.
+    with tempfile.TemporaryDirectory(prefix="export.", dir=out_dir) as tmp_dir:
+        for role, name in (("control", GCP_FILE_NAME), ("checkpoint", CHECK_FILE_NAME)):
+            points = [p for p in body.points if p.role == role]
+            ids = {p.id for p in points}
+            marks = [o for o in body.observations if o.pointId in ids]
+            if role == "control":  # marks of points that do not exist are reported once
+                known = {p.id for p in body.points}
+                marks += [o for o in body.observations if o.pointId not in known]
+            if not marks:
+                continue
+            text, problems = build_gcp_text(body.crsHeader, [p.model_dump() for p in points], [o.model_dump() for o in marks])
+            if not problems:
+                tmp = Path(tmp_dir) / name
+                tmp.write_text(text, encoding="utf-8", newline="\n")
+                made[role] = validate_gcp_file(tmp, manifest, role)
+                problems = made[role].errors
+                warnings += made[role].warnings
+            errors += [e for e in problems if e not in errors]
+        if not errors and not made:
+            errors = ["Mark at least one point on a frame before exporting."]
+        if not errors and "checkpoint" in made:
+            errors = check_independent(body.crsHeader.strip(), made["control"].points if "control" in made else [], body.crsHeader.strip(), made["checkpoint"].points,
+                                       flight_position(job.work_dir / "extract" / "frames"))
+        if errors:
+            return {"ok": False, "errors": errors, "warnings": warnings, "summary": {}, "path": None, "checkPath": None, "checkSummary": None}
+        for role, name in (("control", GCP_FILE_NAME), ("checkpoint", CHECK_FILE_NAME)):
+            if role in made:
+                os.replace(Path(tmp_dir) / name, out_dir / name)  # Atomic: readers see the old valid file or the new one, never a partial write.
+            else:
+                (out_dir / name).unlink(missing_ok=True)  # an earlier export's points no longer have this role
+    return {
+        "ok": True, "errors": [], "warnings": warnings, "summary": made["control"].summary if "control" in made else {},
+        "path": str(out_dir / GCP_FILE_NAME) if "control" in made else None,
+        "checkSummary": made["checkpoint"].summary if "checkpoint" in made else None,
+        "checkPath": str(out_dir / CHECK_FILE_NAME) if "checkpoint" in made else None,
+    }
+
+
+@app.get("/jobs/{job_id}/gcp/draft", dependencies=[Depends(verify_api_token)])
+def read_tag_draft(job_id: str) -> dict:
+    """The tagger's unfinished marks, and a note when a saved file could not be used."""
+    job, _ = _paused_manifest(job_id)
+    draft, note = tagdraft.load(job.work_dir / "gcp_tagger")
+    return {"draft": draft.model_dump() if draft else None, "note": note}
+
+
+@app.post("/jobs/{job_id}/gcp/draft", dependencies=[Depends(verify_api_token)])
+def save_tag_draft(job_id: str, body: tagdraft.Draft) -> dict:
+    job, _ = _paused_manifest(job_id)
+    tagdraft.save(job.work_dir / "gcp_tagger", body)
+    return {"ok": True}
 
 
 @app.post("/jobs/{job_id}/gcp", response_model=JobOut, dependencies=[Depends(verify_api_token)])
@@ -1046,7 +1090,7 @@ def submit_gcp(job_id: str, body: SubmitGcp) -> JobOut:
 
     try:
 
-        result = store.submit_gcp(job, Path(body.gcpPath))
+        result = store.submit_gcp(job, Path(body.gcpPath) if body.gcpPath else None, Path(body.checkPath) if body.checkPath else None)
 
     except GcpSubmissionConflict as exc:
 
@@ -1054,7 +1098,7 @@ def submit_gcp(job_id: str, body: SubmitGcp) -> JobOut:
 
     if not result.ok:
 
-        raise HTTPException(400, {"message": "GCP file rejected", "errors": result.errors, "warnings": result.warnings})
+        raise HTTPException(400, {"message": "Points rejected", "errors": result.errors, "warnings": result.warnings})
 
     worker = threading.Thread(target=store.resume_with_gcp, args=(job,), name=f"poseye-worker-{job.id}", daemon=True)
 
@@ -1514,6 +1558,10 @@ async def job_events(websocket: WebSocket, job_id: str) -> None:
 
             # A resumed job replays the end of its earlier attempt too; only the newest event ends the stream.
             if event.stage in {"ready", "error", "cancelled", "interrupted"} and event is job.events[-1]:
+
+                # Without this the connection drops, and the page connects again every second for the same events.
+
+                await websocket.close()
 
                 break
 

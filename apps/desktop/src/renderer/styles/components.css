@@ -219,6 +219,16 @@ input[type="text"], input[type="number"], input[type="search"], textarea, select
 .points th { padding: 4px 6px; text-align: left; font-weight: 500; font-size: 12px; color: var(--text-2); }
 .points td { padding: 3px 6px 3px 0; }
 .points input[type="text"] { width: 116px; }
+.points select { width: auto; }
+.file-button { cursor: pointer; }
+.file-button input { position: absolute; width: 1px; height: 1px; opacity: 0; }
+.file-button:focus-within { outline: 2px solid var(--accent); outline-offset: 2px; }
+.errors { width: 100%; margin-top: 10px; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.errors th, .errors td { padding: 3px 0 3px 8px; text-align: right; font-weight: 400; border-top: 1px solid var(--line); white-space: nowrap; }
+.errors thead th { font-size: 12px; color: var(--text-2); border-top: 0; }
+.errors th:first-child { padding-left: 0; text-align: left; white-space: normal; overflow-wrap: anywhere; }
+.errors .reason { white-space: normal; color: var(--text-2); }
+.errors caption { caption-side: bottom; padding-top: 6px; text-align: left; font-size: 12px; color: var(--text-2); }
 .points .selected { background: var(--accent-tint); }
 .tag-image { height: 60vh; overflow: auto; background: #0b0d10; border-radius: var(--radius); }
 .mark { position: absolute; pointer-events: none; transform: translate(-50%, -50%); }

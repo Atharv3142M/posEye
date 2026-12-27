@@ -109,15 +109,17 @@ def _track(path: Path, crs: CRS, metres: float) -> list[list[list[float]]]:
     return [line for line in lines if len(line) > 1]
 
 
-def _looking(rotation: list[float]) -> tuple[float, float]:
-    """Where a camera points: degrees clockwise from grid north, and degrees above the horizon (negative is down).
-
-    `rotation` is OpenSfM's: an axis times an angle that turns the project's axes into the camera's (x right, y down, z ahead).
-    """
+def rotation_matrix(rotation: list[float]) -> np.ndarray:
+    """OpenSfM's rotation, an axis times an angle, as the matrix that turns the project's axes into the camera's (x right, y down, z ahead)."""
     angle = np.linalg.norm(rotation)
     x, y, z = np.asarray(rotation) / (angle or 1.0)
     cross = np.array([[0, -z, y], [z, 0, -x], [-y, x, 0]])
-    turn = np.eye(3) + math.sin(angle) * cross + (1 - math.cos(angle)) * cross @ cross
+    return np.eye(3) + math.sin(angle) * cross + (1 - math.cos(angle)) * cross @ cross
+
+
+def _looking(rotation: list[float]) -> tuple[float, float]:
+    """Where a camera points: degrees clockwise from grid north, and degrees above the horizon (negative is down)."""
+    turn = rotation_matrix(rotation)
     ahead, up = turn[2], -turn[1]
     # Straight down, only the top edge of the picture says which way the camera is turned.
     east, north = (ahead + up)[:2] if ahead[2] < 0 else ahead[:2]
@@ -152,6 +154,18 @@ def _model_offset(work_dir: Path) -> list[float] | None:
     except (OSError, ValueError, IndexError):
         return None
     return [x, y] if math.isfinite(x) and math.isfinite(y) else None
+
+
+def flight_position(frames_dir: Path) -> tuple[float, float] | None:
+    """Longitude and latitude of the first frame that has them."""
+    for path in sorted(frames_dir.glob("*.jpg")):
+        try:
+            lat, lon, _ = read_gps_exif(path)
+        except Exception:  # a frame without readable EXIF says nothing about the others
+            continue
+        if lat is not None and lon is not None:
+            return lon, lat
+    return None
 
 
 def _frames(work_dir: Path, crs: CRS, metres: float, times: dict[str, float]) -> list[dict[str, Any]]:

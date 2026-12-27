@@ -23,10 +23,11 @@ from pipeline.extract import ExtractConfig, extract_frames
 from pipeline.filters import FILTER_VERSION
 from pipeline.srt import PARSER_VERSION
 
+from orchestrator import checkpoints
 from orchestrator.accuracy import GCP_GEOJSON_PATH, TimestampProvenance, parse_odm_accuracy
 from orchestrator.convert import ConvertError, convert_textured_model, extract_all_zip, validate_glb
-from orchestrator.gcp import GCP_FILE_NAME, MANIFEST_NAME, MAX_GCP_BYTES, GcpValidation, read_manifest, validate_gcp_file, verify_frames, write_frame_manifest
-from orchestrator.geomap import TELEMETRY_FILE
+from orchestrator.gcp import CHECK_FILE_NAME, GCP_FILE_NAME, MANIFEST_NAME, MAX_GCP_BYTES, GcpValidation, read_manifest, validate_gcp_file, verify_frames, write_frame_manifest
+from orchestrator.geomap import TELEMETRY_FILE, flight_position
 from orchestrator.manifest import (
     MANIFEST_FILE,
     SCHEMA,
@@ -466,7 +467,9 @@ class JobStore:
                 **(saved or {}), **sections,
                 "name": job.name, "reproduces": job.reproduces.get("projectId"), "resumes": list(job.resumes),
                 "groundControl": {k: job.gcp.get(k) for k in ("sha256", "crsHeader", "pointCount", "observationCount")}
-                if job.gcp.get("status") == "submitted" else None,
+                if self._engine_files(job) else None,
+                "checkpoints": {k: job.gcp["check"].get(k) for k in ("sha256", "crsHeader", "pointCount", "observationCount")}
+                if job.gcp.get("check") else None,
                 "status": {
                     "stage": job.stage, "errorCode": job.error_code,
                     "error": without_folders(job.error, job.video_path, job.srt_path, job.work_dir),
@@ -478,6 +481,8 @@ class JobStore:
                     "georeferenced": job.is_georeferenced, "geotaggedFrames": job.geotagged,
                     "horizontalCrs": geo.get("crsIdentified"), "horizontalUnits": geo.get("horizontalUnits"),
                     "verticalDatum": geo.get("verticalDatum"), "scale": geo.get("metricScaleStatus"),
+                    "checkpointError": {k: v for k, v in job.accuracy["checkpoints"].items() if k in ("count", "rmsX", "rmsY", "rmsZ", "rmsXY", "rms3D", "max3D")}
+                    if job.accuracy.get("checkpoints") else None,
                     "vertices": job.model_stats.get("vertexCount"), "triangles": job.model_stats.get("triangleCount"),
                 },
             }
@@ -706,7 +711,8 @@ class JobStore:
 
     @staticmethod
     def _engine_options(job: Job) -> list[dict[str, str]]:
-        # ODM works out how well the model fits the control points only when it also makes its report.
+        # ODM works out how well the model fits the control points, and lists the cameras that checkpoints are measured with,
+        # only when it also makes its report.
         with_points = job.gcp.get("status") == "submitted"
         return [o for o in preset_options(job.preset) if not (with_points and o["name"] == "skip-report")]
 
@@ -788,17 +794,25 @@ class JobStore:
             problem = "the frame list has changed"
         if not problem:
             problem = "; ".join(verify_frames(extract_dir / "frames", manifest)[:3])
-        extra = [job.work_dir / GCP_FILE_NAME] if job.gcp.get("status") == "submitted" else []
+        extra = self._engine_files(job)
         if not problem and extra and fingerprint(extra[0])["sha256"] != job.gcp.get("sha256"):
             problem = "the submitted GCP file has changed"
+        check = job.gcp.get("check")
+        if not problem and check and fingerprint(job.work_dir / CHECK_FILE_NAME)["sha256"] != check["sha256"]:
+            problem = "the submitted checkpoint file has changed"
         if problem:
             job.checkpoint = {}
             raise PipelineError(f"The prepared frames cannot be reused: {problem}. Start the project again from the video.", "CHECKPOINT_CHANGED")
         job.frames_dir = extract_dir / "frames"
-        if job.pause_for_gcp and not extra:
+        if job.pause_for_gcp and job.gcp.get("status") != "submitted":
             self._pause_for_gcp(job, _start)
             return
         self._reconstruct(job, _start, extra)
+
+    @staticmethod
+    def _engine_files(job: Job) -> list[Path]:
+        """What the engine gets besides the frames: the control points, if any. Never the checkpoints."""
+        return [job.work_dir / GCP_FILE_NAME] if job.gcp.get("status") == "submitted" and job.gcp.get("pointCount") else []
 
     def resume_with_gcp(self, job: Job) -> None:
         """Submit the staged frames plus the accepted gcp_list.txt. Never re-extracts."""
@@ -896,8 +910,7 @@ class JobStore:
             job,
             "awaiting_gcp",
             36.0,
-            f"Paused: {job.frame_count} frames staged. Prepare gcp_list.txt against these exact frame "
-            "names, then submit it to continue.",
+            f"Paused: {job.frame_count} frames ready. Mark the surveyed points on them, then submit the points to continue.",
         )
 
     def _submit_staged_with_gcp(self, job: Job, _start: float) -> None:
@@ -905,10 +918,29 @@ class JobStore:
             self._finish_cancel(job, _start, "Canceled before GCP submission")
             return
         job.frames_dir = job.work_dir / "extract" / "frames"
-        self._reconstruct(job, _start, [job.work_dir / GCP_FILE_NAME])
+        self._reconstruct(job, _start, self._engine_files(job))
 
-    def submit_gcp(self, job: Job, gcp_path: Path) -> GcpValidation:
-        """Validate an operator gcp_list.txt for a paused job and claim it for submission exactly once.
+    @staticmethod
+    def _take_points(job: Job, path: Path, manifest: dict[str, Any], role: str) -> tuple[GcpValidation, Path | None]:
+        """Copy an operator's file into the project and validate the copy, so the bytes checked are the bytes used."""
+        what = "GCP file" if role == "control" else "Checkpoint file"
+        if path.suffix.lower() != ".txt":
+            return GcpValidation(errors=[f"{what} must be a .txt file."]), None
+        if not path.is_file():
+            return GcpValidation(errors=[f"{what} not found: {path}"]), None
+        if path.stat().st_size > MAX_GCP_BYTES:
+            return GcpValidation(errors=[f"{what} is larger than {MAX_GCP_BYTES // 1024} KiB."]), None
+        candidate = job.work_dir / f"{role}_candidate.txt"
+        try:
+            shutil.copyfile(path, candidate)
+        except OSError as exc:
+            return GcpValidation(errors=[f"Cannot read {what}: {exc}"]), None
+        return validate_gcp_file(candidate, manifest, role), candidate
+
+    def submit_gcp(self, job: Job, gcp_path: Path | None, check_path: Path | None = None) -> GcpValidation:
+        """Validate an operator's control points and checkpoints for a paused job and claim it for submission exactly once.
+
+        Either may be missing. Without control points the model is placed by the drone's GPS, and the checkpoints show how far off that is.
 
         On success the job moves to "uploading" and the caller must start resume_with_gcp in a worker.
         On validation failure the job keeps waiting and the errors are returned.
@@ -917,50 +949,50 @@ class JobStore:
             if job.stage != "awaiting_gcp" or job.canceled or job.nodeodm_uuid or self.is_worker_running(job.id):
                 raise GcpSubmissionConflict(f"Job '{job.id}' is not waiting for a GCP file (stage '{job.stage}').")
 
-            frames_dir = job.work_dir / "extract" / "frames"
             manifest, manifest_problem = read_manifest(job.work_dir / "extract" / MANIFEST_NAME)
+            taken: dict[str, tuple[GcpValidation, Path | None]] = {}
             if manifest is None:
-                result = GcpValidation(errors=[f"Cannot submit: {manifest_problem}."])
-            elif gcp_path.suffix.lower() != ".txt":
-                result = GcpValidation(errors=["GCP file must be a .txt file."])
-            elif not gcp_path.is_file():
-                result = GcpValidation(errors=[f"GCP file not found: {gcp_path}"])
-            elif gcp_path.stat().st_size > MAX_GCP_BYTES:
-                result = GcpValidation(errors=[f"GCP file is larger than {MAX_GCP_BYTES // 1024} KiB."])
-            else:
-                frame_errors = verify_frames(frames_dir, manifest)
-                if frame_errors:
-                    result = GcpValidation(errors=frame_errors)
-                else:
-                    # Validate a private copy so the bytes checked are the bytes uploaded.
-                    candidate = job.work_dir / "gcp_candidate.txt"
-                    try:
-                        shutil.copyfile(gcp_path, candidate)
-                    except OSError as exc:
-                        result = GcpValidation(errors=[f"Cannot read GCP file: {exc}"])
-                    else:
-                        result = validate_gcp_file(candidate, manifest)
-                        if result.ok:
-                            os.replace(candidate, job.work_dir / GCP_FILE_NAME)
-                        else:
-                            candidate.unlink(missing_ok=True)
+                errors = [f"Cannot submit: {manifest_problem}."]
+            elif not gcp_path and not check_path:
+                errors = ["Choose a file with control points, checkpoints or both."]
+            elif not gcp_path and not job.geotagged:
+                errors = ["Without control points the model is placed by the drone's GPS, and no frame has a GPS position. Add control points."]
+            elif not (errors := verify_frames(job.work_dir / "extract" / "frames", manifest)):
+                taken = {role: self._take_points(job, path, manifest, role)
+                         for role, path in (("control", gcp_path), ("checkpoint", check_path)) if path}
+                errors = [e for v, _ in taken.values() for e in v.errors]
+            control = taken["control"][0] if "control" in taken else None
+            check = taken["checkpoint"][0] if "checkpoint" in taken else None
+            if check and not errors:
+                errors = checkpoints.check_independent(control and control.summary["crsHeader"], control.points if control else [],
+                                                       check.summary["crsHeader"], check.points, flight_position(job.work_dir / "extract" / "frames"))
+            result = GcpValidation(errors=errors, warnings=[w for v, _ in taken.values() for w in v.warnings], summary=(control or check or GcpValidation()).summary)
 
             now = datetime.now(timezone.utc).isoformat()
             if not result.ok:
+                for _, candidate in taken.values():
+                    if candidate:
+                        candidate.unlink(missing_ok=True)
                 job.gcp["lastRejection"] = {"at": now, "errors": result.errors[:50], "warnings": result.warnings[:50]}
                 self.persist(job)
                 return result
 
+            for role, name in (("control", GCP_FILE_NAME), ("checkpoint", CHECK_FILE_NAME)):
+                if role in taken:
+                    os.replace(taken[role][1], job.work_dir / name)
             job.gcp = {
                 **job.gcp,
-                **result.summary,
+                **(control.summary if control else {"pointCount": 0, "observationCount": 0, "framesReferenced": 0}),
+                "checkpointCount": check.summary["pointCount"] if check else 0,
+                "check": {**check.summary, "sourcePath": str(check_path)} if check else None,
                 "status": "submitted",
-                "sourcePath": str(gcp_path),
+                "sourcePath": str(gcp_path) if gcp_path else None,
                 "submittedAt": now,
                 "warnings": result.warnings,
             }
             job.gcp.pop("lastRejection", None)
-            self._emit(job, "uploading", 36.0, f"GCP file accepted ({result.summary['pointCount']} control points). Submitting staged frames")
+            counts = " and ".join(f"{v.summary['pointCount']} {kind}" for v, kind in ((control, "control points"), (check, "checkpoints")) if v)
+            self._emit(job, "uploading", 36.0, f"Accepted {counts}. Submitting staged frames")
             if job.stage != "uploading":
                 # A concurrent cancel won; nothing was submitted.
                 raise GcpSubmissionConflict(f"Job '{job.id}' was {job.stage} before submission.")
@@ -1044,6 +1076,30 @@ class JobStore:
             self.persist(job)
         self._finish_model(job, _start)
 
+    @staticmethod
+    def _check_accuracy(job: Job, unpacked: Path) -> dict[str, Any]:
+        """Compare the finished reconstruction with the checkpoints. A failure is reported and never costs the user the model."""
+        try:
+            manifest, problem = read_manifest(job.work_dir / "extract" / MANIFEST_NAME)
+            if manifest is None:
+                raise checkpoints.CheckpointError(f"The marks cannot be used: {problem}.")
+            points = {}
+            for role, name, record in (("checkpoint", CHECK_FILE_NAME, job.gcp["check"]), ("control", GCP_FILE_NAME, job.gcp)):
+                if role == "control" and not record.get("pointCount"):
+                    continue
+                found = validate_gcp_file(job.work_dir / name, manifest, role)
+                if not found.ok or found.summary["sha256"] != record["sha256"]:
+                    raise checkpoints.CheckpointError(f"{name} is missing or has changed since it was submitted.")
+                points[role] = (record["crsHeader"], found.points)
+            sizes = {f["name"]: (f["width"], f["height"]) for f in manifest["files"]}
+            return checkpoints.compare(unpacked, sizes, *points["checkpoint"], *points.get("control", ()))
+        except Exception as exc:
+            if not isinstance(exc, checkpoints.CheckpointError):
+                logger.exception("The checkpoints of job %s could not be compared", job.id)
+            reason = str(exc) if isinstance(exc, checkpoints.CheckpointError) else "The comparison failed. The log has the details."
+            return {"checkpoints": None, "checkpointValidation": "failed", "checkpointReport": {
+                "submitted": job.gcp["check"]["pointCount"], "points": [], "warnings": [], "problem": reason}}
+
     def _finish_model(self, job: Job, _start: float) -> None:
         self._emit(job, "postprocessing", 88.0, "Unpacking NodeODM outputs safely")
         shutil.rmtree(job.work_dir / "odm", ignore_errors=True)  # files of an earlier attempt must not mix with these
@@ -1059,7 +1115,7 @@ class JobStore:
         if job.accuracy.get("source") == GCP_GEOJSON_PATH and job.accuracy.get("controlPoints"):
             # ODM aligned to GCPs, not consumer GPS; checkpointValidationStatus stays "unvalidated".
             job.georeferencing["metricScaleStatus"] = "gcp_control"
-        if job.gcp.get("status") == "submitted":
+        if self._engine_files(job):
             found = job.accuracy.get("source") == GCP_GEOJSON_PATH
             job.gcp["engineResiduals"] = "found" if found else "missing"
             if not found:
@@ -1067,6 +1123,10 @@ class JobStore:
                     f"A GCP file was submitted but the engine output has no {GCP_GEOJSON_PATH}; "
                     "do not assume the model was aligned to the GCPs. Check the task log."
                 )
+        if job.gcp.get("check"):
+            job.accuracy = {**job.accuracy, **self._check_accuracy(job, unpacked)}
+            if job.accuracy["checkpoints"]:
+                job.georeferencing["checkpointValidationStatus"] = "evaluated"
         job.provenance = TimestampProvenance(
             video_recording_start=job.extract_stats.get("videoCreationTime") or job.extract_stats.get("telemetryStart") or job.capture_start,
             telemetry_coverage_start=job.extract_stats.get("telemetryStart") or job.capture_start,

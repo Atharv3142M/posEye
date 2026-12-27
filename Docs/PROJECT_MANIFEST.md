@@ -15,12 +15,13 @@ Each project folder holds `project_manifest.json`: what went in, which choices w
 | `inputs.video` | File name, size, SHA-256, size in pixels, rotation, creation time, time base, start, frame count, average frame rate, and whether the rate varies. Read from the packets, not from rounded text |
 | `inputs.telemetry` | File name, size, SHA-256, parser and its version, entries, positions, first and last position time, longest gap, altitude references, entries with a clock time, decimals of the coordinates |
 | `groundControl` | SHA-256, coordinate system and counts of the submitted GCP file. No points |
+| `checkpoints` | The same for the submitted checkpoints, which the engine did not get. No points |
 | `settings` | Quality, sampling rate, blur and movement limits, JPEG quality, masks |
 | `software` | posEye, Python, OpenCV and FFmpeg versions, platform, telemetry parser and frame filter versions |
 | `engine` | Engine version, image digest, options sent, and options the engine says it accepted |
 | `frames` | Counts, and every sampled frame: time, sharpness, movement, `outcome` (`kept`, `blurred`, `little-movement`, `unreadable`). Kept frames also have the file name, SHA-256 and how a position was matched |
 | `outputs` | Name, size and SHA-256 of each exported file and of the engine's `all.zip` |
-| `result` | Coordinate system, units, scale basis, vertex and triangle counts |
+| `result` | Coordinate system, units, scale basis, vertex and triangle counts. `checkpointError`: count, RMS and largest error at the checkpoints |
 | `status` | Final stage, error code and message, and when each stage began |
 
 A frame's `position` is `matchedExact` (inside an entry; from parser version 2 on, interpolated towards the next one), `matchedInterpolated` (in a gap of up to 2 s), `nearest`, or the reason it has none: `outOfCoverage`, `invalidCoordinates`, `rejectedOffset`. `altitudeReference` repeats the drone's own label. The file does not say which vertical datum "absolute" means, so `verticalDatum` stays `null`.
@@ -47,7 +48,7 @@ The frames should be identical. **The model may not be**: the engine can give di
 |---|---|
 | `archive` | `all.zip` has the recorded size and SHA-256 |
 | `engine` | The engine still has the task, it has not failed or been cancelled, and this version would send the same options. An engine that does not answer stops the resume; nothing is sent twice |
-| `frames` | The frame list and every frame and mask have their recorded SHA-256, no file was added or removed, and a submitted GCP file is unchanged |
+| `frames` | The frame list and every frame and mask have their recorded SHA-256, no file was added or removed, and the submitted GCP and checkpoint files are unchanged |
 | `queue` | The project had not started |
 
 In every case but `queue`, the settings, `PARSER_VERSION` and `FILTER_VERSION` must be the ones the frames were made with, and a video or telemetry file that is present must have its recorded hash. A missing one is accepted, because the frames made from it are checked. If nothing can be reused the project stops with `INPUT_CHANGED` or `CHECKPOINT_CHANGED`.

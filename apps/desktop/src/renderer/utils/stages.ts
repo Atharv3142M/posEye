@@ -6,7 +6,7 @@ export const STAGES = [
   { id: "filtering", label: "Remove blurred and duplicate frames" },
   { id: "geotagging", label: "Add GPS positions" },
   { id: "masking", label: "Mask moving objects" },
-  { id: "awaiting_gcp", label: "Add ground control points" },
+  { id: "awaiting_gcp", label: "Add surveyed points" },
   { id: "uploading", label: "Send frames to the engine" },
   { id: "reconstructing", label: "Reconstruct" },
   { id: "postprocessing", label: "Unpack results" },
@@ -29,7 +29,7 @@ export const hasEnded = (stage: string) => stage in ENDED;
 export function jobState(stage: string): { label: string; tone: string } {
   if (ENDED[stage]) return ENDED[stage];
   if (stage === "queued") return { label: "Queued", tone: "" };
-  if (stage === "awaiting_gcp") return { label: "Waiting for ground control", tone: "warn" };
+  if (stage === "awaiting_gcp") return { label: "Waiting for surveyed points", tone: "warn" };
   return { label: "Processing", tone: "active" };
 }
 

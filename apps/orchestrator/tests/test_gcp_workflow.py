@@ -141,7 +141,6 @@ def test_valid_gcp_file_summary_is_control_only(tmp_path):
     assert v.summary["observationCount"] == 9
     assert v.summary["framesReferenced"] == 4
     assert v.summary["pointRole"] == "control"
-    assert v.summary["checkpointCount"] == 0
     assert v.warnings == []
 
 

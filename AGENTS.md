@@ -63,6 +63,7 @@ Orchestrator (FastAPI on :8765)
 | React UI | `apps/desktop/src/renderer/` | React 18, TypeScript, Three.js |
 | 3D viewer | `apps/desktop/src/renderer/components/ThreeViewer.tsx` | Three.js, GLTFLoader, OrbitControls |
 | 2D map | `apps/orchestrator/src/orchestrator/geomap.py`, `apps/orchestrator/src/orchestrator/terrain.py`, `apps/orchestrator/src/orchestrator/annotations.py`, `apps/desktop/src/renderer/components/MapView.tsx` ([Docs/MAP_VIEW.md](Docs/MAP_VIEW.md)) | rasterio (GDAL, PROJ), Leaflet |
+| Accuracy check | `apps/orchestrator/src/orchestrator/checkpoints.py` ([how](Docs/GEOREFERENCING_AND_ACCURACY.md#54-checking-a-model-against-independent-points)) | numpy, rasterio (PROJ) |
 | Installer | `installer/posEye.iss` & NSIS | Inno Setup 6 / electron-builder |
 | Docker provisioning | `scripts/provision-docker.ps1` | PowerShell |
 
