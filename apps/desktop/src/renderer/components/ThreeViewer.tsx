@@ -33,6 +33,7 @@ import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { DRACOLoader } from "three/examples/jsm/loaders/DRACOLoader.js";
 import { apiTokenSync } from "../api";
 import { keyOf, parseKey, parseNode, planCloud, type CloudHierarchy, type Vec3 } from "../utils/cloudLod";
+import { placeCloudObject } from "../utils/cloudFrame";
 import { toast } from "./Toast";
 import {
   extractCesiumRtcCenter,
@@ -170,7 +171,6 @@ const ThreeViewer = forwardRef<ThreeViewerHandle, ThreeViewerProps>(function Thr
   const modelOffsetRef = useRef<Vector3>(new Vector3(0, 0, 0));
   const modelOriginRef = useRef<Vec3Tuple | null>(null);
   const isZUpToYUpRef = useRef<boolean>(false);
-  const zUpAppliedToSceneRef = useRef<boolean>(false);
   const cameraRef = useRef<PerspectiveCamera | null>(null);
   const controlsRef = useRef<OrbitControls | null>(null);
   const rendererRef = useRef<WebGLRenderer | null>(null);
@@ -810,8 +810,7 @@ const ThreeViewer = forwardRef<ThreeViewerHandle, ThreeViewerProps>(function Thr
     const o = modelOriginRef.current;
     const origin: Vec3 = o ? [o[0], o[1], o[2]] : [0, 0, 0];
     const frame = new Object3D();
-    frame.position.copy(modelOffsetRef.current).negate();
-    if (zUpAppliedToSceneRef.current) frame.rotation.x = -Math.PI / 2;
+    placeCloudObject(frame, modelOffsetRef.current, isZUpToYUpRef.current);
     frame.updateMatrixWorld(true);
     const toModel = new Matrix4().copy(frame.matrixWorld).invert();
 
@@ -871,8 +870,7 @@ const ThreeViewer = forwardRef<ThreeViewerHandle, ThreeViewerProps>(function Thr
           geom.setAttribute("color", new Float32BufferAttribute(colors, 3));
           const points = new Points(geom, new PointsMaterial({ size: 0.25, vertexColors: true }));
           points.userData.count = n;
-          if (zUpAppliedToSceneRef.current) points.rotation.x = -Math.PI / 2;
-          points.position.sub(modelOffsetRef.current);
+          placeCloudObject(points, modelOffsetRef.current, isZUpToYUpRef.current);
           loaded.set(key, points);
           update();
         })
@@ -914,6 +912,19 @@ const ThreeViewer = forwardRef<ThreeViewerHandle, ThreeViewerProps>(function Thr
       group.clear();
     };
   }, [cloudStreamUrl, modelReady, reloadKey]);
+
+  // Debug hook for checks: scene-space bounds of the mesh and the points layer, as [min, max]
+  useEffect(() => {
+    const boundsOf = (o: Object3D | null) => {
+      if (!o || o.children.length === 0) return null;
+      const b = new Box3().setFromObject(o);
+      return [b.min.toArray(), b.max.toArray()];
+    };
+    (window as unknown as { __posEyeBounds?: unknown }).__posEyeBounds = () => ({
+      mesh: boundsOf(rootRef.current),
+      cloud: boundsOf(cloudGroupRef.current),
+    });
+  }, []);
 
   // Point Cloud Preview Overlay (cloud.json)
   useEffect(() => {
@@ -962,10 +973,7 @@ const ThreeViewer = forwardRef<ThreeViewerHandle, ThreeViewerProps>(function Thr
         geom.setAttribute("color", new Float32BufferAttribute(colorArr, 3));
 
         const points = new Points(geom, new PointsMaterial({ size: 0.25, vertexColors: true }));
-        if (zUpAppliedToSceneRef.current) {
-          points.rotation.x = -Math.PI / 2;
-        }
-        points.position.sub(modelOffsetRef.current);
+        placeCloudObject(points, modelOffsetRef.current, isZUpToYUpRef.current);
 
         group.add(points);
         group.visible = cloudVisibleRef.current;
@@ -999,7 +1007,6 @@ const ThreeViewer = forwardRef<ThreeViewerHandle, ThreeViewerProps>(function Thr
     modelOffsetRef.current.set(0, 0, 0);
     modelOriginRef.current = null;
     isZUpToYUpRef.current = false;
-    zUpAppliedToSceneRef.current = false;
     loadCallbacksRef.current.onStats?.({ vertices: 0, triangles: 0 });
     requestRenderRef.current();
 
@@ -1113,7 +1120,6 @@ const ThreeViewer = forwardRef<ThreeViewerHandle, ThreeViewerProps>(function Thr
           gltf.scene.updateMatrixWorld(true);
         }
 
-        zUpAppliedToSceneRef.current = applyZUp;
         isZUpToYUpRef.current = applyZUp || transform?.axisConvention === "z_up_to_y_up";
         modelOriginRef.current = cesiumCenter ?? transform?.origin ?? null;
 
