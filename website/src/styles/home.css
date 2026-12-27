@@ -623,10 +623,7 @@
   margin: 22px 0 40px;
 }
 
-/* Section rhythm: one vertical step for the three paper and stage sections below the scene. */
-:root {
-  --section-y: clamp(88px, 10vw, 136px);
-}
+/* Section rhythm: the shared --section-y step (base.css) for the three paper and stage sections below the scene. */
 
 .outputs,
 .before,

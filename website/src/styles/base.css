@@ -368,8 +368,13 @@ svg {
 }
 
 /* Section Foundations */
+/* One vertical step for every section, home and subpages alike. */
+:root {
+  --section-y: clamp(88px, 10vw, 136px);
+}
+
 .section-pad {
-  padding: 96px 5.5%;
+  padding: var(--section-y) 5.5%;
 }
 
 .section-band {
