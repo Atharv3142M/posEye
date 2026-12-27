@@ -29,6 +29,7 @@
 - Ground control points are experimental and can only show fit, not accuracy.
 - An interrupted reconstruction has to be started again.
 - Windows shows an "unknown publisher" warning because the installer is not signed. Check the SHA-256 against `SHA256SUMS.txt` first.
+- **PCs with Smart App Control turned on may block posEye completely.** Windows offers [no exception for a single app](https://support.microsoft.com/en-us/windows/smart-app-control-frequently-asked-questions-285ea03d-fa88-4d56-882e-6698afdb7003). See its state in *Windows Security > App & browser control*.
 
 ## Upgrade, go back, remove
 
