@@ -75,13 +75,16 @@ Choose **Note**, **Line** or **Area** above the map and click. Enter, a double-c
 | Fill, cut, net | Cubic metres where the surface is above the base, below it, and fill minus cut |
 | Area | The outline's flat area on the map, counted over the squares that have heights |
 | Tolerance | Area times 5 cm. Every square could hide this much in either direction; it is a bound on the engine's noise, not an error estimate |
+| Uncertainty | Area times 10 cm, the **assumed** error of one height. It is not measured: it says how far the volume could be off if every height were wrong by that much, in the same direction. A check against surveyed heights replaces the assumption |
 | Not known | More than 1% of the outline has no heights in one of the two layers |
 
 - Both layers are read on the same 1 m squares (or larger for a very big outline), so cells of different size or offset in the two files line up.
 - Each square counts by its flat area, not its slope, which is what a cut-and-fill volume means.
 - Height differences under 5 cm count as nothing.
 - A plane base is only as good as the project's height reference. Drone altitude that is not absolute gives heights from the take-off point, so a plane height must come from the same project.
-- Not done: a survey-grade uncertainty, a volume saved with the drawing, a cut-and-fill map, and comparison between two flights (site history).
+- A volume can be kept with an area (`POST /jobs/{id}/map/annotations/{item}/volume`, removed with DELETE on the same path). One per area: keeping a new one replaces the old. Its fill, cut, net, uncertainty, surface and base go into every export: `fill_m3`, `cut_m3`, `net_m3`, `volume_uncertainty_m3`, `volume_surface`, `volume_base`.
+- In the app, an area's inspector has a Volume section: choose the surface, the base, work out, then keep or discard.
+- Not done: a survey-grade uncertainty, a cut-and-fill map, comparison between two flights (site history), and any check against surveyed volumes.
 
 ### Export
 

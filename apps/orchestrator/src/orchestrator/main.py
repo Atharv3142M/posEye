@@ -1347,19 +1347,22 @@ def measure_drawing(job_id: str, body: Drawing) -> dict:
     return {"measured": measured, "profile": profile}
 
 
+def _base_of(base: VolumeBase) -> float | str:
+    """The height of a level plane, or the name of the other layer. Raises 422 when the choice is incomplete."""
+    if base.type == "plane":
+        if base.heightM is None:
+            raise HTTPException(422, "The base plane needs a height in metres")
+        return base.heightM
+    if base.layer is None:
+        raise HTTPException(422, "The base layer needs a name")
+    return base.layer
+
+
 @app.post("/jobs/{job_id}/map/volume", dependencies=[Depends(verify_api_token)])
 def volume_of_drawing(job_id: str, body: Volume) -> dict:
     """Fill and cut of an outline against a level plane or the other layer. Nothing is saved."""
     work_dir, crs, _ = _drawings(job_id)
-    if body.base.type == "plane":
-        if body.base.heightM is None:
-            raise HTTPException(422, "The base plane needs a height in metres")
-        base: float | str = body.base.heightM
-    else:
-        if body.base.layer is None:
-            raise HTTPException(422, "The base layer needs a name")
-        base = body.base.layer
-    return annotations.volume(work_dir, crs, body.points, body.surface, base)
+    return annotations.volume(work_dir, crs, body.points, body.surface, _base_of(body.base))
 
 
 @app.get("/jobs/{job_id}/map/annotations", dependencies=[Depends(verify_api_token)])
@@ -1379,6 +1382,30 @@ def describe_drawing(job_id: str, item_id: str, body: DrawingText) -> dict:
         return annotations.describe(*_drawings(job_id), item_id, body.name, body.note)
     except KeyError as exc:
         raise HTTPException(404, "This measurement no longer exists") from exc
+
+
+class VolumeSettings(BaseModel):
+    surface: Literal["dsm", "dtm"]
+    base: VolumeBase
+
+
+@app.post("/jobs/{job_id}/map/annotations/{item_id}/volume", dependencies=[Depends(verify_api_token)])
+def save_volume(job_id: str, item_id: str, body: VolumeSettings) -> dict:
+    """Works out and keeps the volume of a saved area, against the chosen base. Replaces an earlier one."""
+    base = _base_of(body.base)
+    try:
+        return annotations.save_volume(*_drawings(job_id), item_id, body.surface, base)
+    except KeyError as exc:
+        raise HTTPException(404, "This measurement no longer exists") from exc
+
+
+@app.delete("/jobs/{job_id}/map/annotations/{item_id}/volume", dependencies=[Depends(verify_api_token)])
+def remove_volume(job_id: str, item_id: str) -> dict:
+    try:
+        annotations.remove_volume(*_drawings(job_id), item_id)
+    except KeyError as exc:
+        raise HTTPException(404, "This measurement no longer exists") from exc
+    return {"ok": True}
 
 
 @app.delete("/jobs/{job_id}/map/annotations/{item_id}", dependencies=[Depends(verify_api_token)])

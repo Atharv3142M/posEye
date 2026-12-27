@@ -228,11 +228,36 @@ def remove(work_dir: Path, crs: CRS, provenance: dict[str, Any], item_id: str) -
     _change(work_dir, crs, provenance, lambda items: items.pop(_index(items, item_id)))
 
 
+def save_volume(work_dir: Path, crs: CRS, provenance: dict[str, Any], item_id: str, surface: str, base: float | str) -> dict[str, Any]:
+    """Works out the volume of a saved area against a base and keeps it with the area, replacing any volume it had.
+
+    Raises KeyError when the area is gone and AnnotationError when it is not an area or no volume can be given.
+    """
+    def change(items: list[dict[str, Any]]) -> dict[str, Any]:
+        item = items[_index(items, item_id)]
+        if item["type"] != "area":
+            raise AnnotationError("Only an area can have a volume.")
+        found = volume(work_dir, crs, [tuple(p) for p in item["points"]], surface, base)
+        item["volume"] = {**found, "savedAt": _now()}
+        item["updatedAt"] = _now()
+        return item["volume"]
+    return _change(work_dir, crs, provenance, change)
+
+
+def remove_volume(work_dir: Path, crs: CRS, provenance: dict[str, Any], item_id: str) -> None:
+    def change(items: list[dict[str, Any]]) -> None:
+        item = items[_index(items, item_id)]
+        item.pop("volume", None)
+        item["updatedAt"] = _now()
+    _change(work_dir, crs, provenance, change)
+
+
 COLUMNS = {
     "id": "TEXT", "name": "TEXT", "note": "TEXT",
     "length_m": "DOUBLE", "surface_length_m": "DOUBLE", "ground_length_m": "DOUBLE",
     "area_m2": "DOUBLE", "surface_area_m2": "DOUBLE", "ground_area_m2": "DOUBLE", "perimeter_m": "DOUBLE",
     "surface_height_m": "DOUBLE", "ground_height_m": "DOUBLE",
+    "volume_surface": "TEXT", "volume_base": "TEXT", "fill_m3": "DOUBLE", "cut_m3": "DOUBLE", "net_m3": "DOUBLE", "volume_uncertainty_m3": "DOUBLE",
     "positions_from": "TEXT", "created": "TEXT", "changed": "TEXT",
 }
 
@@ -241,11 +266,16 @@ def _row(item: dict[str, Any], positions_from: str | None) -> dict[str, Any]:
     """One export row; "surface" is the DSM and "ground" the DTM, as on the map. None where it does not apply or is not known."""
     m = item["measured"]
     of = lambda layer, key: (m.get(layer) or {}).get(key)
+    v = item.get("volume") or {}
+    base = v.get("base")
+    base_text = None if base is None else (base if isinstance(base, str) else f"plane at {base['heightM']} m")
     return {
         "id": item["id"], "name": item["name"], "note": item["note"],
         "length_m": m.get("lengthM"), "surface_length_m": of("dsm", "lengthM"), "ground_length_m": of("dtm", "lengthM"),
         "area_m2": m.get("areaM2"), "surface_area_m2": of("dsm", "areaM2"), "ground_area_m2": of("dtm", "areaM2"), "perimeter_m": m.get("perimeterM"),
         "surface_height_m": of("dsm", "heightM"), "ground_height_m": of("dtm", "heightM"),
+        "volume_surface": v.get("surface"), "volume_base": base_text, "fill_m3": v.get("fillM3"), "cut_m3": v.get("cutM3"), "net_m3": v.get("netM3"),
+        "volume_uncertainty_m3": v.get("uncertaintyM3"),
         "positions_from": positions_from, "created": item["createdAt"], "changed": item["updatedAt"],
     }
 

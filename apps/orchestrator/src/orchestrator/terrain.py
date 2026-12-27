@@ -33,6 +33,7 @@ PROFILE_POINTS = 4000
 AREA_SQUARES = 10**6  # an area's surface is measured on at most this many squares
 MISSING_MAX = 0.01  # with more of it empty, a length or area over the heights is not known
 VOLUME_TOLERANCE_M = 0.05  # a height difference this small is the engine's noise, one 5 cm cell of the DSM
+VERTICAL_ERROR_M = 0.10  # ASSUMED error of one height, not measured: every square could be this far out, all in one direction
 FULL_CELLS = 2500**2  # about 0.2 s and 60 MB for one tile
 _SUN = math.radians(45)  # light from the north-west, 45 degrees up, as gdaldem and QGIS do by default
 
@@ -331,7 +332,7 @@ def surface_volume(surface: Path, base: Path | float, points: list[tuple[float, 
     share = _share(points, top_z.shape, left, top, cell)
     known = ~np.isnan(top_z) & ~np.isnan(low_z)
     if not share[known].sum():
-        return {"fillM3": None, "cutM3": None, "netM3": None, "areaM2": None, "missing": 1.0, "toleranceM3": None, "squareM": cell}
+        return {"fillM3": None, "cutM3": None, "netM3": None, "areaM2": None, "missing": 1.0, "toleranceM3": None, "uncertaintyM3": None, "squareM": cell}
     missing = float(1 - share[known].sum() / share.sum())
     difference = np.where(known, top_z - low_z, 0.0)
     difference[np.abs(difference) < VOLUME_TOLERANCE_M] = 0.0
@@ -340,6 +341,7 @@ def surface_volume(surface: Path, base: Path | float, points: list[tuple[float, 
     cut = float((np.clip(-difference, 0, None) * counted).sum() * cell**2)
     area = flat * counted.sum() / share.sum()
     if missing > MISSING_MAX:
-        return {"fillM3": None, "cutM3": None, "netM3": None, "areaM2": None, "missing": missing, "toleranceM3": None, "squareM": cell}
+        return {"fillM3": None, "cutM3": None, "netM3": None, "areaM2": None, "missing": missing, "toleranceM3": None, "uncertaintyM3": None, "squareM": cell}
     # Every square inside could hide up to the tolerance, in either direction.
-    return {"fillM3": fill, "cutM3": cut, "netM3": fill - cut, "areaM2": float(area), "missing": missing, "toleranceM3": float(VOLUME_TOLERANCE_M * area), "squareM": cell}
+    return {"fillM3": fill, "cutM3": cut, "netM3": fill - cut, "areaM2": float(area), "missing": missing, "toleranceM3": float(VOLUME_TOLERANCE_M * area),
+            "uncertaintyM3": float(VERTICAL_ERROR_M * area), "squareM": cell}

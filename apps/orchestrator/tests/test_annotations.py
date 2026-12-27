@@ -327,3 +327,30 @@ def test_the_service_measures_a_volume_and_keeps_nothing(tmp_path_factory, monke
     assert client.post(url, json={"surface": "dsm", "base": {"type": "layer"}, "points": SQUARE}).status_code == 422
     assert client.post(url, json={"surface": "dsm", "base": {"type": "layer", "layer": "dsm"}, "points": SQUARE}).status_code == 422
     assert client.get(f"/jobs/{job.id}/map/annotations").json() == []
+
+
+def test_a_volume_is_kept_with_its_area_and_goes_into_the_exports(tmp_path):
+    _write(tmp_path, "dsm", _flat(102))
+    area = annotations.add(tmp_path, UTM, FROM, "area", SQUARE)
+    assert "volume" not in area
+    saved = annotations.save_volume(tmp_path, UTM, FROM, area["id"], "dsm", 100.0)
+    assert saved["fillM3"] == pytest.approx(2400) and saved["uncertaintyM3"] == pytest.approx(terrain.VERTICAL_ERROR_M * 1200)
+    kept = annotations.read(tmp_path, UTM)["items"][0]["volume"]
+    assert kept["fillM3"] == pytest.approx(2400) and kept["savedAt"]
+    rows = list(csv.DictReader(io.StringIO(annotations.export(tmp_path, UTM, "measurements.csv").decode("utf-8-sig"))))
+    assert rows[0]["fill_m3"] == "2400.0" and rows[0]["volume_base"] == "plane at 100.0 m" and rows[0]["volume_surface"] == "dsm"
+    con = sqlite3.connect(":memory:")
+    con.deserialize(annotations.export(tmp_path, UTM, "measurements.gpkg"))
+    fill, base = con.execute("SELECT fill_m3, volume_base FROM areas").fetchone()
+    assert fill == pytest.approx(2400) and base == "plane at 100.0 m"
+    annotations.remove_volume(tmp_path, UTM, FROM, area["id"])
+    assert "volume" not in annotations.read(tmp_path, UTM)["items"][0]
+
+
+def test_a_volume_goes_only_on_an_area_and_a_gone_area_is_reported(tmp_path):
+    _write(tmp_path, "dsm", _flat(102))
+    line = annotations.add(tmp_path, UTM, FROM, "line", SQUARE[:2])
+    with pytest.raises(annotations.AnnotationError, match="Only an area"):
+        annotations.save_volume(tmp_path, UTM, FROM, line["id"], "dsm", 100.0)
+    with pytest.raises(KeyError):
+        annotations.save_volume(tmp_path, UTM, FROM, "nope", "dsm", 100.0)
