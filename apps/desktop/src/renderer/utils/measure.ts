@@ -6,7 +6,14 @@ export type Kind = "note" | "line" | "area";
 type Over<Key extends string> = Partial<Record<HeightLayer, (Record<Key, number | null> & { missing?: number }) | null>>;
 /** All in metres. Over a height file, a value is null when more than 1% of the drawing has no heights. */
 export type Measured = { lengthM?: number; areaM2?: number; perimeterM?: number } & Over<"heightM" | "lengthM" | "areaM2">;
-export type Drawing = { id: string; type: Kind; name: string; note: string; points: XY[]; measured: Measured; createdAt: string; updatedAt: string };
+/** A volume between a surface and a base inside an area. Cubic metres; null where more than 1% of the area has no heights. */
+export type Volume = {
+  surface: "dsm" | "dtm";
+  base: string | { heightM: number }; // the other layer's name, or a level plane
+  fillM3: number | null; cutM3: number | null; netM3: number | null; areaM2: number | null;
+  missing: number; toleranceM3: number | null; uncertaintyM3: number | null; squareM: number; savedAt?: string;
+};
+export type Drawing = { id: string; type: Kind; name: string; note: string; points: XY[]; measured: Measured; volume?: Volume | null; createdAt: string; updatedAt: string };
 export type Measurement = { measured: Measured; profile: Profile | null };
 
 export const FEWEST: Record<Kind, number> = { note: 1, line: 2, area: 3 };
@@ -39,3 +46,5 @@ export function measuredRows(type: Kind, m: Measured): [string, string][] {
   }
   return rows;
 }
+
+export const formatVolume = (m3: number) => `${m3.toLocaleString("en-US", { maximumFractionDigits: 1 })} m³`;

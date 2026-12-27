@@ -23,7 +23,7 @@ from rasterio.errors import RasterioError
 from rasterio.warp import transform as reproject
 
 from orchestrator.geomap import GEOGRAPHIC
-from orchestrator.terrain import LAYERS, height_files, line_heights, stored_heights, surface_area
+from orchestrator.terrain import LAYERS, height_files, line_heights, stored_heights, surface_area, surface_volume
 
 ANNOTATIONS_FILE = "annotations.json"
 SCHEMA, SCHEMA_VERSION = "poseye.annotations", 1
@@ -73,18 +73,33 @@ def _signed_area(points: Points) -> float:
     return float((p[:, 0] * q[:, 1] - p[:, 1] * q[:, 0]).sum() / 2)
 
 
-def measure(work_dir: Path, crs: CRS, kind: str, points: Points) -> tuple[dict[str, Any], dict[str, Any] | None]:
-    """The numbers to keep, all in metres, and a line's elevation profile. Raises AnnotationError for a drawing without a clear meaning."""
-    if len(points) < KINDS[kind]:
-        raise AnnotationError("There are too few points.")
-    if len(points) > MAX_POINTS:
-        raise AnnotationError(f"There are more than {MAX_POINTS} points.")
+def _placed(crs: CRS, points: Points) -> None:
+    """Raises AnnotationError unless every point lies where the project's coordinate system can place it."""
     try:
         lon, lat = reproject(crs, GEOGRAPHIC, [p[0] for p in points], [p[1] for p in points])
     except Exception:  # rasterio lets GDAL's own errors through, which have no public class
         lon, lat = [math.inf], [math.inf]
     if not all(map(math.isfinite, (*lon, *lat))):
         raise AnnotationError("A point lies outside the area of the project's coordinate system.")
+
+
+def _outline_area(crs: CRS, points: Points) -> float:
+    """Square metres inside a closed outline on the map. Raises AnnotationError for one that crosses itself or has no area."""
+    if _edges_cross(np.asarray(points) - points[0]):
+        raise AnnotationError("The outline crosses or touches itself.")
+    area = abs(_signed_area(points)) * crs.linear_units_factor[1] ** 2
+    if not area:
+        raise AnnotationError("The corners lie on one line.")
+    return area
+
+
+def measure(work_dir: Path, crs: CRS, kind: str, points: Points) -> tuple[dict[str, Any], dict[str, Any] | None]:
+    """The numbers to keep, all in metres, and a line's elevation profile. Raises AnnotationError for a drawing without a clear meaning."""
+    if len(points) < KINDS[kind]:
+        raise AnnotationError("There are too few points.")
+    if len(points) > MAX_POINTS:
+        raise AnnotationError(f"There are more than {MAX_POINTS} points.")
+    _placed(crs, points)
     ring = points + points[:1] if kind == "area" else points
     if any(a == b for a, b in zip(ring, ring[1:])):
         raise AnnotationError("Two points in a row are at the same place.")
@@ -97,12 +112,39 @@ def measure(work_dir: Path, crs: CRS, kind: str, points: Points) -> tuple[dict[s
     if kind == "line":
         along, profile = line_heights(files, points)
         return {"lengthM": length, **along}, profile
-    if _edges_cross(np.asarray(points) - points[0]):
-        raise AnnotationError("The outline crosses or touches itself.")
-    area = abs(_signed_area(points)) * metres**2
-    if not area:
-        raise AnnotationError("The corners lie on one line.")
+    area = _outline_area(crs, points)
     return {"areaM2": area, "perimeterM": length, **{layer: surface_area(files[layer], points, area) if layer in files else None for layer in LAYERS}}, None
+
+
+def volume(work_dir: Path, crs: CRS, points: Points, surface: str, base: float | str) -> dict[str, Any]:
+    """Fill and cut in cubic metres between a surface layer and a base inside an outline.
+
+    `base` is one height in metres for a level plane, or the name of the other layer, which is the ground under a stockpile.
+    Raises AnnotationError when the outline, a layer or the base cannot give a volume that means something.
+    """
+    if len(points) < KINDS["area"]:
+        raise AnnotationError("An outline needs at least three points.")
+    if len(points) > MAX_POINTS:
+        raise AnnotationError(f"There are more than {MAX_POINTS} points.")
+    _placed(crs, points)
+    if any(a == b for a, b in zip(points + points[:1], points[1:] + points[:1])):
+        raise AnnotationError("Two points in a row are at the same place.")
+    flat = _outline_area(crs, points)
+    files = height_files(work_dir, crs)
+    if surface not in files:
+        raise AnnotationError(f"The {surface.upper()} heights cannot be measured on in this project.")
+    if isinstance(base, str):
+        if base == surface:
+            raise AnnotationError("The base must be a different surface from the one measured.")
+        if base not in files:
+            raise AnnotationError(f"The {base.upper()} heights cannot be measured on in this project.")
+        base_source: float | Path = files[base]
+    else:
+        if not math.isfinite(base):
+            raise AnnotationError("The base height is not a number.")
+        base_source = float(base)
+    found = surface_volume(files[surface], base_source, points, flat)
+    return {"surface": surface, "base": base if isinstance(base, str) else {"heightM": float(base)}, **found}
 
 
 def _now() -> str:
@@ -186,11 +228,36 @@ def remove(work_dir: Path, crs: CRS, provenance: dict[str, Any], item_id: str) -
     _change(work_dir, crs, provenance, lambda items: items.pop(_index(items, item_id)))
 
 
+def save_volume(work_dir: Path, crs: CRS, provenance: dict[str, Any], item_id: str, surface: str, base: float | str) -> dict[str, Any]:
+    """Works out the volume of a saved area against a base and keeps it with the area, replacing any volume it had.
+
+    Raises KeyError when the area is gone and AnnotationError when it is not an area or no volume can be given.
+    """
+    def change(items: list[dict[str, Any]]) -> dict[str, Any]:
+        item = items[_index(items, item_id)]
+        if item["type"] != "area":
+            raise AnnotationError("Only an area can have a volume.")
+        found = volume(work_dir, crs, [tuple(p) for p in item["points"]], surface, base)
+        item["volume"] = {**found, "savedAt": _now()}
+        item["updatedAt"] = _now()
+        return item["volume"]
+    return _change(work_dir, crs, provenance, change)
+
+
+def remove_volume(work_dir: Path, crs: CRS, provenance: dict[str, Any], item_id: str) -> None:
+    def change(items: list[dict[str, Any]]) -> None:
+        item = items[_index(items, item_id)]
+        item.pop("volume", None)
+        item["updatedAt"] = _now()
+    _change(work_dir, crs, provenance, change)
+
+
 COLUMNS = {
     "id": "TEXT", "name": "TEXT", "note": "TEXT",
     "length_m": "DOUBLE", "surface_length_m": "DOUBLE", "ground_length_m": "DOUBLE",
     "area_m2": "DOUBLE", "surface_area_m2": "DOUBLE", "ground_area_m2": "DOUBLE", "perimeter_m": "DOUBLE",
     "surface_height_m": "DOUBLE", "ground_height_m": "DOUBLE",
+    "volume_surface": "TEXT", "volume_base": "TEXT", "fill_m3": "DOUBLE", "cut_m3": "DOUBLE", "net_m3": "DOUBLE", "volume_uncertainty_m3": "DOUBLE",
     "positions_from": "TEXT", "created": "TEXT", "changed": "TEXT",
 }
 
@@ -199,11 +266,16 @@ def _row(item: dict[str, Any], positions_from: str | None) -> dict[str, Any]:
     """One export row; "surface" is the DSM and "ground" the DTM, as on the map. None where it does not apply or is not known."""
     m = item["measured"]
     of = lambda layer, key: (m.get(layer) or {}).get(key)
+    v = item.get("volume") or {}
+    base = v.get("base")
+    base_text = None if base is None else (base if isinstance(base, str) else f"plane at {base['heightM']} m")
     return {
         "id": item["id"], "name": item["name"], "note": item["note"],
         "length_m": m.get("lengthM"), "surface_length_m": of("dsm", "lengthM"), "ground_length_m": of("dtm", "lengthM"),
         "area_m2": m.get("areaM2"), "surface_area_m2": of("dsm", "areaM2"), "ground_area_m2": of("dtm", "areaM2"), "perimeter_m": m.get("perimeterM"),
         "surface_height_m": of("dsm", "heightM"), "ground_height_m": of("dtm", "heightM"),
+        "volume_surface": v.get("surface"), "volume_base": base_text, "fill_m3": v.get("fillM3"), "cut_m3": v.get("cutM3"), "net_m3": v.get("netM3"),
+        "volume_uncertainty_m3": v.get("uncertaintyM3"),
         "positions_from": positions_from, "created": item["createdAt"], "changed": item["updatedAt"],
     }
 

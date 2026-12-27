@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { ApiError, errorText, fetchJson } from "../api";
 import { EXPORTS, headline, measuredRows, type Drawing } from "../utils/measure";
 import Button from "./Button";
+import VolumePanel from "./VolumePanel";
 import { toast } from "./Toast";
 
 type Props = {
@@ -73,6 +74,7 @@ export default function Measurements({ jobId, items, error, openId, basis, onRet
                         </dl>
                       ) : null}
                       {item.type !== "note" && basis && <p className="muted small">{basis}.</p>}
+                      {item.type === "area" && <VolumePanel key={`volume-${item.id}`} jobId={jobId} item={item} onChange={onChange} />}
                       <Description key={item.id} jobId={jobId} item={item} onChange={onChange} />
                       <div><Button variant="danger" onClick={() => onDelete(item)}>Delete</Button></div>
                     </div>

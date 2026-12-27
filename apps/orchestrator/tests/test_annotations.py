@@ -240,3 +240,117 @@ def test_the_service_measures_keeps_and_exports(tmp_path_factory, monkeypatch):
     assert client.delete(f"{url}/annotations/{item['id']}").status_code == 404
     (job.work_dir / "annotations.json").write_text("{", encoding="utf-8")
     assert "damaged" in client.get(f"{url}/annotations").json()["detail"]
+
+
+# Volumes: the surfaces are flat or stepped by known amounts, and the outline covers 40 by 30 m, so every answer is known exactly.
+def _flat(height: float, **kw) -> np.ndarray:
+    return np.full((400, 400), height, dtype=float)
+
+
+def test_fill_above_a_level_plane_is_the_height_times_the_outline(tmp_path):
+    _write(tmp_path, "dsm", _flat(102))
+    found = annotations.volume(tmp_path, UTM, SQUARE, "dsm", 100.0)
+    assert found["fillM3"] == pytest.approx(2 * 1200) and found["cutM3"] == 0 and found["netM3"] == pytest.approx(2400)
+    assert found["areaM2"] == pytest.approx(1200) and found["missing"] == 0 and found["base"] == {"heightM": 100.0}
+
+
+def test_cut_and_fill_are_counted_apart(tmp_path):
+    z = _flat(102)
+    z[:, 80:] = 97  # the outline is split at 40 m from its left edge: 20 m by 30 m on each side
+    _write(tmp_path, "dsm", z)
+    found = annotations.volume(tmp_path, UTM, SQUARE, "dsm", 100.0)
+    assert found["fillM3"] == pytest.approx(2 * 600) and found["cutM3"] == pytest.approx(3 * 600)
+    assert found["netM3"] == pytest.approx(-600)
+
+
+def test_a_stockpile_is_the_surface_above_the_ground_below_it(tmp_path):
+    _write(tmp_path, "dsm", _flat(105))
+    _write(tmp_path, "dtm", _flat(100))
+    assert annotations.volume(tmp_path, UTM, SQUARE, "dsm", "dtm")["fillM3"] == pytest.approx(5 * 1200)
+    cut = annotations.volume(tmp_path, UTM, SQUARE, "dtm", "dsm")
+    assert cut["cutM3"] == pytest.approx(5 * 1200) and cut["fillM3"] == 0
+
+
+def test_a_difference_within_the_tolerance_is_the_engine_noise(tmp_path):
+    _write(tmp_path, "dsm", _flat(100.03))
+    found = annotations.volume(tmp_path, UTM, SQUARE, "dsm", 100.0)
+    assert found["fillM3"] == 0 and found["cutM3"] == 0
+    assert found["toleranceM3"] == pytest.approx(terrain.VOLUME_TOLERANCE_M * 1200)
+
+
+def test_cells_of_different_size_and_offset_line_up(tmp_path):
+    _write(tmp_path, "dsm", _flat(102))
+    dtm = np.full((800, 800), 100.0)
+    _write(tmp_path, "dtm", dtm, transform=from_origin(LEFT + 0.25, TOP - 0.25, 0.25, 0.25))
+    assert annotations.volume(tmp_path, UTM, SQUARE, "dsm", "dtm")["fillM3"] == pytest.approx(2 * 1200, rel=1e-6)
+
+
+def test_a_gap_of_whole_squares_is_counted_and_a_large_one_is_not_known(tmp_path):
+    z = _flat(102)
+    z[80:82, 50:60] = EMPTY  # five whole squares of the outline
+    _write(tmp_path, "dsm", z)
+    found = annotations.volume(tmp_path, UTM, SQUARE, "dsm", 100.0)
+    assert found["missing"] == pytest.approx(5 / 1200) and found["fillM3"] == pytest.approx(2 * 1195)
+    z[90:140, 40:80] = EMPTY  # a sixth of the outline is empty
+    _write(tmp_path, "dsm", z)
+    assert annotations.volume(tmp_path, UTM, SQUARE, "dsm", 100.0)["fillM3"] is None
+
+
+@pytest.mark.parametrize("surface, base, message", [
+    ("dsm", "dsm", "different surface"),
+    ("dsm", "dtm", "DTM"),
+    ("dtm", 100.0, "DTM"),
+    ("dsm", float("nan"), "not a number"),
+    ("dsm", 100.0, "at least three"),
+])
+def test_a_volume_that_cannot_mean_anything_is_refused(tmp_path, surface, base, message):
+    _write(tmp_path, "dsm", _flat(102))
+    points = SQUARE[:2] if message == "at least three" else SQUARE
+    with pytest.raises(annotations.AnnotationError, match=message):
+        annotations.volume(tmp_path, UTM, points, surface, base)
+
+
+def test_the_service_measures_a_volume_and_keeps_nothing(tmp_path_factory, monkeypatch):
+    store = JobStore(tmp_path_factory.mktemp("jobs"))
+    monkeypatch.setattr(main_mod, "store", store)
+    client = TestClient(main_mod.app)
+    job = store.create(tmp_path_factory.mktemp("in") / "video.mp4", name="Pile")
+    _write(job.work_dir, "dsm", _flat(102))
+    geo = job.work_dir / "odm" / "odm_georeferencing"
+    geo.mkdir()
+    (geo / "proj.txt").write_text("+proj=utm +zone=52 +datum=WGS84 +units=m +no_defs", encoding="utf-8")
+    job.stage, job.is_georeferenced = "ready", True
+    url = f"/jobs/{job.id}/map/volume"
+    found = client.post(url, json={"surface": "dsm", "base": {"type": "plane", "heightM": 100}, "points": SQUARE}).json()
+    assert found["fillM3"] == pytest.approx(2400)
+    assert client.post(url, json={"surface": "dsm", "base": {"type": "plane"}, "points": SQUARE}).status_code == 422
+    assert client.post(url, json={"surface": "dsm", "base": {"type": "layer"}, "points": SQUARE}).status_code == 422
+    assert client.post(url, json={"surface": "dsm", "base": {"type": "layer", "layer": "dsm"}, "points": SQUARE}).status_code == 422
+    assert client.get(f"/jobs/{job.id}/map/annotations").json() == []
+
+
+def test_a_volume_is_kept_with_its_area_and_goes_into_the_exports(tmp_path):
+    _write(tmp_path, "dsm", _flat(102))
+    area = annotations.add(tmp_path, UTM, FROM, "area", SQUARE)
+    assert "volume" not in area
+    saved = annotations.save_volume(tmp_path, UTM, FROM, area["id"], "dsm", 100.0)
+    assert saved["fillM3"] == pytest.approx(2400) and saved["uncertaintyM3"] == pytest.approx(terrain.VERTICAL_ERROR_M * 1200)
+    kept = annotations.read(tmp_path, UTM)["items"][0]["volume"]
+    assert kept["fillM3"] == pytest.approx(2400) and kept["savedAt"]
+    rows = list(csv.DictReader(io.StringIO(annotations.export(tmp_path, UTM, "measurements.csv").decode("utf-8-sig"))))
+    assert rows[0]["fill_m3"] == "2400.0" and rows[0]["volume_base"] == "plane at 100.0 m" and rows[0]["volume_surface"] == "dsm"
+    con = sqlite3.connect(":memory:")
+    con.deserialize(annotations.export(tmp_path, UTM, "measurements.gpkg"))
+    fill, base = con.execute("SELECT fill_m3, volume_base FROM areas").fetchone()
+    assert fill == pytest.approx(2400) and base == "plane at 100.0 m"
+    annotations.remove_volume(tmp_path, UTM, FROM, area["id"])
+    assert "volume" not in annotations.read(tmp_path, UTM)["items"][0]
+
+
+def test_a_volume_goes_only_on_an_area_and_a_gone_area_is_reported(tmp_path):
+    _write(tmp_path, "dsm", _flat(102))
+    line = annotations.add(tmp_path, UTM, FROM, "line", SQUARE[:2])
+    with pytest.raises(annotations.AnnotationError, match="Only an area"):
+        annotations.save_volume(tmp_path, UTM, FROM, line["id"], "dsm", 100.0)
+    with pytest.raises(KeyError):
+        annotations.save_volume(tmp_path, UTM, FROM, "nope", "dsm", 100.0)

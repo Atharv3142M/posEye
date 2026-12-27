@@ -66,6 +66,27 @@ Choose **Note**, **Line** or **Area** above the map and click. Enter, a double-c
 - An outline that crosses itself has no clear area and cannot be kept.
 - Points cannot be moved afterwards; delete the drawing and draw it again. Drawings show on the map, not in the 3D view, and running a project again does not copy them.
 
+### Volumes
+
+`POST /jobs/{id}/map/volume` gives the volume between a surface and a base inside an outline. Nothing is saved. The base is either a level plane at a height in metres, or the other layer: the DTM as ground under a DSM stockpile, or the DSM as surface above a DTM excavation.
+
+| Number | What it is |
+| --- | --- |
+| Fill, cut, net | Cubic metres where the surface is above the base, below it, and fill minus cut |
+| Area | The outline's flat area on the map, counted over the squares that have heights |
+| Tolerance | Area times 5 cm. Every square could hide this much in either direction; it is a bound on the engine's noise, not an error estimate |
+| Uncertainty | Area times 14 cm, the **assumed** shared error of one height. It does **not** include the engine's repeatability: on Path5, two identical runs gave 30 m outlines 293 m³ and 2,194 m³ apart in net, against 126 m³ shown (see the test below). It is not measured. It bounds a shared offset (every height wrong by the same amount, in the same direction), not random noise, which averages out over an area. The 14 cm is the measured spread of single 5 cm cells on flat ground (5 to 95 percent), used as a stand-in until a survey gives the real offset |
+| Not known | More than 1% of the outline has no heights in one of the two layers |
+
+- Both layers are read on the same 1 m squares (or larger for a very big outline), so cells of different size or offset in the two files line up.
+- Each square counts by its flat area, not its slope, which is what a cut-and-fill volume means.
+- Height differences under 5 cm count as nothing.
+- A plane base is only as good as the project's height reference. Drone altitude that is not absolute gives heights from the take-off point, so a plane height must come from the same project.
+- A volume can be kept with an area (`POST /jobs/{id}/map/annotations/{item}/volume`, removed with DELETE on the same path). One per area: keeping a new one replaces the old. Its fill, cut, net, uncertainty, surface and base go into every export: `fill_m3`, `cut_m3`, `net_m3`, `volume_uncertainty_m3`, `volume_surface`, `volume_base`.
+- In the app, an area's inspector has a Volume section: choose the surface, the base, work out, then keep or discard.
+- **Engine repeatability test** (Path5, first 14 s, Balanced with DTM, two identical runs): the 60 m square's net differed by 87 m³ (within the 504 m³ shown); a flat 30 m square by 293 m³ and a poor 30 m square by 2,194 m³, both far above the 126 m³ shown. The engine alone changes heights by metres in parts of the overlap; the median is about zero. Until the source of this is known, treat volumes as unreliable on uneven or poorly matched ground.
+- Not done: a survey-grade uncertainty, a cut-and-fill map, comparison between two flights (site history), and any check against surveyed volumes.
+
 ### Export
 
 **Save all as**, below the list:
