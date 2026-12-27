@@ -1118,3 +1118,9 @@ svg {
 #latest-release-panel #release-date { min-height: 1.4em; }
 #latest-release-panel #release-notes-content { min-height: 9.5em; }
 #latest-release-panel #release-downloads { min-height: 8rem; }
+/* Release notes can hold wide code or tables: let them scroll inside the panel instead of widening the page. */
+#latest-release-panel { min-width: 0; }
+#latest-release-panel #release-notes-content pre.code-block { max-width: 100%; overflow-x: auto; }
+#latest-release-panel #release-notes-content table { display: block; max-width: 100%; overflow-x: auto; }
+#latest-release-panel #release-notes-content code { overflow-wrap: anywhere; }
+#latest-release-panel #release-notes-content { min-width: 0; max-width: 100%; overflow-x: auto; }

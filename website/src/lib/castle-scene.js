@@ -114,10 +114,14 @@ export async function createCastleScene(canvas, { maxPixelRatio = 1.5, viewShift
   const scene = new THREE.Scene();
   scene.fog = new THREE.Fog(0x111213, 260, 520);
   // Light: a cool sky fill, a low warm key raking in from the west, and no shadows (the stone is lit by form alone).
-  scene.add(new THREE.HemisphereLight(0xcfd9e6, 0x2a2319, 0.9));
+  scene.add(new THREE.HemisphereLight(0xcfd9e6, 0x3a3226, 1.6));
   const key = new THREE.DirectionalLight(0xffd6a8, 2.6);
   key.position.set(-140, 70, 30);
   scene.add(key);
+  // Cool fill from the opposite side, so shaded walls and grass keep their colour instead of going black.
+  const fill = new THREE.DirectionalLight(0xbfd0e8, 0.9);
+  fill.position.set(120, 50, -40);
+  scene.add(fill);
   const camera = new THREE.PerspectiveCamera(32, 1, 1, 2000);
 
   const draco = new DRACOLoader();

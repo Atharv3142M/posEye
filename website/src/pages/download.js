@@ -1,3 +1,4 @@
+import release from '../data/release.json';
 import { initChrome } from '../lib/chrome.js';
 
 initChrome();
@@ -147,7 +148,7 @@ const RELEASES_CACHE_KEY = 'posEye.releases.v1';
 const RELEASES_TTL_MS = 15 * 60 * 1000;
 
 // Reuse the last answer for 15 minutes and give up after 8 seconds, so a slow or rate-limited
-// GitHub API does not hold the download card in its loading state. Unauthenticated calls are limited per hour.
+// GitHub API does not hold the page. Unauthenticated calls are limited per hour.
 async function fetchReleases() {
   try {
     const cached = JSON.parse(sessionStorage.getItem(RELEASES_CACHE_KEY) || 'null');
@@ -173,88 +174,89 @@ async function fetchReleases() {
   }
 }
 
-async function fetchLatestRelease() {
+// Render one release into the download card. The same code path serves the build-time snapshot
+// and a newer release found in the browser.
+function applyRelease(data) {
   const badgeEl = document.querySelector('#release-badge');
   const titleEl = document.querySelector('#release-title');
   const tagEl = document.querySelector('#release-tag');
   const dateEl = document.querySelector('#release-date');
   const btnExe = document.querySelector('#btn-download-exe');
+  const btnAll = document.querySelector('#btn-download-all');
   const downloadsContainer = document.querySelector('#release-downloads');
   const notesContent = document.querySelector('#release-notes-content');
+  const smartNote = document.querySelector('#smartscreen-note');
 
+  if (titleEl) titleEl.textContent = data.name || data.tag_name || 'posEye Release';
+  if (tagEl) tagEl.textContent = data.tag_name || 'Latest';
+  if (badgeEl) badgeEl.textContent = data.prerelease ? 'Pre-release' : 'Release';
+
+  if (dateEl && data.published_at) {
+    const pubDate = new Date(data.published_at).toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' });
+    dateEl.textContent = `Published on ${pubDate} via GitHub Releases`;
+  }
+
+  if (btnAll && data.html_url) btnAll.href = data.html_url;
+  const exeAsset = (data.assets || []).find((a) => a.name.endsWith('.exe'));
+  const zipAsset = (data.assets || []).find((a) => a.name.endsWith('.zip'));
+  if (exeAsset && btnExe) {
+    btnExe.href = exeAsset.browser_download_url;
+    const sizeStr = formatBytes(exeAsset.size);
+    btnExe.textContent = `Download ${exeAsset.name}${sizeStr ? ` (${sizeStr})` : ''}`;
+  }
+  let zipBtn = document.querySelector('#btn-download-zip');
+  if (zipAsset && downloadsContainer) {
+    if (!zipBtn) {
+      zipBtn = document.createElement('a');
+      zipBtn.id = 'btn-download-zip';
+      zipBtn.className = 'button quiet';
+      zipBtn.target = '_blank';
+      zipBtn.rel = 'noreferrer';
+      downloadsContainer.appendChild(zipBtn);
+    }
+    zipBtn.href = zipAsset.browser_download_url;
+    const zipSize = formatBytes(zipAsset.size);
+    zipBtn.textContent = `Download Portable ${zipAsset.name}${zipSize ? ` (${zipSize})` : ''}`;
+  } else if (zipBtn) {
+    zipBtn.remove();
+  }
+
+  if (notesContent && data.body) notesContent.innerHTML = renderReleaseMarkdown(data.body);
+
+  // The Smart App Control note is shown only for a 1.0.0 or later release, so it never appears before that ships.
+  if (smartNote) smartNote.hidden = !isOneOrLater(data.tag_name);
+}
+
+function isOneOrLater(tag) {
+  const major = parseInt(String(tag || '').replace(/^v/, ''), 10);
+  return Number.isFinite(major) && major >= 1;
+}
+
+// The snapshot is written at build time (scripts/fetch-release.mjs) and rendered before the page is shown.
+const snapshot = release;
+
+applyRelease(snapshot);
+
+// Check GitHub once per visit. Update only when a release is newer than the snapshot. A failed check
+// leaves the snapshot in place, which is what the page showed already.
+async function checkForNewerRelease() {
   try {
-    // /releases/latest skips pre-releases, and every posEye build so far is one.
     const releases = await fetchReleases();
-    const data = releases.find((r) => !r.draft);
-    if (!data) throw new Error('No published release');
-
-    if (titleEl) titleEl.textContent = data.name || data.tag_name || 'posEye Release';
-    if (tagEl) tagEl.textContent = data.tag_name || 'Latest';
-    if (badgeEl) {
-      badgeEl.textContent = data.prerelease ? 'Pre-release' : 'Release';
-    }
-
-    if (dateEl && data.published_at) {
-      const pubDate = new Date(data.published_at).toLocaleDateString('en-US', {
-        month: 'long',
-        day: 'numeric',
-        year: 'numeric',
-      });
-      dateEl.textContent = `Published on ${pubDate} via GitHub Releases`;
-    }
-
-    // Inspect downloadable release assets
-    if (data.assets && Array.isArray(data.assets) && data.assets.length > 0) {
-      const exeAsset = data.assets.find((a) => a.name.endsWith('.exe'));
-      const zipAsset = data.assets.find((a) => a.name.endsWith('.zip'));
-
-      const allBtn = document.querySelector('#btn-download-all');
-      if (allBtn && data.html_url) allBtn.href = data.html_url;
-
-      if (exeAsset && btnExe) {
-        btnExe.href = exeAsset.browser_download_url;
-        const sizeStr = formatBytes(exeAsset.size);
-        btnExe.innerHTML = `Download ${exeAsset.name} ${sizeStr ? `(${sizeStr})` : ''}`;
-      }
-
-      if (zipAsset && downloadsContainer && !document.querySelector('#btn-download-zip')) {
-        const zipBtn = document.createElement('a');
-        zipBtn.id = 'btn-download-zip';
-        zipBtn.className = 'button quiet';
-        zipBtn.href = zipAsset.browser_download_url;
-        zipBtn.target = '_blank';
-        zipBtn.rel = 'noreferrer';
-        const zipSize = formatBytes(zipAsset.size);
-        zipBtn.innerHTML = `Download Portable ${zipAsset.name} ${zipSize ? `(${zipSize})` : ''}`;
-        downloadsContainer.appendChild(zipBtn);
-      }
-    }
-
-    if (notesContent && data.body) {
-      notesContent.innerHTML = renderReleaseMarkdown(data.body);
-    }
+    const latest = releases.find((r) => !r.draft);
+    if (!latest || latest.tag_name === snapshot.tag_name) return;
+    if (!snapshot.published_at || new Date(latest.published_at) <= new Date(snapshot.published_at)) return;
+    applyRelease({
+      tag_name: latest.tag_name,
+      name: latest.name || latest.tag_name,
+      published_at: latest.published_at,
+      html_url: latest.html_url,
+      prerelease: !!latest.prerelease,
+      body: latest.body || '',
+      assets: (latest.assets || []).map((a) => ({ name: a.name, size: a.size, browser_download_url: a.browser_download_url })),
+    });
   } catch (err) {
-    console.warn('[posEye Releases] GitHub API rate limit or offline fallback:', err);
-    // Graceful verified local release fallback
-    if (badgeEl) {
-      badgeEl.textContent = 'Pre-release';
-      badgeEl.style.color = 'var(--accent)';
-    }
-    if (titleEl) titleEl.textContent = 'posEye v0.1.9 (Windows Desktop Release)';
-    if (tagEl) tagEl.textContent = 'v0.1.9';
-    if (dateEl) dateEl.textContent = 'Offline Photogrammetry Pipeline & 3D Viewer';
-    if (notesContent) {
-      notesContent.innerHTML = `
-        <ul style="margin:4px 0;padding-left:18px;">
-          <li><strong>Zero manual steps:</strong> Raw drone MP4/MOV in &rarr; georeferenced 3D model out.</li>
-          <li><strong>Integrated toolchain:</strong> Static FFmpeg + OpenCV Laplacian filter + dHash deduplication.</li>
-          <li><strong>SRT Geotagging:</strong> Extracts DJI &amp; CSV flight logs and embeds WGS 84 GPS tags into EXIF.</li>
-          <li><strong>Engine Container:</strong> OpenDroneMap (NodeODM) running locally in Docker.</li>
-          <li><strong>3D Viewer:</strong> Three.js WebGL orbit/pan/zoom, DoubleSide shaders, and surface distance measurement.</li>
-        </ul>
-      `;
-    }
+    console.warn('[posEye Releases] could not check for a newer release; showing the build-time snapshot:', err);
   }
 }
 
-fetchLatestRelease();
+checkForNewerRelease();

@@ -289,7 +289,7 @@
   }
 
   .hero-foot {
-    grid-template-columns: minmax(0, 1fr);
+    grid-template-columns: minmax(0, 30ch) auto;
     align-items: end;
     column-gap: 48px;
     max-width: none;
