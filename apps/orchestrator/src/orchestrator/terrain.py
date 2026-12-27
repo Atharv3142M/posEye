@@ -33,7 +33,7 @@ PROFILE_POINTS = 4000
 AREA_SQUARES = 10**6  # an area's surface is measured on at most this many squares
 MISSING_MAX = 0.01  # with more of it empty, a length or area over the heights is not known
 VOLUME_TOLERANCE_M = 0.05  # a height difference this small is the engine's noise, one 5 cm cell of the DSM
-VERTICAL_ERROR_M = 0.10  # ASSUMED error of one height, not measured: every square could be this far out, all in one direction
+VERTICAL_ERROR_M = 0.14  # ASSUMED, not measured: a shared offset of every height in one direction. Set to the measured spread of single cells on flat ground (5 to 95 percent, +-14 cm), a stand-in until a survey gives the real offset
 FULL_CELLS = 2500**2  # about 0.2 s and 60 MB for one tile
 _SUN = math.radians(45)  # light from the north-west, 45 degrees up, as gdaldem and QGIS do by default
 

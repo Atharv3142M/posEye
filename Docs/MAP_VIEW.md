@@ -75,7 +75,7 @@ Choose **Note**, **Line** or **Area** above the map and click. Enter, a double-c
 | Fill, cut, net | Cubic metres where the surface is above the base, below it, and fill minus cut |
 | Area | The outline's flat area on the map, counted over the squares that have heights |
 | Tolerance | Area times 5 cm. Every square could hide this much in either direction; it is a bound on the engine's noise, not an error estimate |
-| Uncertainty | Area times 10 cm, the **assumed** error of one height. It is not measured: it says how far the volume could be off if every height were wrong by that much, in the same direction. A check against surveyed heights replaces the assumption |
+| Uncertainty | Area times 14 cm, the **assumed** shared error of one height. It is not measured. It bounds a shared offset (every height wrong by the same amount, in the same direction), not random noise, which averages out over an area. The 14 cm is the measured spread of single 5 cm cells on flat ground (5 to 95 percent), used as a stand-in until a survey gives the real offset |
 | Not known | More than 1% of the outline has no heights in one of the two layers |
 
 - Both layers are read on the same 1 m squares (or larger for a very big outline), so cells of different size or offset in the two files line up.

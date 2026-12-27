@@ -21,7 +21,7 @@ function numbers(v: Volume): [string, string][] {
   if (v.fillM3 == null) return [...rows, ["Not known", `${Math.max(1, Math.round(v.missing * 100))}% of the area has no heights`]];
   rows.push(["Fill (above the base)", formatVolume(v.fillM3)], ["Cut (below the base)", formatVolume(v.cutM3!)], ["Net", formatVolume(v.netM3!)]);
   if (v.areaM2 != null) rows.push(["Area over the heights", formatArea(v.areaM2)]);
-  if (v.uncertaintyM3 != null) rows.push(["Uncertainty", `±${formatVolume(v.uncertaintyM3)}, assuming 10 cm error per height (not measured)`]);
+  if (v.uncertaintyM3 != null) rows.push(["Uncertainty", `±${formatVolume(v.uncertaintyM3)}, assuming 14 cm error per height (not measured)`]);
   return rows;
 }
 
