@@ -15,11 +15,11 @@ type Compared = {
   overlap: { left: number; right: number; bottom: number; top: number };
   overlapM2: number;
   missing: number;
-  change: { thresholdM: number; fillM3: number | null; cutM3: number | null; netM3: number | null; noiseM3: number | null };
+  change: { thresholdM: number; fillM3: number | null; cutM3: number | null; netM3: number | null };
   areas: Area[];
 };
 
-const DEFAULT_THRESHOLD = 0.14;
+const DEFAULT_THRESHOLD = 2; // measured on a repeat pair, see Docs/MAP_VIEW.md, Site history
 const TILE = 256;
 
 /** Lat is the project's north and lng its east, in metres, so that a tile of the file is a square of the map. */
@@ -28,22 +28,49 @@ function flatMap(element: HTMLElement, extent: { left: number; top: number }): L
   return L.map(element, { crs, minZoom: -4, maxZoom: 8, attributionControl: false, zoomSnap: 0.25 });
 }
 
+/** Removes a map once: Leaflet throws if asked again. */
+function drop(maps: Partial<Record<"earlier" | "later" | "change", L.Map>>, name: "earlier" | "later" | "change") {
+  const map = maps[name];
+  if (!map) return;
+  delete maps[name];
+  map.remove();
+}
+
+/** A new map in its own holder, so a removed map never leaves its container claimed by Leaflet. */
+function mount(element: HTMLElement, extent: { left: number; top: number }): L.Map {
+  const holder = document.createElement("div");
+  holder.style.height = "100%";
+  element.replaceChildren(holder);
+  return flatMap(holder, extent);
+}
+
 /** Heights of one file, one tile of 256 pixels at a time, in the colours of the legend. */
 function heightTiles(jobId: string, data: MapData, opacity: number): L.GridLayer {
   const area = data.heights.dsm;
   const layer = L.gridLayer({ tileSize: TILE, opacity, minZoom: -4, maxZoom: 8, noWrap: true, bounds: area ? L.latLngBounds([area.bottom, area.left], [area.top, area.right]) : undefined });
-  layer.createTile = (coords: L.Coords, done: L.DoneCallback) => {
-    const tile = document.createElement("img");
-    const metres = TILE / 2 ** coords.z;
-    const left = (area?.left ?? 0) + coords.x * metres;
-    const top = (area?.top ?? 0) - coords.y * metres;
-    const query = new URLSearchParams({ left: String(left), top: String(top), width: String(metres), height: String(metres), low: String(data.heights.low), high: String(data.heights.high), interval: "1" });
-    tile.onload = () => done(undefined, tile);
-    tile.onerror = () => done(new Error("tile"), tile);
-    tile.src = `${apiBaseSync()}/jobs/${jobId}/map/heights/dsm/height?${query}`;
-    return tile;
-  };
-  return layer;
+  // A tile is one request for the heights of its square, drawn in the legend's colours.
+  return Object.assign(layer, {
+    createTile(coords: L.Coords, done: L.DoneCallback) {
+      const tile = document.createElement("img");
+      const metres = TILE / 2 ** coords.z;
+      const left = (area?.left ?? 0) + coords.x * metres;
+      const top = (area?.top ?? 0) - coords.y * metres;
+      const query = new URLSearchParams({ left: String(left), top: String(top), width: String(metres), height: String(metres), low: String(data.heights.low), high: String(data.heights.high), interval: "1" });
+      tile.onload = () => done(undefined, tile);
+      tile.onerror = () => done(new Error("tile"), tile);
+      tile.src = `${apiBaseSync()}/jobs/${jobId}/map/heights/dsm/height?${query}`;
+      return tile;
+    },
+  });
+}
+
+/** The service answers a refusal as {"detail": "..."}; the sentence is what the person needs to read. */
+function refusalText(body: string): string {
+  try {
+    return (JSON.parse(body) as { detail?: string }).detail ?? body;
+  } catch {
+    return body;
+  }
 }
 
 function volumeText(value: number | null): string {
@@ -53,7 +80,8 @@ function volumeText(value: number | null): string {
 export default function Compare() {
   const { id = "" } = useParams();
   const navigate = useNavigate();
-  const [jobs, setJobs] = useState<Job[]>([]);
+  const [names, setNames] = useState<Record<string, string>>({});
+  const [others, setOthers] = useState<Job[]>([]);
   const [other, setOther] = useState("");
   const [threshold, setThreshold] = useState(DEFAULT_THRESHOLD);
   const [shown, setShown] = useState(DEFAULT_THRESHOLD);
@@ -66,9 +94,10 @@ export default function Compare() {
 
   useEffect(() => {
     fetchJson<Job[]>("/jobs").then((all) => {
-      const others = all.filter((j) => j.id !== id && j.isGeoreferenced && j.stage === "ready");
-      setJobs(others);
-      setOther((current) => current || others[0]?.id || "");
+      setNames(Object.fromEntries(all.map((j) => [j.id, j.name])));
+      const candidates = all.filter((j) => j.id !== id && j.isGeoreferenced && j.stage === "ready").sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+      setOthers(candidates);
+      setOther((current) => current || candidates[0]?.id || "");
     }).catch((err) => setFailure(errorText(err)));
   }, [id]);
 
@@ -93,81 +122,90 @@ export default function Compare() {
       .then(setResult)
       .catch((err) => {
         setResult(null);
-        if (err instanceof ApiError && err.status === 409) setRefusal(err.message);
+        if (err instanceof ApiError && err.status === 409) setRefusal(refusalText(err.message));
         else setFailure(errorText(err));
       });
   }, [id, other, shown]);
 
+  // Each map follows the others: a pan or zoom in one moves the rest, so one place stays in one place on every map.
+  const follow = (name: keyof typeof leaflet.current, map: L.Map) => {
+    map.on("moveend", () => {
+      for (const [other2, mapOther] of Object.entries(leaflet.current)) {
+        if (other2 !== name && mapOther) mapOther.setView(map.getCenter(), map.getZoom(), { animate: false });
+      }
+    });
+  };
+
+  // The two surfaces, drawn as they are in their own projects.
+  useEffect(() => {
+    if (!maps) return;
+    for (const name of ["earlier", "later"] as const) {
+      const element = boxes.current[name];
+      const data = name === "earlier" ? maps.earlier : maps.later;
+      const area = data.heights.dsm;
+      if (!element || !area) continue;
+      drop(leaflet.current, name);
+      const map = mount(element, { left: area.left, top: area.top });
+      heightTiles(name === "earlier" ? id : other, data, 1).addTo(map);
+      map.fitBounds(L.latLngBounds([area.bottom, area.left], [area.top, area.right]), { padding: [8, 8] });
+      leaflet.current[name] = map;
+      follow(name, map);
+    }
+    return () => { drop(leaflet.current, "earlier"); drop(leaflet.current, "later"); };
+  }, [maps, id, other]);
+
+  // The change between them, red and blue, over the overlap.
   useEffect(() => {
     if (!maps || !result) return;
-    const names = ["earlier", "later", "change"] as const;
-    const extent = { left: result.overlap.left, top: result.overlap.top };
-    const areaOf = maps.earlier.heights.dsm;
-    const bounds = L.latLngBounds([result.overlap.bottom, result.overlap.left], [result.overlap.top, result.overlap.right]);
-    const made = names.map((name) => {
-      const element = boxes.current[name];
-      if (!element) return null;
-      element.innerHTML = "";
-      const map = flatMap(element, extent);
-      leaflet.current[name]?.remove();
-      leaflet.current[name] = map;
-      if (name === "change") {
-        heightTiles(other, maps.later, 0.35).addTo(map);
-        L.imageOverlay(`${apiBaseSync()}/jobs/${id}/compare/${other}/change.png?threshold=${shown}`, bounds, { interactive: false }).addTo(map);
-      } else {
-        heightTiles(name === "earlier" ? id : other, name === "earlier" ? maps.earlier : maps.later, 1).addTo(map);
-      }
-      map.fitBounds(bounds, { padding: [8, 8] });
-      return map;
-    });
-    // Panning or zooming one moves the others too, so the same place stays in the same place on all three.
-    const pairs = names.map((name, i) => [name, made[i]] as const).filter((pair): pair is readonly [typeof names[number], L.Map] => Boolean(pair[1]));
-    const handlers = pairs.map(([name, map]) => {
-      const follow = () => pairs.forEach(([other2, mapOther]) => { if (other2 !== name) mapOther.setView(map.getCenter(), map.getZoom(), { animate: false }); });
-      map.on("moveend", follow);
-      return () => map.off("moveend", follow);
-    });
-    void areaOf;
-    return () => handlers.forEach((off) => off());
+    const element = boxes.current.change;
+    if (!element) return;
+    drop(leaflet.current, "change");
+    const { overlap } = result;
+    const map = mount(element, { left: overlap.left, top: overlap.top });
+    heightTiles(other, maps.later, 0.35).addTo(map);
+    const bounds = L.latLngBounds([overlap.bottom, overlap.left], [overlap.top, overlap.right]);
+    L.imageOverlay(`${apiBaseSync()}/jobs/${id}/compare/${other}/change.png?threshold=${shown}`, bounds, { interactive: false }).addTo(map);
+    map.fitBounds(bounds, { padding: [8, 8] });
+    leaflet.current.change = map;
+    follow("change", map);
+    return () => { drop(leaflet.current, "change"); };
   }, [maps, result, id, other, shown]);
 
-  const later = jobs.find((j) => j.id === other);
-
   return (
-    <main className="compare-page" style={{ display: "grid", gap: 12, padding: 16, height: "100vh", boxSizing: "border-box", gridTemplateRows: "auto auto 1fr auto" }}>
+    <main style={{ display: "flex", flexDirection: "column", gap: 12, padding: 16, height: "100vh", width: "100%", boxSizing: "border-box" }}>
       <header style={{ display: "flex", gap: 12, alignItems: "center", flexWrap: "wrap" }}>
         <Button variant="ghost" onClick={() => navigate(`/viewer/${id}`)}>Back to project</Button>
         <strong>Compare repeat flights</strong>
         <label>
           Later project{" "}
-          <select value={other} onChange={(e) => setOther(e.target.value)} disabled={!jobs.length}>
-            {jobs.map((j) => <option key={j.id} value={j.id}>{j.name}</option>)}
+          <select value={other} onChange={(e) => setOther(e.target.value)} disabled={!others.length}>
+            {others.map((j) => <option key={j.id} value={j.id}>{j.name}</option>)}
           </select>
         </label>
         <label>
           Change shown from{" "}
-          <input type="range" min={0.05} max={1} step={0.01} value={threshold} onChange={(e) => setThreshold(Number(e.target.value))} />{" "}
-          <output>{threshold.toFixed(2)} m</output>
+          <input type="range" min={0.1} max={5} step={0.1} value={threshold} onChange={(e) => setThreshold(Number(e.target.value))} />{" "}
+          <output>{threshold.toFixed(1)} m</output>
         </label>
-        {result && <span>Line-up: {result.alignment.offsetM.every((v) => v === 0) ? "checked, no shift" : "shifted"} (residual {result.alignment.residualM.toFixed(2)} m)</span>}
+        {result && <span>Line-up: {result.alignment.offsetM.every((v) => v === 0) ? "checked, no shift" : "shifted"}, the surfaces differ by {result.alignment.residualM.toFixed(2)} m rms</span>}
       </header>
 
-      {refusal && <p role="alert" style={{ color: "#8a1c1c" }}>These two flights cannot be compared: {refusal}</p>}
-      {failure && <p role="alert" style={{ color: "#8a1c1c" }}>{failure}</p>}
-      {!jobs.length && !failure && <p>Finish a second project of the same site to compare with. Test projects: see scripts/history/make_test_projects.py.</p>}
+      {refusal && <p role="alert" style={{ color: "#8a1c1c", margin: 0 }}>These two flights cannot be compared: {refusal}</p>}
+      {failure && <p role="alert" style={{ color: "#8a1c1c", margin: 0 }}>{failure}</p>}
+      {!others.length && !failure && <p style={{ margin: 0 }}>Finish a second project of the same site to compare with. To try it, see scripts/history/make_test_projects.py.</p>}
 
-      <section style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 8, minHeight: 0 }}>
-        <figure style={{ margin: 0, minHeight: 0 }}><figcaption>Earlier: {/* name */}<strong>{maps ? "" : "loading"}</strong></figcaption><div ref={(el) => { boxes.current.earlier = el; }} style={{ height: "100%", minHeight: 300, background: "#f4f4f2" }} /></figure>
-        <figure style={{ margin: 0, minHeight: 0 }}><figcaption>Later: {later?.name ?? ""}</figcaption><div ref={(el) => { boxes.current.later = el; }} style={{ height: "100%", minHeight: 300, background: "#f4f4f2" }} /></figure>
-        <figure style={{ margin: 0, minHeight: 0 }}><figcaption>Change, red rose, blue fell, clear under {shown.toFixed(2)} m</figcaption><div ref={(el) => { boxes.current.change = el; }} style={{ height: "100%", minHeight: 300, background: "#f4f4f2" }} /></figure>
+      <section style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 8, flex: 1, minHeight: 360 }}>
+        <figure style={{ margin: 0, minHeight: 0, display: "flex", flexDirection: "column" }}><figcaption>Earlier: {names[id] ?? ""}</figcaption><div ref={(el) => { boxes.current.earlier = el; }} style={{ flex: 1, minHeight: 320, background: "#f4f4f2" }} /></figure>
+        <figure style={{ margin: 0, minHeight: 0, display: "flex", flexDirection: "column" }}><figcaption>Later: {names[other] ?? ""}</figcaption><div ref={(el) => { boxes.current.later = el; }} style={{ flex: 1, minHeight: 320, background: "#f4f4f2" }} /></figure>
+        <figure style={{ margin: 0, minHeight: 0, display: "flex", flexDirection: "column" }}><figcaption>Change: red rose, blue fell, clear under {shown.toFixed(1)} m</figcaption><div ref={(el) => { boxes.current.change = el; }} style={{ flex: 1, minHeight: 320, background: "#f4f4f2" }} /></figure>
       </section>
 
       <section aria-label="Volumes">
         {result && (
           <>
-            <p>
+            <p style={{ margin: 0 }}>
               Whole overlap, {Math.round(result.overlapM2).toLocaleString()} m²: fill {volumeText(result.change.fillM3)}, cut {volumeText(result.change.cutM3)}, net {volumeText(result.change.netM3)}.
-              Changes under {result.change.thresholdM.toFixed(2)} m are not counted; up to {volumeText(result.change.noiseM3)} could hide below that.
+              Height changes under {result.change.thresholdM.toFixed(1)} m are not counted. Water and vegetation can differ from one run to the next by more than that, so read the change over them with care.
             </p>
             {result.areas.length > 0 && (
               <table>

@@ -193,6 +193,7 @@ export default function Viewer() {
 }
 
 function ProjectViewer({ id }: { id: string }) {
+  const navigate = useNavigate();
   const nav = useNavigate();
   const { job, error, refresh } = useProject(id);
   const [measuring, setMeasuring] = useState(false);
@@ -391,6 +392,7 @@ function ProjectViewer({ id }: { id: string }) {
           <button type="button" aria-pressed={!onMap} onClick={() => setView("3d")}>3D</button>
           <button type="button" disabled={!job?.isGeoreferenced} title={job && !job.isGeoreferenced ? "This project has no position on Earth" : undefined} aria-pressed={onMap} onClick={() => setView("map")}>Map</button>
         </div>
+        {job?.isGeoreferenced && <Button variant="ghost" onClick={() => navigate(`/compare/${id}`)}>Compare</Button>}
         {!onMap && <div className="segmented" role="group" aria-label="Pointer tool">
           <button type="button" disabled={!ready} aria-pressed={!measuring} onClick={() => setMeasuring(false)}>Orbit</button>
           <button type="button" disabled={!ready} aria-pressed={measuring} onClick={() => setMeasuring(true)}>Measure</button>

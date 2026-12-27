@@ -2,11 +2,12 @@
 
 python make_test_projects.py <jobs folder>
 
-Writes "Test site June" and "Test site September" (a 20 m stockpile added between them) and "Test site other CRS"
+Writes "Test site June" and "Test site September" (a 20 m stockpile, 3 m high, added between them) and "Test site other CRS"
 (EPSG:32633, which the comparison must refuse). The heights are synthetic and are not a reconstruction of any real place.
 """
 import json
 import sys
+import time
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -36,6 +37,12 @@ def project(root: Path, name: str, heights: np.ndarray, crs: CRS, left: float = 
     with rasterio.open(work / "odm" / "odm_dem" / "dsm.tif", "w", driver="GTiff", height=ROWS, width=COLUMNS, count=1, dtype="float32",
                        crs=crs, transform=from_origin(left, TOP, CELL, CELL), nodata=-9999.0) as dst:
         dst.write(heights.astype("float32"), 1)
+    # A plain grey orthophoto over the same square, so that the project has a map to show.
+    (work / "odm" / "odm_orthophoto").mkdir(parents=True, exist_ok=True)
+    grey = np.clip((heights - 95) / 15 * 255, 0, 255).astype("uint8")
+    with rasterio.open(work / "odm" / "odm_orthophoto" / "odm_orthophoto.tif", "w", driver="GTiff", height=ROWS, width=COLUMNS, count=3,
+                       dtype="uint8", crs=crs, transform=from_origin(left, TOP, CELL, CELL)) as dst:
+        dst.write(np.stack([grey, grey, grey]))
     (work / "job.json").write_text(json.dumps({
         "id": job_id, "name": name, "description": "Synthetic heights for trying site history.", "stage": "ready", "percent": 100,
         "message": "Model ready", "isGeoreferenced": True, "createdAt": now, "updatedAt": now, "completedAt": now,
@@ -50,9 +57,11 @@ def main(jobs: Path) -> None:
     x, y = LEFT + columns * CELL, TOP - rows * CELL
     june = ground(x, y)
     september = june.copy()
-    september[(np.abs(x - (LEFT + 100)) < 10) & (np.abs(y - (TOP - 75)) < 10)] += 1.0  # the stockpile
+    september[(np.abs(x - (LEFT + 100)) < 10) & (np.abs(y - (TOP - 75)) < 10)] += 3.0  # the stockpile, 3 m high
     june_work = project(jobs, "Test site June", june, CRS.from_epsg(32652))
+    time.sleep(1.1)  # the projects list in creation order
     project(jobs, "Test site September", september, CRS.from_epsg(32652))
+    time.sleep(1.1)
     project(jobs, "Test site other CRS", june, CRS.from_epsg(32633))
     # An outline around the stockpile, saved in the earlier project so that its volume shows in the comparison.
     square = [(LEFT + 80, TOP - 55), (LEFT + 120, TOP - 55), (LEFT + 120, TOP - 95), (LEFT + 80, TOP - 95)]

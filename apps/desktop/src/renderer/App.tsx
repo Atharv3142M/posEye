@@ -6,6 +6,7 @@ import NewProject from "./pages/NewProject";
 import Processing from "./pages/Processing";
 import ProjectsList from "./pages/ProjectsList";
 import Settings from "./pages/Settings";
+import Compare from "./pages/Compare";
 import Viewer from "./pages/Viewer";
 
 export default function App() {
@@ -15,6 +16,7 @@ export default function App() {
       <div className="app-shell">
         <Routes>
           <Route path="/viewer/:id" element={<Viewer />} />
+          <Route path="/compare/:id" element={<Compare />} />
           <Route
             path="*"
             element={
