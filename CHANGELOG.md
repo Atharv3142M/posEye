@@ -9,9 +9,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.0.0] - 2026-12-27
+
+First stable release. See [release notes](Docs/RELEASE_NOTES_v1.0.0.md) and [release plan](Docs/RELEASE_PLAN_1.0.md). Unsigned. The clean Windows 11 install test was waived by the owner and has not been run. Changes from 1.0.0-rc.1 are the version number and the notes; see the entries below for the content.
+
 ## [1.0.0-rc.1] - not released
 
-Release candidate for testing. See [release notes](Docs/RELEASE_NOTES_v1.0.0-rc.1.md) and [open gates](Docs/RELEASE_PLAN_1.0.md).
+Release candidate for testing. See the 1.0.0 [release notes](Docs/RELEASE_NOTES_v1.0.0.md) for the same content.
 
 ### Fixed
 - **The LAZ export could be one small preview tile instead of the full point cloud.** On a real flight it held 41,906 of 6,240,239 points. The code was the same in every earlier version. Export again from a finished project to get the whole cloud.

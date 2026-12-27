@@ -51,7 +51,7 @@ from orchestrator.system import jobs_root, system_diagnostics_report, system_sta
 
 
 
-ORCHESTRATOR_VERSION = "1.0.0-rc.1"
+ORCHESTRATOR_VERSION = "1.0.0"
 
 
 

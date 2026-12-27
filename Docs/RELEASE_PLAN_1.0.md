@@ -23,11 +23,11 @@ The stable path is video + matching SRT → input checks → local reconstructio
 
 Treat all data loss, security/privacy issues, unusable default paths and repeated wrong output/scale as P0. Assign a named owner and independent verifier to every blocker. Triage other findings instead of promising zero bugs. Record explicit decision and workaround for any P1 exception; do not waive P0s.
 
-## Execution record: 1.0.0-rc.1
+## Execution record: 1.0.0
 
 This file is the only release tracker. Update this section instead of adding status documents. Last updated 2026-12-27.
 
-**Decision: not ready for a public stable release.** Suitable for internal testing.
+**Decision, 2026-12-27: owner chose to ship 1.0.0 now.** His words: "ship the v1.0.0 if there are any issues later on we will fix those in upcoming versions and move ahead". The clean Windows 11 test (P0-02, [issue 13](https://github.com/Atharv3142M/posEye/issues/13)) is **waived by the owner, not passed**. Unsigned, as decided on 2026-12-27 ([issue 15](https://github.com/Atharv3142M/posEye/issues/15)). The Smart App Control warning is in the release notes. Gate states below are as they stood on 2026-12-26, before this decision.
 
 Test PC: Windows 11 Home 10.0.26200, 16 threads, 48 GB RAM (23 GB available to Docker), Intel UHD 730, Docker 29.10.1. It is a developer PC, **not** a clean install.
 
