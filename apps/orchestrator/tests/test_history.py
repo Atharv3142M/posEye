@@ -24,8 +24,9 @@ PROVENANCE = {"savedBy": "test", "project": {"id": "t", "name": "t"}, "inputs": 
 
 
 def _ground(x, y):
-    """Rolling ground with features of several sizes, so that a shifted copy does not look the same."""
-    return 100 + 3 * np.sin(x / 7.0) + 2 * np.cos(y / 5.0) + 0.5 * np.sin(x / 2.3 + y / 3.1)
+    """Gentle rolling ground with features of several sizes, so that a shifted copy does not look the same.
+    Its slope stays under STEEP_M_PER_M, so the ground is measured; steep ground has its own tests."""
+    return 100 + 0.7 * np.sin(x / 7.0) + 0.6 * np.cos(y / 5.0) + 0.15 * np.sin(x / 2.3 + y / 3.1)
 
 
 def _project(root: Path, z: np.ndarray, *, left=LEFT, top=TOP, cell=CELL, crs=UTM, name="dsm.tif") -> Path:
@@ -154,7 +155,8 @@ def test_the_heatmap_is_red_where_it_rose_and_clear_where_it_did_not(tmp_path):
     rows, columns = np.nonzero(pixels[..., 3] == 255)
     assert rows.size and (pixels[rows, columns, 0] > pixels[rows, columns, 2]).all(), "the stockpile is red"
     assert pixels.shape[:2] == (ROWS * CELL, COLUMNS * CELL), "one pixel per metre, the square the change is measured on"
-    assert pixels[0, 0, 3] == 110 and tuple(pixels[0, 0, :3]) == (150, 150, 150), "unchanged ground is grey: indeterminate, not proof of no change"
+    assert tuple(pixels[50, 50, :3]) == (150, 150, 150) and pixels[50, 50, 3] == 110, "unchanged ground is grey: indeterminate, not proof of no change"
+    assert tuple(pixels[0, 0, :3]) == (225, 190, 90), "the edge of the overlap is not measured, so it is amber"
 
 
 FIXTURES = Path(__file__).parent / "fixtures" / "history"
@@ -165,11 +167,14 @@ def test_dry_ground_of_a_repeat_flight_is_not_shown_as_changed():
     at 14 cm about 13% of it would be painted, which is why the default is 2 m. See tests/fixtures/history/README.md."""
     found = history.compare(FIXTURES / "run-a", FIXTURES / "run-b")
     assert found["change"]["thresholdM"] == history.THRESHOLD_M == 2.0
-    assert abs(found["change"]["netM3"]) < 10 and found["change"]["fillM3"] < 10 and found["change"]["cutM3"] < 10
+    assert found["change"]["volumes"] == "withheld", "this ground is steep and rough, so its volumes are not known"
+    assert (found["cells"]["raisedM2"] + found["cells"]["loweredM2"]) / found["overlapM2"] < 0.01
     pixels = np.asarray(Image.open(io.BytesIO(history.heatmap(FIXTURES / "run-a", FIXTURES / "run-b"))))
     assert np.mean(pixels[..., 3] == 255) < 0.01, "no dry-ground cell is painted as a change"
-    assert np.mean(pixels[..., 3] == 110) > 0.9, "the rest is indeterminate"
-    assert history.compare(FIXTURES / "run-a", FIXTURES / "run-b", 0.14)["change"]["fillM3"] > 10, "at 14 cm the same ground reads as changed"
+    assert np.mean(pixels[..., 3] == 110) > 0.9, "the rest is grey (indeterminate) or amber (not measured)"
+    at_14 = history.compare(FIXTURES / "run-a", FIXTURES / "run-b", 0.14)["cells"]
+    at_2 = history.compare(FIXTURES / "run-a", FIXTURES / "run-b")["cells"]
+    assert at_14["raisedM2"] + at_14["loweredM2"] > at_2["raisedM2"] + at_2["loweredM2"], "a smaller threshold reads more of the same ground as changed"
 
 
 def test_a_height_offset_between_flights_is_reported_and_volumes_withheld(tmp_path):
@@ -232,7 +237,8 @@ def test_identical_surfaces_are_indeterminate_not_unchanged(tmp_path):
     before, after = _pair(tmp_path, z, z.copy())
     found = history.compare(before, after)
     cells = found["cells"]
-    assert cells["indeterminateM2"] == pytest.approx(found["overlapM2"]), "every known cell is under the threshold"
+    assert cells["indeterminateM2"] + cells["notMeasuredM2"] == pytest.approx(found["overlapM2"]), "every known cell is under the threshold or not measured"
+    assert cells["notMeasuredM2"] < 0.1 * found["overlapM2"], "only the edge of the overlap is not measured"
     assert cells["raisedM2"] == 0 and cells["loweredM2"] == 0 and cells["unknownM2"] == 0
 
 
@@ -241,7 +247,7 @@ def test_noise_under_the_threshold_is_counted_as_indeterminate(tmp_path):
     z = _surface()
     before, after = _pair(tmp_path, z, z + rng.normal(0, 0.05, z.shape))
     found = history.compare(before, after)
-    assert found["cells"]["indeterminateM2"] == pytest.approx(found["overlapM2"])
+    assert found["cells"]["indeterminateM2"] + found["cells"]["notMeasuredM2"] == pytest.approx(found["overlapM2"])
     assert found["cells"]["raisedM2"] == 0 and found["cells"]["loweredM2"] == 0
 
 
@@ -253,7 +259,7 @@ def test_a_stockpile_is_counted_as_raised_and_not_indeterminate(tmp_path):
     before, after = _pair(tmp_path, z, raised)
     found = history.compare(before, after)
     assert found["cells"]["raisedM2"] == pytest.approx(400.0)
-    assert found["cells"]["indeterminateM2"] == pytest.approx(found["overlapM2"] - 400.0)
+    assert found["cells"]["indeterminateM2"] + found["cells"]["notMeasuredM2"] == pytest.approx(found["overlapM2"] - 400.0)
 
 
 def test_missing_heights_withhold_volumes_and_the_change_raster(tmp_path):
@@ -298,7 +304,7 @@ def test_the_change_raster_is_a_georeferenced_geotiff_with_its_classes(tmp_path)
         assert src.tags()["dsmSha256Before"] == hashlib.sha256((before / "odm" / "odm_dem" / "dsm.tif").read_bytes()).hexdigest()
         change, cls = src.read(1), src.read(2)
     assert change.max() == pytest.approx(3.0, abs=1e-3)
-    assert set(np.unique(cls)) == {1, 2}, "indeterminate and raised, nothing unknown"
+    assert set(np.unique(cls)) == {1, 2, 4}, "indeterminate, raised and not measured at the edge; nothing unknown"
     assert (cls == 2).sum() == 400, "a 20 m by 20 m stockpile on 1 m squares"
 
 
@@ -345,15 +351,21 @@ def test_a_series_gives_each_step_and_each_against_the_first(tmp_path):
     assert cumulative["netM3"] == pytest.approx(900.0, rel=0.03), "1200 added and 300 cut since the first project"
 
 
+def _rugged(x, y):
+    """Ground with relief enough for a sideways line-up to be checked: a shift of a metre changes the heights clearly."""
+    return 100 + 3 * np.sin(x / 7.0) + 2 * np.cos(y / 5.0) + 0.5 * np.sin(x / 2.3 + y / 3.1)
+
+
 def test_a_series_refuses_the_step_that_does_not_line_up_and_keeps_the_others(tmp_path):
-    base = _surface()
-    raised = _stockpile(base, 3.0)
     x, y = _grid()
-    moved = _surface(left=LEFT + 6.0)  # the third flight is registered 6 m away on the ground
+    base = _rugged(x, y)
+    raised = base.copy()
+    raised[(np.abs(x - (LEFT + 100)) < 10) & (np.abs(y - (TOP - 75)) < 10)] += 3.0
+    moved = _rugged(*_grid(left=LEFT + 6.0))  # the third flight is registered 6 m away on the ground, beyond the 1 m search
     works = [_project(tmp_path / f"p{i}", z) for i, z in enumerate((base, raised, moved))]
     found = history.series(works)
     assert found["steps"][0]["refused"] is None
-    assert "does not line up" in found["steps"][1]["refused"]
+    assert "beyond the search" in found["steps"][1]["refused"]
     assert found["sinceFirst"][1]["refused"] is not None
 
 
@@ -361,3 +373,44 @@ def test_a_series_needs_two_projects(tmp_path):
     work = _project(tmp_path / "p0", _surface())
     with pytest.raises(history.HistoryError, match="at least two"):
         history.series([work])
+
+
+def test_steep_rough_ground_is_not_measured_and_its_volumes_are_withheld(tmp_path):
+    x, y = _grid()
+    rugged = _rugged(x, y)  # slopes of about 0.4 m per m: over the steep limit everywhere
+    rng = np.random.default_rng(3)
+    before, after = _pair(tmp_path, rugged, rugged + rng.normal(0, 0.05, rugged.shape))
+    found = history.compare(before, after)
+    assert found["cells"]["notMeasuredM2"] > 0.9 * found["overlapM2"]
+    assert found["cells"]["raisedM2"] + found["cells"]["loweredM2"] == 0, "no change is stated on ground that cannot be measured"
+    assert found["change"]["volumes"] == "withheld" and "not measured" in found["change"]["withheldReason"]
+
+
+def test_a_stable_ground_check_that_fails_makes_the_result_provisional(tmp_path):
+    z = np.full((ROWS, COLUMNS), 100.0)  # level ground, so the check has cells to judge
+    flat = z.copy()
+    x, y = _grid()
+    rng = np.random.default_rng(4)
+    blocks = rng.random((ROWS // 2, COLUMNS // 2)) < 0.05  # 5% of 1 m squares jump 3 m on ground that should not change
+    flat[np.kron(blocks, np.ones((2, 2), bool))] += 3.0
+    before, after = _pair(tmp_path, z, flat)
+    found = history.compare(before, after)
+    assert found["provisional"] is True
+    assert {c["name"]: c["status"] for c in found["validation"]}["stableGround"] == "check"
+
+
+def test_a_stable_ground_check_that_passes_is_not_provisional(tmp_path):
+    z = np.full((ROWS, COLUMNS), 100.0)
+    before, after = _pair(tmp_path, z, z.copy())
+    found = history.compare(before, after)
+    assert found["provisional"] is False
+    assert {c["name"]: c["status"] for c in found["validation"]}["stableGround"] == "ok"
+
+
+def test_without_enough_level_ground_the_stable_check_cannot_pass(tmp_path):
+    x, y = _grid()
+    z = _rugged(x, y)  # steep and rough everywhere: no ground is level enough to judge
+    before, after = _pair(tmp_path, z, z.copy())
+    found = history.compare(before, after)
+    assert found["provisional"] is True
+    assert {c["name"]: c["status"] for c in found["validation"]}["stableGround"] == "check"
