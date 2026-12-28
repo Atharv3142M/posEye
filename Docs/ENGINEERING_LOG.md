@@ -267,6 +267,16 @@ Supported hardware: Windows 11 x64 with Docker Desktop and WSL2. Windows 10 and 
 
 ---
 
+## 2026-12-28, section 7 height check and section 9 harness (camera heights)
+
+- **Branch:** `claude/project-thread-9q7o5x` from `origin/main` at `75d9e54`.
+- **What was added:** `scripts/benchmark/heights/`: `score_heights.py` (solved camera height minus SRT GPS altitude, per run, machine-readable JSON), a dataset manifest format, `manifest-path5-existing.json` (23 saved Path5 solves), unit tests (3, passing), and a README.
+- **Results (existing evidence, no engine run):** the scorer recomputes the label of all 23 saved solves from their files, and all 23 agree with their folder names. At 30 frames, default settings gave 2 GOOD of 6 runs, `gps-accuracy 1` gave 3 of 3 GOOD, and the fixed-camera and triangulation options gave 0 of 6 GOOD. Consistency with GPS is not accuracy: no run here has a reference path.
+- **Not run:** new engine runs. Path5 (zenodo 17990832) and the reference orbit (zenodo 22787920) cannot be downloaded from this cloud environment, because `zenodo.org` is not on its network allowlist.
+- **Engine default:** unchanged. The evidence is still consistency only; the reference-pose check is needed before any default changes.
+
+---
+
 ## 2026-12-28, section 5 pass 2 (project CRS in the map header)
 
 - **Source SHA at start:** `77a4096` (main). Branch `claude/project-thread-t96u56-crs`.

@@ -1,0 +1,246 @@
+{
+  "schema": "poseye.height-benchmark-manifest",
+  "schemaVersion": 1,
+  "dataset": {
+    "name": "Path5 camera-height runs (existing evidence, no engine re-run)",
+    "source": "Path5, Yeom, Seokwon (2025), doi 10.5281/zenodo.17990832, CC BY 4.0",
+    "dataRootDescription": "v1.2-check/ in the project files; each run folder holds shots.geojson and telemetry.srt",
+    "truthAvailable": false,
+    "note": "Labels in claimedLabel come from the folder names; the scorer recomputes them from the files."
+  },
+  "runs": [
+    {
+      "id": "hr-22-run1",
+      "folder": "height-runs/22-frames-run1-BAD-std1.79",
+      "clip": "path5-14s",
+      "frames": 22,
+      "options": [],
+      "claimedLabel": "BAD",
+      "family": "height runs (no fast-orthophoto)"
+    },
+    {
+      "id": "hr-22-run2",
+      "folder": "height-runs/22-frames-run2-BAD-std1.80",
+      "clip": "path5-14s",
+      "frames": 22,
+      "options": [],
+      "claimedLabel": "BAD",
+      "family": "height runs (no fast-orthophoto)"
+    },
+    {
+      "id": "hr-30-run1",
+      "folder": "height-runs/30-frames-run1-GOOD-std0.07",
+      "clip": "path5-14s",
+      "frames": 30,
+      "options": [],
+      "claimedLabel": "GOOD",
+      "family": "height runs (no fast-orthophoto)"
+    },
+    {
+      "id": "hr-30-run2",
+      "folder": "height-runs/30-frames-run2-BAD-std1.72",
+      "clip": "path5-14s",
+      "frames": 30,
+      "options": [],
+      "claimedLabel": "BAD",
+      "family": "height runs (no fast-orthophoto)"
+    },
+    {
+      "id": "hr-main-check",
+      "folder": "height-runs/main-check-project-bad",
+      "clip": "path5-14s",
+      "frames": 30,
+      "options": [],
+      "claimedLabel": "BAD",
+      "family": "height runs (no fast-orthophoto)"
+    },
+    {
+      "id": "hr-v100-project",
+      "folder": "height-runs/v100-project-good",
+      "clip": "path5-14s",
+      "frames": 22,
+      "options": [],
+      "claimedLabel": "GOOD",
+      "family": "height runs (no fast-orthophoto)"
+    },
+    {
+      "id": "pv-full-base",
+      "folder": "height-runs/prev-full-base-GOOD-std0.26",
+      "clip": "path5-64s",
+      "frames": 63,
+      "options": [],
+      "claimedLabel": "GOOD",
+      "family": "prevention test (fast-orthophoto)"
+    },
+    {
+      "id": "pv-full-gps1",
+      "folder": "height-runs/prev-full-gps1-GOOD-std0.24",
+      "clip": "path5-64s",
+      "frames": 63,
+      "options": [
+        "gps-accuracy 1"
+      ],
+      "claimedLabel": "GOOD",
+      "family": "prevention test (fast-orthophoto)"
+    },
+    {
+      "id": "pv-p-base-1",
+      "folder": "height-runs/prev-p-base-1-BAD-std1.74",
+      "clip": "path5-14s",
+      "frames": 30,
+      "options": [],
+      "claimedLabel": "BAD",
+      "family": "prevention test (fast-orthophoto)"
+    },
+    {
+      "id": "pv-p-base-2",
+      "folder": "height-runs/prev-p-base-2-GOOD-std0.07",
+      "clip": "path5-14s",
+      "frames": 30,
+      "options": [],
+      "claimedLabel": "GOOD",
+      "family": "prevention test (fast-orthophoto)"
+    },
+    {
+      "id": "pv-p-base-3",
+      "folder": "height-runs/prev-p-base-3-BAD-std1.73",
+      "clip": "path5-14s",
+      "frames": 30,
+      "options": [],
+      "claimedLabel": "BAD",
+      "family": "prevention test (fast-orthophoto)"
+    },
+    {
+      "id": "pv-p-fixed-1",
+      "folder": "height-runs/prev-p-fixed-1-BAD-std1.38",
+      "clip": "path5-14s",
+      "frames": 30,
+      "options": [
+        "use-fixed-camera-params"
+      ],
+      "claimedLabel": "BAD",
+      "family": "prevention test (fast-orthophoto)"
+    },
+    {
+      "id": "pv-p-gps1-1",
+      "folder": "height-runs/prev-p-gps1-1-GOOD-std0.07",
+      "clip": "path5-14s",
+      "frames": 30,
+      "options": [
+        "gps-accuracy 1"
+      ],
+      "claimedLabel": "GOOD",
+      "family": "prevention test (fast-orthophoto)"
+    },
+    {
+      "id": "pv-p-tri-1",
+      "folder": "height-runs/prev-p-tri-1-BAD-std1.73",
+      "clip": "path5-14s",
+      "frames": 30,
+      "options": [
+        "sfm-algorithm triangulation"
+      ],
+      "claimedLabel": "BAD",
+      "family": "prevention test (fast-orthophoto)"
+    },
+    {
+      "id": "pv-p-fixed-2",
+      "folder": "height-runs/prev-p-fixed-2-BAD-std1.41",
+      "clip": "path5-14s",
+      "frames": 30,
+      "options": [
+        "use-fixed-camera-params"
+      ],
+      "claimedLabel": "BAD",
+      "family": "prevention test (fast-orthophoto)"
+    },
+    {
+      "id": "pv-p-gps1-2",
+      "folder": "height-runs/prev-p-gps1-2-GOOD-std0.07",
+      "clip": "path5-14s",
+      "frames": 30,
+      "options": [
+        "gps-accuracy 1"
+      ],
+      "claimedLabel": "GOOD",
+      "family": "prevention test (fast-orthophoto)"
+    },
+    {
+      "id": "pv-p-tri-2",
+      "folder": "height-runs/prev-p-tri-2-BAD-std1.74",
+      "clip": "path5-14s",
+      "frames": 30,
+      "options": [
+        "sfm-algorithm triangulation"
+      ],
+      "claimedLabel": "BAD",
+      "family": "prevention test (fast-orthophoto)"
+    },
+    {
+      "id": "pv-p-fixed-3",
+      "folder": "height-runs/prev-p-fixed-3-BAD-std1.38",
+      "clip": "path5-14s",
+      "frames": 30,
+      "options": [
+        "use-fixed-camera-params"
+      ],
+      "claimedLabel": "BAD",
+      "family": "prevention test (fast-orthophoto)"
+    },
+    {
+      "id": "pv-p-gps1-3",
+      "folder": "height-runs/prev-p-gps1-3-GOOD-std0.07",
+      "clip": "path5-14s",
+      "frames": 30,
+      "options": [
+        "gps-accuracy 1"
+      ],
+      "claimedLabel": "GOOD",
+      "family": "prevention test (fast-orthophoto)"
+    },
+    {
+      "id": "pv-p-tri-3",
+      "folder": "height-runs/prev-p-tri-3-BAD-std1.74",
+      "clip": "path5-14s",
+      "frames": 30,
+      "options": [
+        "sfm-algorithm triangulation"
+      ],
+      "claimedLabel": "BAD",
+      "family": "prevention test (fast-orthophoto)"
+    },
+    {
+      "id": "pv-q-gps1-22-1",
+      "folder": "height-runs/prev-q-gps1-22-1-GOOD-std0.11",
+      "clip": "path5-14s",
+      "frames": 22,
+      "options": [
+        "gps-accuracy 1"
+      ],
+      "claimedLabel": "GOOD",
+      "family": "prevention test (fast-orthophoto)"
+    },
+    {
+      "id": "pv-q-gps1-22-2",
+      "folder": "height-runs/prev-q-gps1-22-2-GOOD-std0.11",
+      "clip": "path5-14s",
+      "frames": 22,
+      "options": [
+        "gps-accuracy 1"
+      ],
+      "claimedLabel": "GOOD",
+      "family": "prevention test (fast-orthophoto)"
+    },
+    {
+      "id": "pv-q-gps1-22-3",
+      "folder": "height-runs/prev-q-gps1-22-3-GOOD-std0.11",
+      "clip": "path5-14s",
+      "frames": 22,
+      "options": [
+        "gps-accuracy 1"
+      ],
+      "claimedLabel": "GOOD",
+      "family": "prevention test (fast-orthophoto)"
+    }
+  ]
+}
