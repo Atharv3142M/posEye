@@ -62,10 +62,12 @@ export default function Settings() {
             <label className="field">
               Frames per second to extract
               <input type="number" step="0.5" min="0.5" max="5" value={fps} onChange={(e) => setFps(e.target.value)} />
+              <small>How many frames are taken from each second of video before the sharpness check.</small>
             </label>
             <label className="field">
               Sharpness threshold
               <input type="number" min="0" value={blur} onChange={(e) => setBlur(e.target.value)} />
+              <small>Frames blurrier than this are dropped. Higher values drop more frames. A frame is scored by the variance of its Laplacian.</small>
             </label>
           </div>
         </section>
