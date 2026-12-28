@@ -20,8 +20,44 @@ env:
   FFMPEG_SHA256: 'ED8F66CB877087A96F5BBB40A2944F0E764F2AD8870D5CB647360D912E62BC07'
 
 jobs:
+  # Pull requests that change only Markdown or docs/ skip the two Windows jobs below. A skipped job
+  # counts as passed for merging. Pushes to main and tags always run everything.
+  changes:
+    name: Detect code changes
+    runs-on: ubuntu-latest
+    outputs:
+      code: ${{ steps.detect.outputs.code }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+
+      - name: Decide whether the code jobs run
+        id: detect
+        shell: bash
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          if [ "$EVENT" != "pull_request" ]; then
+            echo "code=true" >> "$GITHUB_OUTPUT"; echo "Not a pull request: running every job."; exit 0
+          fi
+          if ! files=$(git diff --name-only "$BASE" "$HEAD"); then
+            echo "code=true" >> "$GITHUB_OUTPUT"; echo "Could not read the diff: running every job."; exit 0
+          fi
+          echo "Changed files:"; echo "$files"
+          if [ -z "$files" ] || echo "$files" | grep -vqE '(\.md$|^docs/)'; then
+            echo "code=true" >> "$GITHUB_OUTPUT"; echo "Code or build files changed: running every job."
+          else
+            echo "code=false" >> "$GITHUB_OUTPUT"; echo "Only Markdown or docs changed: skipping the Windows jobs."
+          fi
+
   python-test:
     name: Pipeline & Orchestrator Tests (Windows)
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: windows-latest
     steps:
       - name: Checkout repository
@@ -65,6 +101,8 @@ jobs:
 
   desktop-build:
     name: Desktop TypeScript, Vite & Electron NSIS Package
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: windows-latest
     steps:
       - name: Checkout repository
@@ -301,6 +339,8 @@ jobs:
         run: powershell -ExecutionPolicy Bypass -File ../../scripts/fetch-ffmpeg-source.ps1 -Destination release
 
       - name: Fetch and hash the linked library sources, then bundle with FFmpeg
+        # Release tags only: this is a 600 MB+ download and the bundle is shipped only with a release.
+        if: startsWith(github.ref, 'refs/tags/v')
         # Every archive must match its SHA-256 pinned in third_party/ffmpeg-notices/LIBRARY_SOURCES.tsv.
         # Libraries whose exact source could not be fetched are listed in NOT_OBTAINED.txt in the bundle.
         working-directory: apps/desktop
@@ -308,6 +348,7 @@ jobs:
         run: bash ../../scripts/fetch-library-sources.sh release
 
       - name: Probe x264, x265 and xvidcore sources (report only)
+        if: startsWith(github.ref, 'refs/tags/v')
         # Prints hashes and version checks for the three GPL libraries the bundle cannot pin yet.
         # Never fails the job; a reviewed follow-up pins the results.
         working-directory: apps/desktop
@@ -337,4 +378,5 @@ jobs:
             apps/desktop/release/posEye-ffmpeg-9.1-sources.tar
             apps/desktop/release/posEye-ffmpeg-9.1-sources.tar.sha256
             apps/desktop/release/library-sources/NOT_OBTAINED.txt
-          if-no-files-found: error
+          # Release-only files (the source bundle) exist only for tags; elsewhere a missing file is not an error.
+          if-no-files-found: ${{ startsWith(github.ref, 'refs/tags/v') && 'error' || 'warn' }}
