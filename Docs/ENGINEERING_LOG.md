@@ -4,6 +4,48 @@ This is the single living log for engineering work. Add an entry for each milest
 
 ---
 
+## 2026-12-28, section 4.3 second slice: timing, telemetry, CRS, memory
+
+- **Base:** main at `edf50b1` (PR #62). Everything here is on top of it.
+- **Host:** Linux cloud container, Python 3.13.18, ffmpeg from `/usr/local/bin`, Node 22. No GPU, no Windows.
+
+### Checks run
+
+| Check | Result |
+|---|---|
+| `python -m pytest -q` at repository root | 459 passed, 1 skipped (fixture absent) |
+| Renderer `tsc --noEmit` and `npm run build` | pass |
+| Malformed SRT probe (empty, garbage, BOM, out-of-range, reversed times, truncated, NaN, bad date, altitude only) | no exceptions; one wrong value found, below |
+
+### Fixed
+
+- **`latitude: 1e308` was read as `1.0`.** The number pattern stopped at the `e`, so a corrupt value silently placed the drone at latitude 1. Latitude, longitude and absolute altitude now need the number to end there; otherwise the value is missing. Test: `test_telemetry_gaps.py`.
+- **Memory preflight.** Jobs and resumes now refuse with 507 and a clear message when less than 2 GB of memory is available, beside the existing disk check. Checked when the request arrives; other programs may use memory later. Tests: `test_memory_preflight.py`.
+- **"Engine still stopping" line in the app.** Delete shows the notice when the response says `engineStopping`. File: `apps/desktop/src/renderer/pages/ProjectsList.tsx`. Typecheck and build pass; not clicked in the packaged app.
+
+### Verified with known truth (no change needed)
+
+- **Variable frame rate:** a clip made of solid colours shown for known times is extracted at 2 fps. Each still shows the colour that was on screen at its time, skipping still on a colour change. Test: `test_timing_truth.py`.
+- **Rotation:** a clip with a 90 degree display matrix probes as rotated, and its stills come out upright (240x320 from 320x240). Same file.
+- **Gaps and duplicates:** a 5 s hole is not bridged; a repeated cue is kept once; a span inside a recording is interpolated between its neighbours. Test: `test_telemetry_gaps.py`.
+- **Axis order:** a London track lands at about 701 km easting and 5 709 km northing in UTM 30N, and moving north raises northing. Test: `test_axis_order.py`.
+- **Engine options:** the four UI quality choices map to the four backend presets, and their descriptions match what each preset does. The request fields reach the job. Existing test checks the options reach the engine.
+- **Crash recovery:** covered by the existing resume and state-machine tests (`test_resume.py`, `test_state_machine.py`). Not extended in this slice.
+
+### Not verified
+
+- Real licensed footage with variable frame rate from a drone. The fixtures are synthetic.
+- Packaged Windows app, the real engine, and RAM use during a real run.
+- CRS: only the UTM track path was checked; GCP header parsing was not re-audited here.
+
+### Next
+
+1. Real VFR drone footage (licence needed from Atharv or a public source) to confirm the timing test on a real encoder.
+2. Malformed GCP and checkpoint CSVs against the same kind of hostile input.
+3. Decide whether the memory threshold (2 GB) should scale with the preset.
+
+---
+
 ## 2026-12-28, core pipeline and data correctness (P0 section 4.3)
 
 - **Base:** main at `77a4096` (PR #57). The earlier PR 59 on the old v1.1 branch was ported here, because main is the target for new work.

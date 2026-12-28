@@ -53,9 +53,9 @@ class MatchStats:
 _TIME = re.compile(
     r"(?:(\d+):)?(\d{2}):(\d{2})[,.](\d{1,3})\s*-->\s*(?:(\d+):)?(\d{2}):(\d{2})[,.](\d{1,3})"
 )
-_LAT = re.compile(r"\b(?:latitude|lat)\s*[:=]\s*(-?\d+(?:\.\d+)?)", re.I)
-_LON = re.compile(r"\b(?:longt?itude|lon|lng)\s*[:=]\s*(-?\d+(?:\.\d+)?)", re.I)
-_ABS_ALT = re.compile(r"\b(?:abs_alt|altitude|alt)\s*[:=]\s*(-?\d+(?:\.\d+)?)", re.I)
+_LAT = re.compile(r"\b(?:latitude|lat)\s*[:=]\s*(-?\d+(?:\.\d+)?)(?![\d.eE])", re.I)
+_LON = re.compile(r"\b(?:longt?itude|lon|lng)\s*[:=]\s*(-?\d+(?:\.\d+)?)(?![\d.eE])", re.I)
+_ABS_ALT = re.compile(r"\b(?:abs_alt|altitude|alt)\s*[:=]\s*(-?\d+(?:\.\d+)?)(?![\d.eE])", re.I)
 # Height above take-off: rel_alt, BAROMETER (Mavic Pro, Matrice 300), Hb (its first firmware), H (Phantom 4, Mini).
 _REL_ALT = re.compile(r"\b(?:rel_alt\s*[:=]\s*|(?:BAROMETER|Hb):|H )(-?\d+(?:\.\d+)?)", re.I)
 # Mavic Air 2, Air 2S and others that count "SrtCnt" write height above take-off as plain "altitude".

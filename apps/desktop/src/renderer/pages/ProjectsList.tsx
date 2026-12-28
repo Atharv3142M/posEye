@@ -31,7 +31,8 @@ export default function ProjectsList() {
   async function remove(job: Job) {
     if (!confirm(`Delete “${job.name || job.id}”?\n\nIts frames, 3D model and exports stored by posEye are removed. The original video is kept.`)) return;
     try {
-      await fetchJson(`/jobs/${job.id}`, { method: "DELETE" });
+      const done = await fetchJson<{ engineStopping?: boolean }>(`/jobs/${job.id}`, { method: "DELETE" });
+      if (done.engineStopping) toast("Deleted. The engine is still stopping the old task, so the next project may wait for it.");
     } catch (err) {
       toast(`Could not delete the project. ${errorText(err)}`, "err");
     }

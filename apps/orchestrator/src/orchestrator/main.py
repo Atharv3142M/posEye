@@ -31,6 +31,7 @@ from typing import Any, Literal
 
 
 
+import psutil
 from fastapi import Depends, FastAPI, HTTPException, Query, Request, WebSocket, WebSocketDisconnect
 
 from fastapi.middleware.cors import CORSMiddleware
@@ -70,6 +71,7 @@ ORCHESTRATOR_VERSION = "1.1.0-beta.1"
 JOBS_ROOT = jobs_root()
 
 MIN_FREE_BYTES = 5 * 1024**3  # frames, the engine archive and its unpacked copy all land on this drive
+MIN_AVAILABLE_RAM_BYTES = 2 * 1024**3  # below this the engine swaps to disk and runs for days; refuse before queueing
 
 store = JobStore(JOBS_ROOT, ORCHESTRATOR_VERSION)
 
@@ -831,6 +833,10 @@ def _require_free_space() -> None:
     free = shutil.disk_usage(JOBS_ROOT).free
     if free < MIN_FREE_BYTES:
         raise HTTPException(507, f"Only {free / 1e9:.1f} GB is free on the projects drive. Free at least {MIN_FREE_BYTES / 1e9:.0f} GB and try again.")
+    # A check of what is free right now: other programs may take memory, so a project may still fail later.
+    available = psutil.virtual_memory().available
+    if available < MIN_AVAILABLE_RAM_BYTES:
+        raise HTTPException(507, f"Only {available / 1e9:.1f} GB of memory is free. Close other programs, free at least {MIN_AVAILABLE_RAM_BYTES / 1e9:.0f} GB and try again.")
 
 
 @app.post("/jobs/{job_id}/resume", response_model=JobOut, dependencies=[Depends(verify_api_token)])
