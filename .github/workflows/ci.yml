@@ -18,9 +18,6 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.head_ref || github.sha }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
-env:
-  # FFmpeg is our own minimal build (scripts/build-ffmpeg-windows.sh). Its hash comes from BUILD-INFO.txt.
-
 jobs:
   # Pull requests that change only Markdown or docs/ skip the two Windows jobs below. A skipped job
   # counts as passed for merging. Pushes to main and tags always run everything.
