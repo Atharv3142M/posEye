@@ -18,6 +18,7 @@ BLURRED_SHARE = 0.3  # more of the sampled frames than this below the sharpness 
 LITTLE_MOTION_SHARE = 0.5  # more of the frame pairs than this barely moved (hovering or a still camera)
 MIN_MOTION = 0.02  # the share of the frame width the picture moved, the same limit the frame filter uses
 MIN_SAMPLE = 10  # fewer sampled frames than this give no blur or motion verdict
+OBLIQUE_SHARE = 0.2  # more of the telemetry samples than this with the camera pitched away from straight down
 
 
 def _check(check_id: str, label: str, status: str, detail: str, advice: str | None = None) -> dict[str, Any]:
@@ -52,6 +53,17 @@ def assess(*, video: dict[str, Any], timing: dict[str, Any] | None, telemetry: d
                                  "Frames in the gap get the nearest position or none."))
         else:
             checks.append(_check("gps-gap", "GPS positions", "ok", f"Longest gap {gap:.1f} s."))
+
+    pitch = (telemetry or {}).get("gimbalPitch")
+    if not pitch or not pitch.get("samples"):
+        checks.append(_check("orientation", "Camera angle", "unknown", "The telemetry does not record the camera's pitch."))
+    else:
+        oblique = pitch.get("shareOblique") or 0.0
+        status = "warn" if oblique > OBLIQUE_SHARE else "ok"
+        checks.append(_check("orientation", "Camera angle", status,
+                             f"{oblique:.0%} of {pitch['samples']} samples have the camera pitched more than 20° from straight down "
+                             f"(pitch from {pitch['minDeg']:g}° to {pitch['maxDeg']:g}°).",
+                             "Point the camera straight down for a map; keep oblique passes for facades." if status == "warn" else None))
 
     values = list(sharpness)
     if len(values) < MIN_SAMPLE:

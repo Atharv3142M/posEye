@@ -1,6 +1,8 @@
 """Capture preflight: each warning follows from its measured number and its threshold."""
 from __future__ import annotations
 
+import pytest
+
 from pipeline import capture_check
 
 GOOD_VIDEO = {"durationS": 120.0}
@@ -21,7 +23,8 @@ def _assess(**over):
 
 def test_a_well_flown_pass_has_no_warnings():
     result = _assess()
-    assert result["warnings"] == 0 and result["unknown"] == 0
+    assert result["warnings"] == 0 and result["unknown"] == 1  # only the camera angle, which this telemetry does not record
+    assert _status(result, "orientation") == "unknown"
     assert result["confidence"].startswith("heuristic")
 
 
@@ -64,3 +67,26 @@ def test_a_telemetry_file_without_positions_is_warned_about():
 
 def test_a_variable_frame_rate_is_warned_about():
     assert _status(_assess(timing={"variableFrameRate": True}), "frame-rate") == "warn"
+
+
+def test_a_camera_pitched_away_from_straight_down_is_a_warning(tmp_path):
+    from pipeline import srt
+
+    lines = []
+    for i in range(30):
+        pitch = -90.0 if i < 20 else -45.0  # a third of the samples look oblique
+        lines.append(f"{i + 1}\n00:00:{i:02d},000 --> 00:00:{i + 1:02d},000\n"
+                     f"[latitude: 48.0000{i:02d}] [longitude: 11.000000] [rel_alt: 40.0 abs_alt: 500.0] [gb_pitch: {pitch}]\n")
+    path = tmp_path / "flight.srt"
+    path.write_text("\n".join(lines), encoding="utf-8")
+    summary = srt.describe(srt.parse_srt(path))
+    assert summary["gimbalPitch"]["samples"] == 30 and summary["gimbalPitch"]["minDeg"] == -90.0
+    assert summary["gimbalPitch"]["shareOblique"] == pytest.approx(10 / 30, abs=0.001)
+    result = capture_check.assess(video=GOOD_VIDEO, timing=None, telemetry=summary, sharpness=SHARP, blur_threshold=100, movement=MOVING)
+    assert _status(result, "orientation") == "warn"
+
+
+def test_straight_down_or_no_pitch_at_all_is_not_a_warning():
+    straight = {**GOOD_TELEMETRY, "gimbalPitch": {"samples": 50, "minDeg": -90.0, "maxDeg": -85.0, "shareOblique": 0.0}}
+    assert _status(capture_check.assess(video=GOOD_VIDEO, timing=None, telemetry=straight, sharpness=SHARP, blur_threshold=100, movement=MOVING), "orientation") == "ok"
+    assert _status(capture_check.assess(video=GOOD_VIDEO, timing=None, telemetry=GOOD_TELEMETRY, sharpness=SHARP, blur_threshold=100, movement=MOVING), "orientation") == "unknown"
