@@ -197,7 +197,7 @@ def test_stills_come_from_the_moment_their_gps_is_looked_up(tmp_path: Path) -> N
     """Still n is tagged with the position at n / fps, so it must show the video at n / fps."""
     video = tmp_path / "count.mkv"
     source = "color=black:s=64x64:r=30:d=4,format=gray,geq=lum='2*N'"
-    subprocess.run([generator_ffmpeg(), "-v", "error", "-f", "lavfi", "-i", source, "-c:v", "ffv1", str(video)], check=True)
+    subprocess.run([generator_ffmpeg(), "-v", "error", "-f", "lavfi", "-i", source, "-c:v", "mjpeg", "-q:v", "2", str(video)], check=True)
     _run_ffmpeg(resolve_ffmpeg(), video, tmp_path / "frame_%06d.png", 3.0, 92)
     shown = [cv2.imread(str(p), cv2.IMREAD_GRAYSCALE).mean() / 2 / 30 for p in sorted(tmp_path.glob("frame_*.png"))]
     assert shown == pytest.approx([n / 3 for n in range(12)], abs=0.05)
