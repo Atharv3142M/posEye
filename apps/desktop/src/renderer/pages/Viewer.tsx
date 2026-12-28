@@ -1,6 +1,6 @@
 import { Fragment, useCallback, useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { useNavigate, useParams } from "react-router-dom";
-import { apiBaseSync, downloadAsset, errorText, fetchJson, formatDateTime, formatDuration, type Job } from "../api";
+import { ApiError, apiBaseSync, downloadAsset, errorText, fetchJson, formatDateTime, formatDuration, type Job } from "../api";
 import { toast } from "../components/Toast";
 import Button from "../components/Button";
 import CheckpointResult from "../components/CheckpointResult";
@@ -16,7 +16,7 @@ import ThreeViewer, { type MeasureResult, type ModelStats, type ModelLoadPhase, 
 import { useProject } from "../hooks/useProject";
 import { checkResult, shortStatement } from "../utils/checkpoints";
 import { comparisonRows, comparisonSummary, type Comparison } from "../utils/comparison";
-import { eligibilityRows, type Eligibility } from "../utils/eligibility";
+import { eligibilityRows, withheldReason, type Eligibility } from "../utils/eligibility";
 import { viewerShortcut } from "../utils/shortcuts";
 import { INSPECTOR_DEFAULT, INSPECTOR_MAX, INSPECTOR_MIN, clampInspectorWidth, widthAfterKey } from "../utils/inspector-width";
 import RunningNotice from "../components/RunningNotice";
@@ -294,7 +294,7 @@ function ProjectViewer({ id }: { id: string }) {
   const [items, setItems] = useState<Drawing[] | null>(null);
   const [itemsError, setItemsError] = useState<string | null>(null);
   const [openId, setOpenId] = useState<string | null>(null);
-  const [found, setFound] = useState<{ of: XY[]; result?: Measurement; error?: string } | null>(null);
+  const [found, setFound] = useState<{ of: XY[]; result?: Measurement; error?: string; withheld?: string } | null>(null);
   const saving = useRef(false);
   const [mark, setMark] = useState<XY | null>(null);
   const [mapFit, setMapFit] = useState(0);
@@ -351,11 +351,15 @@ function ProjectViewer({ id }: { id: string }) {
   const shape = tool ? points : open?.type === "line" ? open.points : null;
   useEffect(() => {
     if (!onMap || !kind || kind === "note" || !shape || shape.length < FEWEST[kind]) return;
+    const need = kind === "line" ? "distance" : "area";
+    // A number the report withholds is not asked for, so none can come back.
+    if (eligibility?.measurements?.[need] === "invalid") { setFound({ of: shape, withheld: withheldReason(eligibility, need) }); return; }
     let current = true;
     fetchJson<Measurement>(`/jobs/${id}/map/measure`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ type: kind, points: shape }) })
-      .then((result) => current && setFound({ of: shape, result })).catch((err) => current && setFound({ of: shape, error: errorText(err) }));
+      .then((result) => current && setFound({ of: shape, result }))
+      .catch((err) => current && setFound(err instanceof ApiError && err.status === 409 ? { of: shape, withheld: withheldReason(eligibility, need) } : { of: shape, error: errorText(err) }));
     return () => { current = false; };
-  }, [id, onMap, kind, shape]);
+  }, [id, onMap, kind, shape, eligibility]);
   const measured = found?.of === shape ? found : null;
 
   const choose = useCallback((next: Kind | null) => { setTool(next); setPoints([]); if (next) setOpenId(null); }, []);
@@ -544,6 +548,7 @@ function ProjectViewer({ id }: { id: string }) {
                   {tool === "note" ? "Click where the note goes."
                     : !points.length ? `Click the first ${tool === "line" ? "point" : "corner"}.`
                     : points.length < FEWEST[tool] ? `Click the next ${tool === "line" ? "point" : "corner"}.`
+                    : measured?.withheld ? <><strong>Withheld.</strong> {measured.withheld}</>
                     : measured?.error ?? <strong>{measured?.result ? (tool === "line" ? formatLength(measured.result.measured.lengthM!) : formatArea(measured.result.measured.areaM2!)) : "Measuring"}</strong>}
                   {tool !== "note" && points.length >= FEWEST[tool] && <Button variant="primary" disabled={Boolean(measured?.error)} title="Keep it with the project (Enter or double-click)" onClick={finish}>Done</Button>}
                   {points.length > 0 && <Button variant="ghost" title="Remove the last point (Backspace)" onClick={() => setPoints(points.slice(0, -1))}>Undo</Button>}
@@ -560,7 +565,7 @@ function ProjectViewer({ id }: { id: string }) {
               )}
             </div>
             {onMap && id && <FlightReplay jobId={id} onSelect={setSelection} />}
-            {kind === "line" && shape && map && hasHeights && <ProfilePanel name={open ? `${name}-${open.name}` : name} epsg={map.crs.epsg} line={shape} profile={measured?.result?.profile ?? null} error={measured?.error} onHover={setMark} />}
+            {kind === "line" && shape && map && hasHeights && !measured?.withheld && <ProfilePanel name={open ? `${name}-${open.name}` : name} epsg={map.crs.epsg} line={shape} profile={measured?.result?.profile ?? null} error={measured?.error} onHover={setMark} />}
           </div>
         )}
         {/* Stays loaded behind the map: reading a large model again takes long. */}
@@ -625,6 +630,8 @@ function ProjectViewer({ id }: { id: string }) {
           {measuring && (
             <div className="float row" role="status">
               {!measure ? "Click the model to place the first point."
+                : job?.isGeoreferenced && eligibility === undefined ? "Reading the quality report…"
+                : job?.isGeoreferenced && (eligibility === null || eligibility?.measurements?.distance === "invalid") ? <><strong>Withheld.</strong> {withheldReason(eligibility, "distance")}</>
                 : measure.distance === 0 ? "Click the next point."
                 : <strong>{measure.distance.toFixed(2)} {job?.isGeoreferenced ? "m, approximate" : "model units"}</strong>}
               {measure && <Button variant="ghost" title="Clear points (Esc)" onClick={() => viewer.current?.clearMeasurements()}>Clear</Button>}
@@ -636,7 +643,7 @@ function ProjectViewer({ id }: { id: string }) {
         {inspector && onMap && map && (
           <MapInspector jobId={id} map={map} drawings={
             <Measurements jobId={id} items={items} error={itemsError} openId={openId} basis={scale?.short} onRetry={() => setItemsError(null)} onOpen={(next) => { choose(null); setOpenId(next); }}
-              onChange={onItem} onDelete={(item) => void deleteItem(item)} onExport={(ext) => save(`measurements.${ext}`, `${name}_measurements.${ext}`)} />
+              onChange={onItem} onDelete={(item) => void deleteItem(item)} onExport={(ext) => save(`measurements.${ext}`, `${name}_measurements.${ext}`)} eligibility={eligibility} />
           } pictures={
             <>
               {pictureRow("ortho", "Orthophoto", Boolean(map.orthophoto), "Made from the frames by the engine", map.orthophotoProblem ?? undefined)}

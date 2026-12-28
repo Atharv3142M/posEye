@@ -1,10 +1,11 @@
 import { useState } from "react";
 import { errorText, fetchJson } from "../api";
 import { formatArea, formatVolume, type Drawing, type Volume } from "../utils/measure";
+import { withheldReason, type Eligibility } from "../utils/eligibility";
 import Button from "./Button";
 import { toast } from "./Toast";
 
-type Props = { jobId: string; item: Drawing; onChange: (item: Drawing) => void };
+type Props = { jobId: string; item: Drawing; onChange: (item: Drawing) => void; eligibility: Eligibility | null | undefined };
 type Layer = "dsm" | "dtm";
 
 const NAME: Record<Layer, string> = { dsm: "surface (DSM)", dtm: "ground (DTM)" };
@@ -26,7 +27,7 @@ function numbers(v: Volume): [string, string][] {
 }
 
 /** Volume of an area against a level plane or the other layer. Shown beside the area; kept only when the user asks. */
-export default function VolumePanel({ jobId, item, onChange }: Props) {
+export default function VolumePanel({ jobId, item, onChange, eligibility }: Props) {
   const layers = (["dsm", "dtm"] as const).filter((layer) => item.measured[layer]);
   const [surface, setSurface] = useState<Layer>(layers[0] ?? "dsm");
   const other: Layer = surface === "dsm" ? "dtm" : "dsm";
@@ -38,6 +39,10 @@ export default function VolumePanel({ jobId, item, onChange }: Props) {
   const [busy, setBusy] = useState(false);
   const useLayer = mode === "layer" && canUseOther;
 
+  // Without its area's numbers there is no volume to show or work out, so no controls either.
+  if (item.withheld?.some((kind) => kind === "volume" || kind === "area")) {
+    return <p className="small" role="status" style={{ margin: 0 }}><strong>Withheld.</strong> {withheldReason(eligibility, "volume")}</p>;
+  }
   if (!layers.length) return <p className="muted small">Volumes need heights on this area, which this project does not have.</p>;
 
   function base(): { type: "plane"; heightM: number } | { type: "layer"; layer: Layer } | null {

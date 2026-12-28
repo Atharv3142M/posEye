@@ -21,3 +21,12 @@ test("each kind shows its own numbers, and says when one is not known", () => {
   assert.deepEqual(measuredRows("note", { dsm: { heightM: 3 }, dtm: { heightM: null } }), [["Surface", "3.00 m"], ["Ground", "No height here"]]);
   assert.equal(headline({ type: "note", measured: { dsm: null, dtm: null } }), "");
 });
+
+test("a withheld length or area says so instead of showing a number or failing", () => {
+  const line = { lengthM: undefined, dsm: null, dtm: null };
+  assert.equal(headline({ type: "line", measured: line, withheld: ["distance"] }), "Withheld");
+  assert.deepEqual(measuredRows("line", line, ["distance"]), []);
+  assert.equal(headline({ type: "area", measured: {}, withheld: ["area", "volume"] }), "Withheld");
+  assert.deepEqual(measuredRows("area", {}, ["area"]), []);
+  assert.equal(headline({ type: "line", measured: { lengthM: 40 }, withheld: ["area"] }), "40.00 m", "only the withheld kind is hidden");
+});

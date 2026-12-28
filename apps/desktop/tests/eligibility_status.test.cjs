@@ -47,3 +47,11 @@ test("arrow keys widen and narrow the inspector, Home and End go to the limits",
   assert.equal(widthAfterKey(288, "End"), INSPECTOR_MIN);
   assert.equal(widthAfterKey(288, "a"), null);
 });
+
+test("a withheld number gives the report's reason, or a plain one when there is none", () => {
+  const { withheldReason } = load("eligibility.ts");
+  const eligibility = { overall: "invalid", measurements: { distance: "invalid", area: "invalid", volume: "invalid" }, reasons: ["Camera heights disagree.", "Withheld for drift."] };
+  assert.equal(withheldReason(eligibility, "distance"), "Camera heights disagree. Withheld for drift.");
+  assert.match(withheldReason(null, "volume"), /^This project's volume numbers are not reliable enough/);
+  assert.match(withheldReason(undefined, "area"), /area numbers/);
+});

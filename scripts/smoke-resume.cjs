@@ -262,6 +262,32 @@ async function checkResume({ launch, ffmpeg, folder, until, enginePort = 3000 })
     await api("DELETE", `/jobs/${c.id}`);
     console.log("two checkpoints were kept from the engine and their known error was measured");
 
+    // A project with no flight log has no GPS to disagree with its cameras, so its measurements are not withheld.
+    const d = await api("POST", "/jobs", { videoPath: video, preset: "low", name: "valid", pauseForGcp: true });
+    await reached(d.id, "awaiting_gcp");
+    const dMarked = CAMERAS.slice(0, 6), dTargets = [[649182, 5318239, 500], [649185, 5318234, 501]];
+    const dExport = await api("POST", `/jobs/${d.id}/gcp/export`, {
+      crsHeader: "EPSG:32632",
+      // Without a flight log the engine needs control points to place the model at all.
+      points: [...dTargets.map(([x, y, z], i) => ({ id: `GCP${i + 1}`, x, y, z, role: "control" })),
+        ...dTargets.map(([x, y, z], i) => ({ id: `CHECK${i + 1}`, x: x + 0.1, y: y - 0.2, z: z - 0.3, role: "checkpoint" }))],
+      observations: [...dTargets.map((t, i) => ({ id: `GCP${i + 1}`, t })), ...dTargets.map((t, i) => ({ id: `CHECK${i + 1}`, t }))].flatMap(({ id, t }) =>
+        dMarked.map((m) => { const [px, py] = seen(m, t); return { pointId: id, frame: m.name, px, py }; })),
+    });
+    assert.ok(dExport.ok && dExport.path && dExport.checkPath, JSON.stringify(dExport));
+    await app.evaluate(`location.hash = "#/processing/${d.id}"`);
+    await grant([dExport.path, dExport.checkPath]);
+    await api("POST", `/jobs/${d.id}/gcp`, { gcpPath: dExport.path, checkPath: dExport.checkPath });
+    await reached(d.id, "ready");
+    const dQuality = await api("GET", `/jobs/${d.id}/quality`);
+    assert.notEqual(dQuality.measurementEligibility.measurements.distance, "invalid", JSON.stringify(dQuality.measurementEligibility));
+    const dLine = await api("POST", `/jobs/${d.id}/map/measure`, { type: "line", points: [[649186.05, 5318237.05], [649188.05, 5318237.05]] });
+    assert.ok(dLine.profile.dsm.length === 21 && dLine.profile.dsm.every((z) => z === 512.5), JSON.stringify(dLine.profile));
+    const dArea = await api("POST", `/jobs/${d.id}/map/measure`, { type: "area", points: [[649186, 5318235], [649190, 5318235], [649190, 5318238], [649186, 5318238]] });
+    assert.ok(dArea.measured.areaM2 === 12 && Math.abs(dArea.measured.dsm.areaM2 - 12) < 1e-9, JSON.stringify(dArea.measured));
+    await api("DELETE", `/jobs/${d.id}`);
+    console.log("a project whose measurements are valid measures lines and areas, and they are shown");
+
     for (const [j, from] of [[a, "engine"], [b, "queue"]]) {
       const record = await api("GET", `/jobs/${j.id}/assets/manifest.json`);
       assert.deepEqual(record.resumes.map((r) => r.from), [from]);

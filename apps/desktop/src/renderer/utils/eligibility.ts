@@ -18,6 +18,12 @@ const LABEL: Record<MeasureStatus, string> = {
 
 const KIND_LABEL: Record<MeasureKind, string> = { distance: "Distance", area: "Area", volume: "Volume" };
 
+/** Why a number is withheld, in the report's own words. Used wherever a withheld number would otherwise be blank or an error. */
+export function withheldReason(eligibility: Eligibility | null | undefined, kind: MeasureKind): string {
+  const reasons = (eligibility?.reasons ?? []).filter(Boolean);
+  return reasons.length ? reasons.join(" ") : `This project's ${KIND_LABEL[kind].toLowerCase()} numbers are not reliable enough to show or export. The quality report says why.`;
+}
+
 export function statusLabel(status: MeasureStatus): string {
   return LABEL[status] ?? "Status unknown";
 }
