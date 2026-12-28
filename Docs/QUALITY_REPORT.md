@@ -47,3 +47,9 @@ The `measurementEligibility` section of the quality report (`orchestrator/eligib
 `overall` is the least supported status of the three. `reasons` says why each limit applies. `checkpointError` repeats the independent checkpoint residuals. No percentage or "survey-grade" label is given.
 
 Not done: the volume endpoint does not refuse work yet, so the labels are shown in the report only; per-output status in the map and the export; the residual outlier list and the spatial spread of checkpoints.
+
+## Capture preflight (pipeline, not yet in the app)
+
+`pipeline/capture_check.py` turns numbers that are already measured into warnings, each with its threshold: a short flight (under 20 s), a variable frame rate, missing telemetry or positions, a GPS gap over 5 s, more than 30% of sampled frames below the sharpness threshold, and more than half of the frame pairs moving less than 2% of the frame width. A check with too few samples is `unknown`, never `ok`. Every result says it is a heuristic on the sampled frames, not a prediction of the reconstruction. Thresholds are in the module, and `CHECK_VERSION` changes when a verdict could change.
+
+Not done: taking the sample from a real video, the API endpoint, the app screen, and the override with a recorded reason.
