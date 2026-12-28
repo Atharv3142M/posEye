@@ -7,7 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
-## [Unreleased]
+## [1.1.0-beta.1] - not released
+
+Development beta built from main after 1.0.0. Not a release and not tagged. It is not the same as 1.0.0: it adds the v1.1 and v1.2 work listed here.
 
 ### Added
 - **Map.** A finished project with a position on Earth can be shown as a flat map with the orthophoto, the flight path and the frames, in the project's own coordinate system, without an internet connection. Click a frame to compare its GPS position with where the engine placed the camera. The 3D view then looks from that camera, and double-clicking the model marks the place on the map. See [what each layer rests on](Docs/MAP_VIEW.md). The installer grows because it now carries GDAL and PROJ.
@@ -37,9 +39,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Frame positions were slightly late.** Each still was taken up to half an interval after the time used to look up its GPS: about 0.15 s at 3 fps, or 2 m at 13 m/s.
 - **The near-duplicate filter dropped frames the drone had moved for.** At 3 fps a 13 m/s pass kept 101 of 193 frames, with gaps up to 44 m. The filter compared brightness patterns. It now measures how far the picture moved and drops a frame only below 2% of its width, so a hover is still dropped. That pass keeps 166 frames with gaps up to 10 m. Reconstruction took 20% to 45% longer on the two flights tested. See [the benchmark](scripts/benchmark/README.md).
 
+## [1.0.0] - 2026-12-27
+
+First stable release. See [release notes](Docs/RELEASE_NOTES_v1.0.0.md) and [release plan](Docs/RELEASE_PLAN_1.0.md). Unsigned. The clean Windows 11 install test was waived by the owner and has not been run. Changes from 1.0.0-rc.1 are the version number and the notes; see the entries below for the content.
+
 ## [1.0.0-rc.1] - not released
 
-Release candidate for testing. See [release notes](Docs/RELEASE_NOTES_v1.0.0-rc.1.md) and [open gates](Docs/RELEASE_PLAN_1.0.md).
+Release candidate for testing. See the 1.0.0 [release notes](Docs/RELEASE_NOTES_v1.0.0.md) for the same content.
 
 ### Fixed
 - **The LAZ export could be one small preview tile instead of the full point cloud.** On a real flight it held 41,906 of 6,240,239 points. The code was the same in every earlier version. Export again from a finished project to get the whole cloud.

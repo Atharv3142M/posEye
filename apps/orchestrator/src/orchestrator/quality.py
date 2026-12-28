@@ -15,6 +15,7 @@ import numpy as np
 import rasterio
 from rasterio.errors import RasterioError
 
+from orchestrator.cameras import height_agreement
 from orchestrator.geomap import DRIVER, _orthophoto_file
 
 DRIFT_M = 6.0  # the frame benchmark counts a camera further than this from its GPS position as a bent path
@@ -90,6 +91,7 @@ def build(job: Any, manifest: dict[str, Any], frames: list[dict[str, Any]] | Non
     unplaced_gps = sum(1 for f in frames or [] if f.get("solved") is None and f.get("gps") is not None)
     lenses = _lenses(odm)
     coverage = _coverage(job.work_dir)
+    heights = height_agreement(job.work_dir)
 
     warnings: list[str] = []
     if not job.is_georeferenced:
@@ -98,6 +100,8 @@ def build(job: Any, manifest: dict[str, Any], frames: list[dict[str, Any]] | Non
         warnings.append(
             f"{offsets['beyondThresholdCount']} of {offsets['count']} cameras lie more than {DRIFT_M:g} m from their GPS position "
             f"(largest {offsets['maxM']:.1f} m). The model may be bent. Check the 3D view and the checkpoints before you use it.")
+    if heights and heights["status"] == "warn":
+        warnings.append(heights["message"])
     if unplaced_gps:
         warnings.append(f"The engine did not place {unplaced_gps} of the frames that have a GPS position.")
     if job.gcp.get("status") == "submitted" and job.gcp.get("engineResiduals") == "missing":
@@ -124,6 +128,7 @@ def build(job: Any, manifest: dict[str, Any], frames: list[dict[str, Any]] | Non
         },
         "cameras": {"count": sum(m["frames"] for m in lenses) or None, "models": lenses},
         "gpsAgreement": offsets,
+        "heightAgreement": heights,
         "coverage": coverage,
         "accuracy": {
             "controlPoints": job.accuracy.get("controlPoints"), "checkpoints": job.accuracy.get("checkpoints"),

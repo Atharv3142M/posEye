@@ -123,7 +123,31 @@ jobs:
 
       - name: Build Production NSIS Installer
         working-directory: apps/desktop
+        # Signing runs only when the repository secrets are set (not on forks or
+        # unconfigured repos). Without them the build is unsigned, and the next
+        # step says so. The certificate is never written to the repository.
+        env:
+          WIN_CSC_LINK: ${{ secrets.WIN_CSC_LINK }}
+          WIN_CSC_KEY_PASSWORD: ${{ secrets.WIN_CSC_KEY_PASSWORD }}
         run: npm run dist
+
+      - name: Verify Authenticode signatures
+        working-directory: apps/desktop
+        env:
+          HAS_SIGNING_CERT: ${{ secrets.WIN_CSC_LINK != '' }}
+        run: |
+          $files = @(Get-ChildItem -Path "release" -Filter "*.exe" -Recurse)
+          if ($files.Count -eq 0) { throw "No executables found to verify" }
+          if ($env:HAS_SIGNING_CERT -ne 'true') {
+            Write-Warning "UNSIGNED BUILD: WIN_CSC_LINK is not set. Do not describe this build as signed."
+            exit 0
+          }
+          foreach ($f in $files) {
+            $sig = Get-AuthenticodeSignature -FilePath $f.FullName
+            Write-Host "$($f.Name): $($sig.Status)"
+            if ($sig.Status -ne 'Valid') { throw "Authenticode signature is $($sig.Status) for $($f.Name)" }
+            if (-not $sig.TimeStamperCertificate) { throw "No timestamp on $($f.Name)" }
+          }
 
       - name: Verify Installer Artifact
         id: verify_installer

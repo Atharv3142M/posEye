@@ -13,7 +13,7 @@ The stable path is video + matching SRT → input checks → local reconstructio
 | Priority | Deliverable | Acceptance evidence |
 | --- | --- | --- |
 | P0-01 | Same-session Docker and NodeODM provisioning | Cold, stopped Docker with image absent: launch once, follow prompts if required, then see the pinned image load/pull, container health and Ready without relaunch. Artificial readiness after 90 seconds continues; failure and offline retry stay in app. |
-| P0-02 | Packaged install, upgrade and uninstall | Clean Windows 11 without dev tools; upgrade from v0.1.9 with a saved project; previous outputs survive upgrade/uninstall; document supported return path. Verify publisher signature, SHA-256, embedded assets, exact commit, dependency versions and download URL. |
+| P0-02 | Packaged install, upgrade and uninstall | Clean Windows 11 without dev tools; upgrade from v0.1.9 with a saved project; previous outputs survive upgrade/uninstall; document supported return path. Verify SHA-256, embedded assets, exact commit, dependency versions and download URL. |
 | P0-03 | Real-flight result | On the exact release candidate, try the [Path5 video and SRT](https://zenodo.org/records/17990832) plus the existing qualification fixture. Record capture conditions, hardware, runtime, retained/geotagged frames, output versions and projected CRS or relative mode. Open GLB in the desktop app, GeoTIFF in a GIS app and LAZ in a compatible viewer where generated. Use an independently surveyed dataset before making any accuracy claim. |
 | P0-04 | First-run and project safety | No dead-end on missing WSL, offline registry, Windows container mode, occupied port, bad SRT, low disk or long setup. No duplicate pulls/jobs, changes to unrelated containers or loss of completed outputs. Retry/restart language must match actual behavior. |
 | P0-05 | Dependency and release integrity | Resolve GPLv3 root LICENSE vs MIT README copy with maintainer intent; verify NodeODM/ODM notices against pinned upstream licenses; pin the exact bundled FFmpeg distribution, corresponding source and notices; review Docker Desktop terms. Audit current Electron/runtime dependencies and pin approved image digests before public release. Enable a monitored private issue route, not the .local fallback. |
@@ -23,21 +23,21 @@ The stable path is video + matching SRT → input checks → local reconstructio
 
 Treat all data loss, security/privacy issues, unusable default paths and repeated wrong output/scale as P0. Assign a named owner and independent verifier to every blocker. Triage other findings instead of promising zero bugs. Record explicit decision and workaround for any P1 exception; do not waive P0s.
 
-## Execution record: 1.0.0-rc.1
+## Execution record: 1.0.0
 
-This file is the only release tracker. Update this section instead of adding status documents. Last updated 2026-12-26.
+This file is the only release tracker. Update this section instead of adding status documents. Last updated 2026-12-27.
 
-**Decision: not ready for a public stable release.** Suitable for internal testing.
+**Decision, 2026-12-27: owner chose to ship 1.0.0 now.** His words: "ship the v1.0.0 if there are any issues later on we will fix those in upcoming versions and move ahead". The clean Windows 11 test (P0-02, [issue 13](https://github.com/Atharv3142M/posEye/issues/13)) is **waived by the owner, not passed**. Unsigned, as decided on 2026-12-27 ([issue 15](https://github.com/Atharv3142M/posEye/issues/15)). The Smart App Control warning is in the release notes. Gate states below are as they stood on 2026-12-26, before this decision.
 
 Test PC: Windows 11 Home 10.0.26200, 16 threads, 48 GB RAM (23 GB available to Docker), Intel UHD 730, Docker 29.10.1. It is a developer PC, **not** a clean install.
 
 | Gate | State | Evidence or what is missing |
 | --- | --- | --- |
 | P0-01 First launch | **Partly verified** | Packaged app, Docker Desktop stopped, one launch: ready in 26 s. Also verified: Docker already running, second launch, engine container stopped while in use, Retry pressed three times (one recovery). Image absent, and a download cut partway then retried, both reached ready without a restart, on Linux from source (below). **Missing:** the same on a clean Windows PC ([issue 13](https://github.com/Atharv3142M/posEye/issues/13)). |
-| P0-02 Install, upgrade, uninstall | **Partly verified** | Published v0.1.9 installed, a project made in it, then upgraded, opened, uninstalled and reinstalled: project files unchanged. The new app also ended the backend v0.1.9 leaves running. **Missing:** clean PC, signature ([issue 15](https://github.com/Atharv3142M/posEye/issues/15)). |
+| P0-02 Install, upgrade, uninstall | **Partly verified** | Published v0.1.9 installed, a project made in it, then upgraded, opened, uninstalled and reinstalled: project files unchanged. The new app also ended the backend v0.1.9 leaves running. 1.0.0 ships unsigned by the owner's decision (below). **Missing:** clean PC, including the state of Smart App Control. |
 | P0-03 Real flight | **Verified, quality limited** | Path5, below. |
 | P0-04 Project safety | **Partly verified** | Cancel stops the engine task. Closing leaves no process and frees port 8765. Windows container mode: the installed app explains it (CI, Windows Server). Missing Docker, occupied port and low disk: unit tests only. |
-| P0-05 Integrity | **Partly verified** | Licence: GPLv3, decided by the owner on 2026-12-26 ([issue 14](https://github.com/Atharv3142M/posEye/issues/14)). Build inputs are now pinned: Python packages by hash, FFmpeg by version and hash, CI actions by commit, the engine image by digest. Pillow fix still to come ([issue 16](https://github.com/Atharv3142M/posEye/issues/16)). |
+| P0-05 Integrity | **Partly verified** | Licence: GPLv3, decided by the owner on 2026-12-26 ([issue 14](https://github.com/Atharv3142M/posEye/issues/14)). Build inputs are now pinned: Python packages by hash, FFmpeg by version and hash, CI actions by commit, the engine image by digest. Pillow fix still to come: on 2026-12-28 PyPI still listed 13.0.0 as the newest Pillow, and posEye does not use `ImageMath`. A test guards that (`apps/orchestrator/tests/test_dependency_guards.py`). Windows signing is wired into the build and verified in CI when the `WIN_CSC_LINK` secret is set; the certificate itself is not enrolled ([issue 15](https://github.com/Atharv3142M/posEye/issues/15)). Pillow ([issue 16](https://github.com/Atharv3142M/posEye/issues/16)). |
 
 ### Real flight: Path5 (4K, 64 s, one straight pass at about 13 m/s, 40 m up)
 
@@ -105,19 +105,15 @@ CI now also installs the built installer on Windows Server, runs the app with it
 
 ### Decisions for the owner
 
-1. **Signing** ([issue 15](https://github.com/Atharv3142M/posEye/issues/15)). [SignPath Foundation](https://signpath.org/terms) signs open source projects for free. Read on 2026-12-26, it asks for:
-   - an OSI-approved licence for every component, no commercial dual licensing and no proprietary parts;
-   - a project already released in the form to be signed, and actively maintained;
-   - two-factor sign-in for every team member, and a person who approves each signing request;
-   - a "Code signing policy" with team roles and a privacy statement on the home and download pages;
-   - builds that can be verified from source.
-
-   Windows would show **SignPath Foundation** as the publisher. Acceptance is their decision.
+1. **Signing: decided.** On 2026-12-27 the owner chose to ship 1.0.0 unsigned ([issue 15](https://github.com/Atharv3142M/posEye/issues/15)). Consequences:
+   - Windows shows an "unknown publisher" warning. The release must publish the SHA-256 and say how to check it.
+   - [Smart App Control](https://support.microsoft.com/en-us/windows/smart-app-control-frequently-asked-questions-285ea03d-fa88-4d56-882e-6698afdb7003), where it is on, blocks unsigned apps it does not know, with no exception for a single app. posEye cannot be installed on those PCs. The download page and release notes must say so. How often this happens to posEye has not been measured.
+   - [SignPath Foundation](https://signpath.org/terms), free for open source, stays an option for a later version. It wants a project already released in the form to be signed.
 2. **Clean Windows 11 test** ([issue 13](https://github.com/Atharv3142M/posEye/issues/13)). Needs a PC or VM without developer tools.
 
 ## Windows evidence record
 
-Use a dedicated PC or VM with working nested virtualization. Capture Windows/WSL/Docker versions, user privilege level, candidate commit, installer hash/signature, and date. Start from a clean snapshot and record these separately:
+Use a dedicated PC or VM with working nested virtualization. Capture Windows/WSL/Docker versions, user privilege level, candidate commit, installer hash, Smart App Control state, and date. Start from a clean snapshot and record these separately:
 
 1. Docker installed, stopped; pinned NodeODM image absent. Keep posEye open. Confirm Docker prompt behavior, image pull and health. Repeat with startup lasting over 90 seconds.
 2. Docker missing or WSL/virtualization unavailable. Document installer requirements and recovery; after prerequisite is supplied, use Retry setup where Windows does not require a reboot. Verify useful error, not generic spinning.
@@ -125,6 +121,6 @@ Use a dedicated PC or VM with working nested virtualization. Capture Windows/WSL
 4. Finish the paired real-flight path plus no-SRT/relative, bad SRT, interrupted job and failed saves. Reopen projects and inspect each generated export.
 5. Upgrade v0.1.9 and uninstall the candidate without deleting user projects or unrelated Docker resources. Reinstall and reopen retained output. Record lack of any tested rollback separately from success.
 
-Logs must be reviewed for sensitive paths, coordinates, usernames and credentials before sharing. GitHub CI/Windows Server is package-build evidence, not Windows-client Docker validation. Stage the signed artifact on a release candidate channel visible only to the QA group until the evidence is recorded. Publish v1.0.0 and change the download site only after maintainer approval, checksums and links agree, and the rollback/support owner is named. If a P0 appears post-launch, freeze promotion and point downloads to the last verified artifact; preserve project data and ship a patch.
+Logs must be reviewed for sensitive paths, coordinates, usernames and credentials before sharing. GitHub CI/Windows Server is package-build evidence, not Windows-client Docker validation. Stage the artifact on a release candidate channel visible only to the QA group until the evidence is recorded. Publish v1.0.0 and change the download site only after maintainer approval, checksums and links agree, and the rollback/support owner is named. If a P0 appears post-launch, freeze promotion and point downloads to the last verified artifact; preserve project data and ship a patch.
 
 References: [prior qualification](RELEASE_QUALIFICATION_v0.2.0.md), [existing procedure](RELEASE_PROCEDURE.md), [Docker Windows prerequisites](https://docs.docker.com/desktop/setup/install/windows-install/), [Docker Desktop terms](https://docs.docker.com/subscription-billing/desktop-license), [NodeODM license](https://github.com/OpenDroneMap/NodeODM/blob/master/LICENSE), [FFmpeg distribution guidance](https://www.ffmpeg.org/legal.html).
