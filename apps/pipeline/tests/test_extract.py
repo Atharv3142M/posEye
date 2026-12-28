@@ -9,7 +9,7 @@ import pytest
 
 from pipeline.exif import read_gps_exif, write_gps_exif
 from pipeline.extract import ExtractConfig, ExtractError, extract_frames
-from pipeline.ffmpeg import resolve_ffmpeg
+from pipeline.ffmpeg import generator_ffmpeg
 from pipeline.filters import dhash64, hamming64, laplacian_variance
 from pipeline.srt import parse_srt, sample_at
 
@@ -48,7 +48,7 @@ def _write_srt(path: Path) -> None:
 
 
 def _make_video(path: Path, seconds: float = 3.0, fps: int = 10) -> None:
-    ffmpeg = resolve_ffmpeg()
+    ffmpeg = generator_ffmpeg()
     frames_dir = path.parent / "_src_frames"
     frames_dir.mkdir(exist_ok=True)
     n = int(seconds * fps)

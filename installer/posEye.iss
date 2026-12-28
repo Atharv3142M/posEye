@@ -1,5 +1,5 @@
 ; Inno Setup script for posEye Windows Installer
-; Compile after: scripts\fetch-ffmpeg.ps1, scripts\build-orchestrator.ps1, apps\desktop npm run dist
+; Compile after: scripts\build-ffmpeg-windows.sh (or the CI ffmpeg-minimal artifact), scripts\build-orchestrator.ps1, apps\desktop npm run dist
 
 #define MyAppName "posEye"
 #define MyAppVersion "1.0.0"
@@ -36,8 +36,11 @@ Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{
 ; Packaged Electron application
 Source: "..\apps\desktop\release\win-unpacked\*"; DestDir: "{app}"; Flags: recursesubdirs
 Source: "..\apps\desktop\electron\posEye.ico"; DestDir: "{app}"; DestName: "posEye.ico"
-; Bundled static ffmpeg binary (101MB local static build)
+; Bundled minimal FFmpeg 9.1 build (LGPL 2.1 or later), built by scripts\build-ffmpeg-windows.sh
 Source: "..\third_party\ffmpeg.exe"; DestDir: "{app}\resources"; Flags: ignoreversion
+Source: "..\third_party\ffprobe.exe"; DestDir: "{app}\resources"; Flags: ignoreversion
+; Licence, source offer and build record for the FFmpeg binaries
+Source: "..\third_party\ffmpeg-notices\*"; DestDir: "{app}\resources\ffmpeg-notices"; Flags: ignoreversion
 ; Standalone Orchestrator API binary (Python PyInstaller)
 Source: "..\third_party\posEye.Orchestrator.exe"; DestDir: "{app}\resources"; Flags: skipifsourcedoesntexist
 Source: "..\third_party\orchestrator.exe"; DestDir: "{app}\resources"; Flags: skipifsourcedoesntexist

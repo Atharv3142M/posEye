@@ -21,6 +21,36 @@ class VideoInfo:
     creation_time: datetime | None = None
 
 
+# Codecs the bundled FFmpeg cannot decode, with the message the app shows for them.
+UNSUPPORTED_CODEC_MESSAGES = {
+    "av1": (
+        "This video is AV1, which posEye cannot read yet. "
+        "Convert it to H.264 or HEVC, for example with HandBrake, and try again."
+    ),
+}
+
+
+def unsupported_video_codec(text: str) -> str | None:
+    """Return the key of an unsupported video codec in the ffmpeg -i output, if any."""
+    for m in re.finditer(r"Stream #\d+:\d+[^:\n]*:\s*Video:\s*([A-Za-z0-9_]+)", text):
+        codec = m.group(1).lower()
+        if codec in UNSUPPORTED_CODEC_MESSAGES:
+            return codec
+    return None
+
+
+# Decoder names that would read each codec in UNSUPPORTED_CODEC_MESSAGES, as listed by `ffmpeg -decoders`.
+DECODER_NAMES = {"av1": ("av1", "libaom-av1", "libdav1d")}
+
+
+def ffmpeg_can_decode(ffmpeg: str, codec: str) -> bool:
+    """True if this FFmpeg build has a decoder for the codec, so the message is not shown for a file it reads."""
+    names = DECODER_NAMES.get(codec, ())
+    proc = subprocess.run([ffmpeg, "-hide_banner", "-decoders"], capture_output=True, text=True)
+    pattern = r"^\s*V\S*\s+(" + "|".join(re.escape(n) for n in names) + r")\s"
+    return bool(names) and re.search(pattern, proc.stdout, re.M) is not None
+
+
 def ffmpeg_version(ffmpeg: str | None = None) -> str:
     try:
         bin_path = ffmpeg or resolve_ffmpeg()
@@ -67,5 +97,12 @@ def probe_video(path: str | Path) -> VideoInfo:
             creation_time = None
 
     if duration is None and width is None:
-        raise VideoUnreadable(text.strip()[:400] or f"Unreadable video: {video}")
+        detail = text.strip()[:400]
+        message = (
+            "This video could not be read. It may be damaged or in a format posEye doesn't support."
+        )
+        raise VideoUnreadable(f"{message}\n\nFFmpeg said:\n{detail}" if detail else message)
+    unsupported = unsupported_video_codec(text)
+    if unsupported and not ffmpeg_can_decode(ffmpeg, unsupported):
+        raise VideoUnreadable(UNSUPPORTED_CODEC_MESSAGES[unsupported])
     return VideoInfo(video, duration, width, height, fps, video.stat().st_size, creation_time)

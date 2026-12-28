@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import shutil
 import subprocess
+import tempfile
 import time
 import warnings
 from dataclasses import dataclass, field
@@ -89,6 +90,19 @@ def _emit(cb: ProgressCb | None, stage: str, pct: float, message: str) -> None:
         cb(stage, pct, message)
 
 
+def _discard_work_dirs(out: Path) -> None:
+    """Remove only the raw/ and frames/ folders this pipeline creates under out, never other files the caller placed there.
+
+    out itself is removed only if it is empty afterwards.
+    """
+    for name in ("raw", "frames"):
+        shutil.rmtree(out / name, ignore_errors=True)
+    try:
+        out.rmdir()
+    except OSError:
+        pass
+
+
 def _run_ffmpeg(
     ffmpeg: str,
     video: Path,
@@ -114,43 +128,46 @@ def _run_ffmpeg(
         str(pattern),
     ]
     _emit(progress, "extracting", 8.0, f"Running FFmpeg: extracting stills at {fps} fps...")
-    proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
-    try:
-        while True:
-            if should_stop and should_stop():
+    # stderr goes to a temp file, not a pipe: nothing reads a pipe while we poll, so a full buffer would block ffmpeg forever.
+    with tempfile.TemporaryFile(mode="w+", encoding="utf-8", errors="replace") as err_file:
+        proc = subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=err_file)
+        try:
+            while True:
+                if should_stop and should_stop():
+                    try:
+                        proc.terminate()
+                        proc.wait(timeout=2.0)
+                    except (subprocess.TimeoutExpired, Exception):
+                        try:
+                            proc.kill()
+                            proc.wait(timeout=1.0)
+                        except Exception:
+                            pass
+                    raise ExtractCanceledError("Extraction canceled during FFmpeg processing")
+
+                try:
+                    ret = proc.wait(timeout=0.15)
+                    break
+                except subprocess.TimeoutExpired:
+                    continue
+
+            err_file.seek(0)
+            stderr = err_file.read()
+            if ret != 0:
+                raise ExtractError(stderr.strip() or "ffmpeg failed to extract frames")
+        except ExtractCanceledError:
+            raise
+        except Exception as exc:
+            if proc.poll() is None:
                 try:
                     proc.terminate()
-                    proc.wait(timeout=2.0)
-                except (subprocess.TimeoutExpired, Exception):
+                    proc.wait(timeout=1.0)
+                except Exception:
                     try:
                         proc.kill()
-                        proc.wait(timeout=1.0)
                     except Exception:
                         pass
-                raise ExtractCanceledError("Extraction canceled during FFmpeg processing")
-
-            try:
-                ret = proc.wait(timeout=0.15)
-                break
-            except subprocess.TimeoutExpired:
-                continue
-
-        stderr = proc.stderr.read() if proc.stderr else ""
-        if ret != 0:
-            raise ExtractError(stderr.strip() or "ffmpeg failed to extract frames")
-    except ExtractCanceledError:
-        raise
-    except Exception as exc:
-        if proc.poll() is None:
-            try:
-                proc.terminate()
-                proc.wait(timeout=1.0)
-            except Exception:
-                try:
-                    proc.kill()
-                except Exception:
-                    pass
-        raise exc
+            raise exc
 
 
 def extract_frames(
@@ -165,8 +182,7 @@ def extract_frames(
     out = config.output_dir.resolve()
     raw_dir = out / "raw"
     keep_dir = out / "frames"
-    if out.exists():
-        shutil.rmtree(out, ignore_errors=True)
+    _discard_work_dirs(out)
     raw_dir.mkdir(parents=True, exist_ok=True)
     keep_dir.mkdir(parents=True, exist_ok=True)
 
@@ -176,7 +192,7 @@ def extract_frames(
         raise FfmpegUnavailable(str(exc)) from exc
 
     if should_stop and should_stop():
-        shutil.rmtree(out, ignore_errors=True)
+        _discard_work_dirs(out)
         raise ExtractCanceledError("Extraction canceled")
 
     info = probe_video(video)
@@ -194,16 +210,16 @@ def extract_frames(
             should_stop=should_stop,
         )
     except ExtractCanceledError:
-        shutil.rmtree(out, ignore_errors=True)
+        _discard_work_dirs(out)
         raise
 
     if should_stop and should_stop():
-        shutil.rmtree(out, ignore_errors=True)
+        _discard_work_dirs(out)
         raise ExtractCanceledError("Extraction canceled")
 
     raw_paths = sorted(raw_dir.glob("frame_*.jpg"))
     if not raw_paths:
-        shutil.rmtree(out, ignore_errors=True)
+        _discard_work_dirs(out)
         raise ExtractError("No frames were extracted from the video")
 
     total_raw = len(raw_paths)
@@ -218,7 +234,7 @@ def extract_frames(
     scores = score_frames(raw_paths, on_progress=on_filter_tick)
 
     if should_stop and should_stop():
-        shutil.rmtree(out, ignore_errors=True)
+        _discard_work_dirs(out)
         raise ExtractCanceledError("Extraction canceled")
 
     kept = select_frames(
@@ -232,7 +248,7 @@ def extract_frames(
     _emit(progress, "filtering", 48.0, f"Filter result: kept {len(kept)} frames (dropped {dropped_blur} blur, {dropped_dup} duplicates)")
 
     if len(kept) < config.min_retained_frames:
-        shutil.rmtree(out, ignore_errors=True)
+        _discard_work_dirs(out)
         raise NotEnoughFrames(
             f"Only {len(kept)} sharp, unique frames remain (need at least "
             f"{config.min_retained_frames}). Lower the blur threshold or use a longer clip."
@@ -254,7 +270,7 @@ def extract_frames(
 
     for index, score in enumerate(kept, start=1):
         if should_stop and should_stop():
-            shutil.rmtree(out, ignore_errors=True)
+            _discard_work_dirs(out)
             raise ExtractCanceledError("Extraction canceled")
 
         dest = keep_dir / f"image_{index:06d}.jpg"
@@ -284,7 +300,7 @@ def extract_frames(
     mask_paths: list[Path] = []
     if config.generate_masks:
         if should_stop and should_stop():
-            shutil.rmtree(out, ignore_errors=True)
+            _discard_work_dirs(out)
             raise ExtractCanceledError("Extraction canceled")
         try:
             from pipeline.masks import generate_moving_object_masks

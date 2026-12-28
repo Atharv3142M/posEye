@@ -9,6 +9,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.0.1] - not released
+
+Patch to 1.0.0. See [release notes](Docs/RELEASE_NOTES_v1.0.1.md).
+
+### Changed
+- The bundled FFmpeg is a minimal LGPL 2.1-or-later build of FFmpeg 9.1 (`ffmpeg.exe` and `ffprobe.exe`), replacing the gyan.dev GPLv3 build.
+- AV1 files no longer open (1.0.0 read them). posEye shows a message for them; the minimal build has no AV1 decoder.
+
+### Fixed
+- A cut-off engine download is no longer kept under its final name.
+- A coordinate written in exponent form (such as `1e308`) is no longer read as its prefix.
+- FFmpeg's error output no longer goes to a pipe nobody reads during extraction, which could stop extraction partway through.
+- Clearing an output folder now removes only posEye's own `raw` and `frames` folders, not everything in it.
+- A JPEG whose existing EXIF block cannot be read is no longer overwritten with a blank one; it is left unchanged and a warning is logged.
+
+### Added
+- Source offer for the minimal LGPL FFmpeg build: the 9.1 source archive and its hash, the zlib pin, the build script, and the licence and build record in the installer.
+
+---
+
 ## [1.0.0] - 2026-12-27
 
 First stable release. See [release notes](Docs/RELEASE_NOTES_v1.0.0.md) and [release plan](Docs/RELEASE_PLAN_1.0.md). Unsigned. The clean Windows 11 install test was waived by the owner and has not been run. Changes from 1.0.0-rc.1 are the version number and the notes; see the entries below for the content.
