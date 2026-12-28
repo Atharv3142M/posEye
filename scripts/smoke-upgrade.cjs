@@ -16,7 +16,6 @@ const candidate = path.resolve(candidateArg);
 const previous = path.resolve(previousArg);
 const dir = path.join(process.env.TEMP, "poseye-upgrade-smoke");
 const exe = path.join(dir, "posEye.exe");
-const uninstaller = path.join(dir, "Uninstall.exe");
 const jobDir = path.join(process.env.APPDATA, "poseye-desktop", "jobs", "job_upgrade_smoke");
 
 const sha256 = (file) => crypto.createHash("sha256").update(fs.readFileSync(file)).digest("hex");
@@ -35,7 +34,14 @@ const hashTree = (root) => {
 
 function run(installer, args) {
   const r = spawnSync(installer, args, { windowsVerbatimArguments: true, timeout: 600000 });
-  assert.equal(r.status, 0, `${path.basename(installer)} exit code`);
+  assert.equal(r.status, 0, `${path.basename(installer)} exit code (${r.error ? r.error.message : `signal ${r.signal}`})`);
+}
+
+// electron-builder names the uninstaller after the product or the installer, so find it instead of guessing.
+function findUninstaller() {
+  const names = fs.readdirSync(dir).filter((n) => /^uninstall.*\.exe$/i.test(n));
+  assert.equal(names.length, 1, `one uninstaller in ${dir}, found: ${fs.readdirSync(dir).join(", ")}`);
+  return path.join(dir, names[0]);
 }
 
 // The fields of a finished project as 1.0.0 wrote them (same shape as test_earlier_version_projects.py).
@@ -68,7 +74,7 @@ function writeV100Project() {
   console.log("previous installed, project written:", Object.keys(before).length, "files");
 
   // 2. Uninstall the previous version. Project data must stay.
-  run(uninstaller, ["/S", `_?=${dir}`]);
+  run(findUninstaller(), ["/S", `_?=${dir}`]);
   assert.ok(!fs.existsSync(exe), "previous version removed");
   assert.deepEqual(hashTree(jobDir), before, "project data after uninstalling the previous version");
 
@@ -82,7 +88,7 @@ function writeV100Project() {
   console.log("candidate installed over the previous version; project unchanged");
 
   // 4. Uninstall the candidate. Project data must stay.
-  run(uninstaller, ["/S", `_?=${dir}`]);
+  run(findUninstaller(), ["/S", `_?=${dir}`]);
   assert.ok(!fs.existsSync(exe), "candidate removed");
   assert.deepEqual(hashTree(jobDir), before, "project data after uninstalling the candidate");
 
