@@ -68,12 +68,14 @@ export default function NewProject() {
     setError(null);
   }
 
-  function onDrop(e: React.DragEvent) {
+  async function onDrop(e: React.DragEvent) {
     e.preventDefault();
     setOver(false);
     const files = [...e.dataTransfer.files].map((f) => window.dt?.pathForFile(f) || f.name);
     const dropped = files.find((p) => /\.(mp4|mov|mkv|avi)$/i.test(p));
     const srt = files.find((p) => /\.srt$/i.test(p));
+    // The engine reads only files the user chose, so record the drop before probing it.
+    await window.dt?.grantImports?.([dropped, srt].filter((p): p is string => Boolean(p)));
     if (dropped) chooseVideo(dropped);
     if (srt) setSrtPath(srt);
     setError(dropped || srt ? null : "Drop an MP4, MOV, MKV or AVI video, or an SRT telemetry file.");

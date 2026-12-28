@@ -90,6 +90,7 @@ _STATUS_REFRESH = threading.Lock()
 # Per-launch API token for local API security (empty string disables auth in dev/tests if env not set)
 
 API_TOKEN = os.environ.get("DT_API_TOKEN", "")
+GRANT_TOKEN = os.environ.get("DT_GRANT_TOKEN", "")
 
 
 
@@ -255,6 +256,37 @@ def verify_api_token(request: Request, creds: HTTPAuthorizationCredentials | Non
 
 
 
+
+
+from orchestrator.import_paths import REGISTRY, ImportNotAllowed
+
+
+def _known_import_paths() -> list[Path]:
+
+    known: list[Path] = []
+
+    for job in store.jobs.values():
+
+        for attr in ("video_path", "srt_path"):
+
+            value = getattr(job, attr, None)
+
+            if value:
+
+                known.append(Path(value))
+
+    return known
+
+
+def _import(raw: str | None) -> Path:
+
+    try:
+
+        return REGISTRY.check(raw, _known_import_paths())
+
+    except ImportNotAllowed as exc:
+
+        raise HTTPException(403, str(exc)) from exc
 
 
 class CreateJob(BaseModel):
@@ -660,6 +692,42 @@ class ProbeBody(BaseModel):
 
 
 
+class ImportGrants(BaseModel):
+
+    paths: list[str]
+
+
+@app.post("/import-grants")
+def grant_imports(body: ImportGrants, request: Request) -> dict:
+
+    """Record files the user chose in the app's dialog or dropped on the window.
+
+    Needs DT_GRANT_TOKEN in the X-Grant-Token header. The desktop main process holds
+    that secret and the renderer does not, so the ordinary API token cannot grant files.
+    """
+
+    if not GRANT_TOKEN or not secrets.compare_digest(
+        (request.headers.get("x-grant-token") or "").encode(), GRANT_TOKEN.encode()
+    ):
+        raise HTTPException(403, "Granting files needs the grant token from the app")
+
+    granted = 0
+
+    for raw in body.paths[:100]:
+
+        try:
+
+            REGISTRY.grant(raw)
+
+        except FileNotFoundError as exc:
+
+            raise HTTPException(400, str(exc)) from exc
+
+        granted += 1
+
+    return {"granted": granted}
+
+
 @app.post("/probe/video", dependencies=[Depends(verify_api_token)])
 
 def probe_video_endpoint(body: ProbeBody) -> dict:
@@ -668,9 +736,11 @@ def probe_video_endpoint(body: ProbeBody) -> dict:
 
 
 
+    video = _import(body.videoPath)
+
     try:
 
-        info = probe_video(body.videoPath)
+        info = probe_video(video)
 
     except Exception as exc:
 
@@ -745,9 +815,11 @@ def probe_telemetry(body: TelemetryProbeBody) -> dict:
 
     from pipeline.srt import describe, parse_srt
 
+    srt = _import(body.srtPath)
+
     try:
 
-        samples = parse_srt(body.srtPath)
+        samples = parse_srt(srt)
 
     except OSError as exc:
 
@@ -856,13 +928,13 @@ def resume_job(job_id: str) -> JobOut:
 
 def _start_job(body: CreateJob, reproduces: dict | None = None) -> JobOut:
 
-    video = Path(body.videoPath)
+    video = _import(body.videoPath)
 
     if not video.is_file():
 
         raise HTTPException(400, f"Video not found: {video}")
 
-    srt = Path(body.srtPath) if body.srtPath else None
+    srt = _import(body.srtPath) if body.srtPath else None
 
     if srt and not srt.is_file():
 
@@ -1119,9 +1191,13 @@ def submit_gcp(job_id: str, body: SubmitGcp) -> JobOut:
 
         raise HTTPException(404, "Unknown job")
 
+    gcp = _import(body.gcpPath) if body.gcpPath else None
+
+    check = _import(body.checkPath) if body.checkPath else None
+
     try:
 
-        result = store.submit_gcp(job, Path(body.gcpPath) if body.gcpPath else None, Path(body.checkPath) if body.checkPath else None)
+        result = store.submit_gcp(job, gcp, check)
 
     except GcpSubmissionConflict as exc:
 

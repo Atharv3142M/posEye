@@ -42,6 +42,8 @@ if (process.platform === "win32") process.env.PATH = withDockerOnPath(process.en
 const API_PORT = parseInt(process.env.DT_PORT || "8765", 10);
 const API_BASE = process.env.DT_API || `http://127.0.0.1:${API_PORT}`;
 const API_TOKEN = process.env.DT_API_TOKEN || crypto.randomBytes(16).toString("hex");
+// Only the main process and the engine hold this. It is never sent to the renderer.
+const GRANT_TOKEN = crypto.randomBytes(16).toString("hex");
 const APP_VERSION = (() => {
   try {
     return require("../package.json").version || "unknown";
@@ -887,6 +889,7 @@ async function startApi() {
     ...process.env,
     DT_PORT: String(API_PORT),
     DT_API_TOKEN: API_TOKEN,
+    DT_GRANT_TOKEN: GRANT_TOKEN,
     NODEODM_URL,
     FFMPEG_PATH: bundledFfmpeg || process.env.FFMPEG_PATH || "",
     ELECTRON_RESOURCES: process.resourcesPath || process.env.ELECTRON_RESOURCES || "",
@@ -1205,6 +1208,33 @@ app.whenReady().then(async () => {
     });
   }
 
+  // Tell the engine which files the user chose, so it may read them. The engine
+  // refuses paths it was not told about (see apps/orchestrator/import_paths.py).
+  // Waits briefly for the engine, because the first probe follows the choice at once.
+  async function grantImports(paths) {
+    const list = (Array.isArray(paths) ? paths : []).filter((p) => typeof p === "string" && p.length > 0).slice(0, 100);
+    if (list.length === 0) return { ok: true, granted: 0 };
+    const deadline = Date.now() + 5000;
+    let lastError = "engine not reachable";
+    while (Date.now() < deadline) {
+      try {
+        const res = await fetch(`${API_BASE}/import-grants`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json", "X-Grant-Token": GRANT_TOKEN },
+          body: JSON.stringify({ paths: list }),
+        });
+        if (res.ok) return { ok: true, granted: list.length };
+        lastError = `HTTP ${res.status}`;
+        if (res.status < 500) break;
+      } catch (err) {
+        lastError = err.message;
+      }
+      await new Promise((r) => setTimeout(r, 300));
+    }
+    log("warn", `Could not record the file choice with the engine: ${lastError}`);
+    return { ok: false, error: lastError };
+  }
+
   // ── IPC Handlers ──────────────────────────────────────────────────────────
   ipcMain.handle("dialog:video", async (e) => {
     if (!isTrustedSender(e)) return null;
@@ -1213,9 +1243,15 @@ app.whenReady().then(async () => {
       filters: [{ name: "Video files", extensions: ["mp4", "mov", "mkv", "avi", "m4v", "mts", "mp2t"] }],
       properties: ["openFile"],
     });
-    return res.canceled ? null : res.filePaths[0] || null;
+    const picked = res.canceled ? null : res.filePaths[0] || null;
+    if (picked) await grantImports([picked]);
+    return picked;
   });
 
+  ipcMain.handle("grant:paths", async (e, paths) => {
+    if (!isTrustedSender(e)) return { ok: false, error: "Unauthorized" };
+    return grantImports(paths);
+  });
   ipcMain.handle("dialog:srt", async (e) => {
     if (!isTrustedSender(e)) return null;
     const res = await dialog.showOpenDialog(mainWindow, {
@@ -1223,7 +1259,9 @@ app.whenReady().then(async () => {
       filters: [{ name: "SRT telemetry", extensions: ["srt"] }],
       properties: ["openFile"],
     });
-    return res.canceled ? null : res.filePaths[0] || null;
+    const picked = res.canceled ? null : res.filePaths[0] || null;
+    if (picked) await grantImports([picked]);
+    return picked;
   });
 
   ipcMain.handle("dialog:gcp", async (e) => {
@@ -1233,7 +1271,9 @@ app.whenReady().then(async () => {
       filters: [{ name: "Marked points", extensions: ["txt"] }],
       properties: ["openFile"],
     });
-    return res.canceled ? null : res.filePaths[0] || null;
+    const picked = res.canceled ? null : res.filePaths[0] || null;
+    if (picked) await grantImports([picked]);
+    return picked;
   });
 
   // Opens a job's staged frames folder so the operator can tag GCPs in an external tool.

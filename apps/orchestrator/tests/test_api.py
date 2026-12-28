@@ -108,9 +108,9 @@ def test_startup_recovery(tmp_path: Path):
     assert reloaded_store.resume_point(loaded_job) is None  # saved by a version without checkpoints
 
 
-def test_missing_video():
+def test_missing_video(tmp_path: Path):
     client = TestClient(app)
-    res = client.post("/jobs", json={"videoPath": "C:/nope/missing.mp4"})
+    res = client.post("/jobs", json={"videoPath": str(tmp_path / "missing.mp4")})
     assert res.status_code == 400
 
 
@@ -120,10 +120,17 @@ def test_unknown_logs():
     assert res.status_code == 404
 
 
-def test_probe_missing():
+def test_probe_missing(tmp_path: Path):
     client = TestClient(app)
-    res = client.post("/probe/video", json={"videoPath": "C:/nope/missing.mp4"})
+    res = client.post("/probe/video", json={"videoPath": str(tmp_path / "missing.mp4")})
     assert res.status_code == 400
+
+
+def test_path_outside_allowed_roots_is_forbidden_even_if_missing(monkeypatch):
+    monkeypatch.setenv("DT_PROJECT_ROOTS", "")
+    client = TestClient(app)
+    assert client.post("/jobs", json={"videoPath": "C:/nope/missing.mp4"}).status_code == 403
+    assert client.post("/probe/video", json={"videoPath": "C:/nope/missing.mp4"}).status_code == 403
 
 
 def test_cors_origins_isolation(tmp_path: Path):
