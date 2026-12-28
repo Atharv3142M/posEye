@@ -51,6 +51,7 @@ from orchestrator import tagdraft
 from orchestrator.checkpoints import check_independent
 from orchestrator.gcp import CHECK_FILE_NAME, GCP_FILE_NAME, MANIFEST_NAME, build_gcp_text, read_manifest, validate_gcp_file
 from orchestrator.geomap import MapUnavailable, describe_map, flight_position, project_grid, tile
+from orchestrator.overrides import OverrideError, clear_override, engine_frames, overrides, set_override, stale_outputs
 from orchestrator.replay import FRAME_NAME, ReplayUnavailable, describe_replay, video_response
 
 from orchestrator.jobs import GcpSubmissionConflict, JobStore, ResumeConflict, export_files, point_cloud_file
@@ -1512,6 +1513,49 @@ def job_replay(job_id: str) -> dict:
         return describe_replay(job.work_dir, manifest, srt_path=job.srt_path, georeferenced=job.is_georeferenced)
     except ReplayUnavailable as exc:
         raise HTTPException(409, str(exc)) from exc
+
+
+class OverrideBody(BaseModel):
+    index: int
+    reason: str
+
+
+def _overrides_view(job) -> dict:
+    try:
+        manifest = store.save_manifest(job)
+    except (ManifestError, OSError) as exc:
+        raise HTTPException(409, "The project manifest cannot be read, so frame overrides cannot be recorded.") from exc
+    return {"overrides": overrides(manifest), "staleOutputs": stale_outputs(manifest), "engineFrames": len(engine_frames(manifest))}
+
+
+@app.get("/jobs/{job_id}/overrides", dependencies=[Depends(verify_api_token)])
+def job_overrides(job_id: str) -> dict:
+    """Frames left out of the next run, and whether the outputs are out of date. The frame record is never changed."""
+    return _overrides_view(_replay_job(job_id))
+
+
+@app.post("/jobs/{job_id}/overrides", dependencies=[Depends(verify_api_token)])
+def add_override(job_id: str, body: OverrideBody) -> dict:
+    job = _replay_job(job_id)
+    _overrides_view(job)  # refuses an unreadable manifest before anything is written
+    try:
+        items = set_override(store.save_manifest(job), body.index, body.reason)
+    except OverrideError as exc:
+        raise HTTPException(409, str(exc)) from exc
+    store.save_manifest(job, overrides=items)
+    return _overrides_view(job)
+
+
+@app.delete("/jobs/{job_id}/overrides/{index}", dependencies=[Depends(verify_api_token)])
+def remove_override(job_id: str, index: int) -> dict:
+    job = _replay_job(job_id)
+    _overrides_view(job)
+    try:
+        items = clear_override(store.save_manifest(job), index)
+    except OverrideError as exc:
+        raise HTTPException(409, str(exc)) from exc
+    store.save_manifest(job, overrides=items)
+    return _overrides_view(job)
 
 
 @app.get("/jobs/{job_id}/replay/video", dependencies=[Depends(verify_api_token)])
