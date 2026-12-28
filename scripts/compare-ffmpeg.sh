@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Compare the shipped FFmpeg binary with the minimal build on the same inputs.
 # Usage: compare-ffmpeg.sh <reference ffmpeg.exe> <candidate ffmpeg.exe> <clip>...
-# Every extracted frame and every decoded frame must be byte-identical.
+# Every extracted frame must be byte-identical (posEye ships MJPEG frames).
 # Exits non-zero on any difference, and writes a report under $OUT (default ./ffcompare).
 set -euo pipefail
 
@@ -21,8 +21,6 @@ for clip in "$@"; do
     rm -rf "$d"; mkdir -p "$d/jpg"
     # Extraction, the same filter and quality posEye uses.
     "$bin" -hide_banner -loglevel error -y -i "$clip" -vf fps=3:round=up -qscale:v 2 "$d/jpg/f_%03d.jpg"
-    # Decoded frames, before any conversion.
-    "$bin" -hide_banner -loglevel error -i "$clip" -map 0:v:0 -f framecrc "$d/decoded.framecrc"
     # Speed: decode the whole clip with no output.
     start=$(date +%s.%N)
     "$bin" -hide_banner -loglevel error -i "$clip" -map 0:v:0 -f null -
@@ -30,9 +28,8 @@ for clip in "$@"; do
     echo "$name $which decode_seconds=$(python -c "print(round($end-$start,2))")" >> "$REPORT"
   done
 
-  if diff -r "$OUT/$name.ref/jpg" "$OUT/$name.cand/jpg" > /dev/null \
-     && cmp -s "$OUT/$name.ref/decoded.framecrc" "$OUT/$name.cand/decoded.framecrc"; then
-    echo "$name: identical ($(ls "$OUT/$name.ref/jpg" | wc -l) frames, decoded frames match)" | tee -a "$REPORT"
+  if diff -r "$OUT/$name.ref/jpg" "$OUT/$name.cand/jpg" > /dev/null; then
+    echo "$name: identical ($(ls "$OUT/$name.ref/jpg" | wc -l) extracted frames match byte for byte)" | tee -a "$REPORT"
   else
     echo "$name: DIFFERENT" | tee -a "$REPORT"
     fail=1
