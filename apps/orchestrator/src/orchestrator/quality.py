@@ -99,7 +99,8 @@ def build(job: Any, manifest: dict[str, Any], frames: list[dict[str, Any]] | Non
     unplaced_gps = sum(1 for f in frames or [] if f.get("solved") is None and f.get("gps") is not None)
     lenses = _lenses(odm)
     coverage = _coverage(job.work_dir)
-    heights = height_agreement(job.work_dir)
+    # The project's own record of the camera-height check, used when the solved cameras are not in the folder any more.
+    heights = height_agreement(job.work_dir) or (manifest.get("alignment") or {}).get("heightAgreement")
 
     warnings: list[str] = []
     if not job.is_georeferenced:

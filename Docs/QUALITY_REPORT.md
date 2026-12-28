@@ -61,3 +61,9 @@ Not done: a per-output status on the map and in the orthophoto and point cloud d
 `pipeline/capture_check.py` turns numbers that are already measured into warnings, each with its threshold: a short flight (under 20 s), a variable frame rate, missing telemetry or positions, a GPS gap over 5 s, more than 30% of sampled frames below the sharpness threshold, and more than half of the frame pairs moving less than 2% of the frame width. A check with too few samples is `unknown`, never `ok`. Every result says it is a heuristic on the sampled frames, not a prediction of the reconstruction. Thresholds are in the module, and `CHECK_VERSION` changes when a verdict could change.
 
 Not done: taking the sample from a real video, the API endpoint, the app screen, and the override with a recorded reason.
+
+## Real clips: what has been through the app
+
+- The licensed zenodo 23249633 clip (surveyed targets, CC BY 4.0) was run directly through the engine, not through the app. It has no project manifest, so it is not used as an evidence-page test.
+- The only finished app project with a real video is the first 14 s of Path5 (zenodo 17990832), made at the high preset with default settings. Its manifest records the video's SHA-256 and a camera-height warning (spread 1.847 m across 30 cameras), so the report withholds metric values. That is the intended result for this project.
+- A GPS-accuracy-1 retry of the same project is still running and is not yet recorded here.

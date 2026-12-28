@@ -5,12 +5,14 @@ import Button from "../components/Button";
 
 // Change through several finished projects of one site, earliest first. See Docs/MAP_VIEW.md, Site history.
 type Cells = { unknownM2: number; notMeasuredM2: number; indeterminateM2: number; raisedM2: number; loweredM2: number };
+// The share of a step's overlap that is steep, rough or next to a gap; shown at the top so the result reads as an answer.
 type Step = {
-  from: number; to: number; refused: string | null; provisional?: boolean;
+  from: number; to: number; refused: string | null; provisional?: boolean; overlapM2?: number;
   fillM3?: number | null; cutM3?: number | null; netM3?: number | null; volumes?: "shown" | "withheld"; withheldReason?: string | null; cells?: Cells;
 };
 type Series = { thresholdM: number; projects: number; steps: Step[]; sinceFirst: Step[] };
 
+const share = (st: Step) => (st.cells && st.overlapM2 ? st.cells.notMeasuredM2 / st.overlapM2 : 0);
 const volume = (v: number | null | undefined) => (v === null || v === undefined ? "withheld" : `${Math.round(v).toLocaleString()} m³`);
 
 function StepRow({ step, names }: { step: Step; names: string[] }) {
@@ -100,6 +102,16 @@ export default function Series() {
 
       {result && (
         <section aria-label="Series result" style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+          {(() => {
+            const steps = [...result.steps, ...result.sinceFirst].filter((st) => !st.refused && st.cells && st.overlapM2);
+            const worst = steps.reduce<Step | null>((best, st) => (!best || share(st) > share(best) ? st : best), null);
+            if (!worst || share(worst) <= 0.1) return null;
+            return (
+              <p role="status" style={{ margin: 0 }}>
+                <strong>{Math.round(share(worst) * 100)}% not measured</strong> in at least one pair: ground is rough, or next to a gap, so its volumes are withheld there.
+              </p>
+            );
+          })()}
           <h2 style={{ margin: 0, fontSize: 16 }}>Each step</h2>
           <table>
             <thead><tr><th>Pair</th><th>Fill</th><th>Cut</th><th>Net</th><th>Status</th></tr></thead>
