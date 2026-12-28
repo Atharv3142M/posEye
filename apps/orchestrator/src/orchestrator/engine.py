@@ -151,6 +151,6 @@ class NodeODMEngine:
         return self.client.download_asset(task_id, asset, dest)
 
 
-def engine_for_url(url: str | None = None) -> ProcessingEngine:
-    """The engine used for a job. NodeODM is the only engine today."""
-    return NodeODMEngine.for_url(url)
+def engine_for_url(url: str | None = None, timeout: float = 30.0) -> ProcessingEngine:
+    """The engine a job or health check talks to. NodeODM is the only engine today."""
+    return NodeODMEngine.for_url(url, timeout=timeout)

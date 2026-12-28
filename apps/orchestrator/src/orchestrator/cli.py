@@ -14,10 +14,11 @@ Exit codes (also in the JSON status, field ``exitCode``):
     2  bad arguments, or an input file is missing
     3  refused before starting: not enough free disk or memory
     4  project not found (status command)
+    5  the projects folder is in use by another posEye process (the app, or another run)
 
-Caution: point ``--projects-dir`` at a folder that no running posEye app uses. On start, a
-JobStore marks any unfinished project in its folder as interrupted, so sharing a folder with a
-running app would make the app's project look interrupted. Use a separate folder, or stop the app.
+Only one writer may use a projects folder at a time. ``run`` takes an operating-system lock on the
+folder and exits with code 5 if the desktop app or another run holds it. ``status`` only reads and
+never changes a project, so it works while a run is in progress.
 """
 
 from __future__ import annotations
@@ -32,11 +33,14 @@ import time
 from pathlib import Path
 from typing import Any, Sequence, TextIO
 
+from orchestrator import projects_lock
+
 EXIT_READY = 0
 EXIT_NOT_READY = 1
 EXIT_USAGE = 2
 EXIT_REFUSED = 3
 EXIT_NOT_FOUND = 4
+EXIT_BUSY = 5
 
 # Same thresholds as the desktop app's preflight (orchestrator.main). A test checks they match.
 MIN_FREE_BYTES = 5 * 1024**3
@@ -58,10 +62,10 @@ def _app_version() -> str:
         return "unknown"
 
 
-def _store(projects_dir: Path):
+def _store(projects_dir: Path, *, readonly: bool = False):
     from orchestrator.jobs import JobStore
 
-    return JobStore(projects_dir, _app_version())
+    return JobStore(projects_dir, _app_version(), readonly=readonly)
 
 
 def _preflight(projects_dir: Path) -> str | None:
@@ -136,6 +140,18 @@ def cmd_run(args: argparse.Namespace, out: TextIO, err: TextIO) -> int:
         print(f"refused: {reason}. Free space or memory, then try again.", file=err)
         return EXIT_REFUSED
 
+    try:
+        lock = projects_lock.acquire(projects_dir, f"posEye-cli run {os.getpid()}")
+    except projects_lock.ProjectsFolderBusy as exc:
+        print(f"error: {exc}", file=err)
+        return EXIT_BUSY
+    try:
+        return _run_locked(args, video, srt, projects_dir, out, err)
+    finally:
+        lock.release()
+
+
+def _run_locked(args, video: Path, srt: Path | None, projects_dir: Path, out: TextIO, err: TextIO) -> int:
     store = _store(projects_dir)
     job = store.create(
         video,
@@ -151,6 +167,7 @@ def cmd_run(args: argparse.Namespace, out: TextIO, err: TextIO) -> int:
     worker = threading.Thread(target=store.run_job, args=(job,), name=f"posEye-cli-{job.id}")
     worker.start()
     shown = 0
+    interrupted = False
     while worker.is_alive() or shown < len(job.events):
         events = list(job.events)
         for event in events[shown:]:
@@ -159,7 +176,15 @@ def cmd_run(args: argparse.Namespace, out: TextIO, err: TextIO) -> int:
         shown = len(events)
         if not worker.is_alive():
             break
-        time.sleep(0.5)
+        try:
+            time.sleep(0.5)
+        except KeyboardInterrupt:
+            # Ctrl+C: cancel the project the same way the app does (the engine task is stopped too),
+            # then let the worker finish and record the cancellation.
+            if not interrupted:
+                interrupted = True
+                print("cancelling (Ctrl+C again will not speed this up; wait for the engine to stop)", file=err, flush=True)
+                store.cancel(job)
     worker.join()
 
     code = _exit_for(job.stage)
@@ -173,12 +198,13 @@ def cmd_status(args: argparse.Namespace, out: TextIO, err: TextIO) -> int:
     if not (projects_dir / args.job_id / "job.json").is_file():
         print(f"error: no project {args.job_id} in {projects_dir}", file=err)
         return EXIT_NOT_FOUND
-    job = _store(projects_dir).get(args.job_id)
+    job = _store(projects_dir, readonly=True).get(args.job_id)
     if job is None:
         print(f"error: no project {args.job_id} in {projects_dir}", file=err)
         return EXIT_NOT_FOUND
     code = _exit_for(job.stage)
     payload = _status_dict(job, command="status", exit_code=code, project_dir=projects_dir)
+    payload["folderInUse"] = projects_lock.is_held(projects_dir)
     _print_result(payload, args.json, out)
     return code
 

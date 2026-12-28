@@ -416,3 +416,14 @@ Checked in the real app (Electron, 1280 px, fixture projects). Records are in `/
 - **Checks:** `pytest apps/orchestrator` 547 passed, 1 skipped. `posEye-cli --help` and a missing-video run exit 2.
 - **Known risk:** a JobStore marks unfinished projects in its folder as interrupted on start. The CLI's help and `Docs/COMMAND_LINE.md` warn against sharing the app's folder. No lock prevents it yet.
 - **Not verified:** a real NodeODM run from the CLI; packaged Windows build of the CLI.
+
+## 2026-12-28, section 8 step 3: one writer per projects folder, adapter in the app, real-engine CLI check
+
+- **Lock:** `orchestrator/projects_lock.py` takes an OS-held exclusive lock (`fcntl.flock` on POSIX, `msvcrt.locking` on Windows) on `<projects>/.posEye.lock`. The holder record (name, pid, start time) sits beyond byte 0 and is only for the message. A crashed holder releases it; tested by killing a child that holds the lock. The app takes it before its job store reconciles the folder; `run` takes it too. A second holder gets a message naming the first.
+- **Read-only status:** `JobStore(readonly=True)` never reconciles, persists or retries cancels. Tested: a project at `reconstructing` stays so and `job.json` is byte-identical; a writable store does mark it `interrupted`, which is why writers must lock. `status` reports `folderInUse` without writing the holder record.
+- **Adapter in the app:** `jobs.py` calls `engine_for_url(...)` and the `ProcessingEngine` methods; no `NodeODMClient` left in it. `system.py` still uses the client for the health probe. Test fakes renamed to the contract's method names and their patch target is now `engine_for_url`. Test assertions unchanged; one fake attribute that clashed with the `status` method was renamed to `task_state`. Suite: 555 passed, 1 skipped.
+- **Real engine, this container:** dockerd started; `opendronemap/nodeodm:3.6.2` (digest `sha256:fcd99eb23d8db194a7d1dc95f029f518283b3d6be32dd64422395f4e7af56720`), 4 cores, 15 GB. Input: a 40 s synthetic 1280x720 clip (ffmpeg `mandelbrot`, not real footage; no GPS, so relative mode). Results:
+  - `run --preset low --json`: exit 0, stage ready, 25 frames, model written. Project `e121d96ba52d`.
+  - Ctrl+C at `reconstructing 0%` (4 s in): exit 1, stage `cancelled`, `errorCode` `CANCELLED`. The engine task reached code 50 (cancelled).
+  - Exit codes: 4 (status, not found), 2 (missing video), 5 (folder held; message names the holder). `status` while held: exit 1 for a cancelled project, `folderInUse` true; after release, false.
+- **Not verified:** real footage with GPS; the Electron app with the lock (the app's backend only imports and starts the lock in tests); Windows lock behaviour.

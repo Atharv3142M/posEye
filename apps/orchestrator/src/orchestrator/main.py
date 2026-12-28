@@ -57,7 +57,7 @@ from orchestrator.jobs import GcpSubmissionConflict, JobStore, ResumeConflict, e
 
 from orchestrator.manifest import ManifestError, compare
 
-from orchestrator import quality
+from orchestrator import projects_lock, quality
 from orchestrator.presets import detect_preset
 
 from orchestrator.system import jobs_root, system_diagnostics_report, system_status
@@ -74,6 +74,9 @@ JOBS_ROOT = jobs_root()
 MIN_FREE_BYTES = 5 * 1024**3  # frames, the engine archive and its unpacked copy all land on this drive
 MIN_AVAILABLE_RAM_BYTES = 2 * 1024**3  # below this the engine swaps to disk and runs for days; refuse before queueing
 
+# One writer per projects folder: taken before the store reconciles it, so a second copy of the app,
+# or posEye-cli on the same folder, fails with a message instead of corrupting project records.
+_PROJECTS_LOCK = projects_lock.acquire(JOBS_ROOT, f"posEye app {ORCHESTRATOR_VERSION}")
 store = JobStore(JOBS_ROOT, ORCHESTRATOR_VERSION)
 
 

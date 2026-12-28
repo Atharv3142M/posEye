@@ -69,7 +69,7 @@ def test_run_to_ready_writes_json_and_status_agrees(tmp_path: Path, monkeypatch)
     video, srt = tmp_path / "flight.mp4", tmp_path / "flight.srt"
     _make_clip(video)
     _make_srt(srt)
-    monkeypatch.setattr(jobs_mod, "NodeODMClient", _StubEngine)
+    monkeypatch.setattr(jobs_mod, "engine_for_url", _StubEngine)
     projects = tmp_path / "projects"
 
     code, out, _ = _run(["run", str(video), "--srt", str(srt), "--projects-dir", str(projects), "--json", "--quiet"])
@@ -91,7 +91,7 @@ def test_engine_failure_exits_not_ready_with_error_code(tmp_path: Path, monkeypa
     video, srt = tmp_path / "flight.mp4", tmp_path / "flight.srt"
     _make_clip(video)
     _make_srt(srt)
-    monkeypatch.setattr(jobs_mod, "NodeODMClient", _FailingEngine)
+    monkeypatch.setattr(jobs_mod, "engine_for_url", _FailingEngine)
 
     code, out, _ = _run(["run", str(video), "--srt", str(srt), "--projects-dir", str(tmp_path / "p"), "--json", "--quiet"])
     payload = json.loads(out)

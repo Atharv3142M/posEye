@@ -67,14 +67,14 @@ class _Engine:
 
     def __init__(self):
         self.created, self.cancelled, self.zip_paths = [], [], []
-        self.status = 20
+        self.task_state = 20
         self.hold = threading.Event()
         self.hold.set()
 
     def __call__(self, url=None):
         return self
 
-    def create_task(self, images_dir, options, zip_path=None, name="", extra_files=None):
+    def submit(self, images_dir, options, zip_path=None, name="", extra_files=None):
         self.zip_paths.append(zip_path)
         self.created.append(images_dir)
         return f"task-{len(self.created)}"
@@ -87,14 +87,14 @@ class _Engine:
         progress("reconstructing", 100.0, "end")
         return SimpleNamespace(gpu_sift_detected=False)
 
-    def task_info(self, uuid):
-        return TaskInfo(uuid, self.status, 0, "", {})
+    def status(self, uuid):
+        return TaskInfo(uuid, self.task_state, 0, "", {})
 
-    def cancel_task(self, uuid):
+    def cancel(self, uuid):
         self.cancelled.append(uuid)
         return True
 
-    def download_asset(self, uuid, asset, dest):
+    def fetch_output(self, uuid, asset, dest):
         with zipfile.ZipFile(dest, "w") as zf:
             zf.writestr("odm_texturing/odm_textured_model_geo.obj", "v 0 0 0\n")
         return dest
@@ -114,7 +114,7 @@ def engine(monkeypatch):
         dest.write_bytes(b"glTF")
         return dest
 
-    monkeypatch.setattr(jobs_mod, "NodeODMClient", fake)
+    monkeypatch.setattr(jobs_mod, "engine_for_url", fake)
     monkeypatch.setattr(jobs_mod, "extract_frames", extract)
     monkeypatch.setattr(jobs_mod, "convert_textured_model", convert)
     monkeypatch.setattr(jobs_mod, "validate_glb", lambda p: {"vertices": 1})
@@ -168,7 +168,7 @@ def test_finished_engine_work_of_a_stopped_job_is_kept(engine, tmp_path):
     old = tmp_path / "aaaaaaaaaaaa"
     old.mkdir()
     (old / "job.json").write_text(json.dumps({"id": old.name, "stage": "error", "nodeodmUuid": "done"}), encoding="utf-8")
-    engine.status = 40
+    engine.task_state = 40
     store = JobStore(tmp_path)
     store.run_job(store.create(tmp_path / "v.mp4"))
     assert engine.cancelled == [] and store.get(old.name).nodeodm_uuid == "done"
