@@ -187,7 +187,7 @@ def extract_frames(
     if record is not None:
         record["ffmpeg"] = ffmpeg_version(ffmpeg)
         record["video"] = {
-            "durationS": info.duration_s, "width": info.width, "height": info.height, "rotation": info.rotation,
+            "durationS": info.duration_s, "width": info.width, "height": info.height, "rotation": info.rotation, "codec": info.codec,
             "creationTime": info.creation_time.isoformat() if info.creation_time else None, **video_timing(video, should_stop),
         }
     _emit(progress, "extracting", 6.0, f"Extracting stills from {video.name}...")

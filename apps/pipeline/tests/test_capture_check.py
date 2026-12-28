@@ -5,7 +5,7 @@ import pytest
 
 from pipeline import capture_check
 
-GOOD_VIDEO = {"durationS": 120.0}
+GOOD_VIDEO = {"durationS": 120.0, "width": 3840, "height": 2160, "codec": "hevc"}
 GOOD_TELEMETRY = {"positions": 500, "longestGapS": 0.5}
 SHARP = [300.0] * 20
 MOVING = [0.1] * 20
@@ -90,3 +90,16 @@ def test_straight_down_or_no_pitch_at_all_is_not_a_warning():
     straight = {**GOOD_TELEMETRY, "gimbalPitch": {"samples": 50, "minDeg": -90.0, "maxDeg": -85.0, "shareOblique": 0.0}}
     assert _status(capture_check.assess(video=GOOD_VIDEO, timing=None, telemetry=straight, sharpness=SHARP, blur_threshold=100, movement=MOVING), "orientation") == "ok"
     assert _status(capture_check.assess(video=GOOD_VIDEO, timing=None, telemetry=GOOD_TELEMETRY, sharpness=SHARP, blur_threshold=100, movement=MOVING), "orientation") == "unknown"
+
+
+def test_the_format_is_reported_with_size_and_codec():
+    result = _assess()
+    assert _status(result, "format") == "ok"
+    detail = next(c["detail"] for c in result["checks"] if c["id"] == "format")
+    assert "3840 x 2160" in detail and "hevc" in detail
+
+
+def test_a_missing_codec_is_unknown_not_a_warning():
+    result = _assess(video={**GOOD_VIDEO, "codec": None})
+    assert _status(result, "format") == "unknown"
+    assert result["warnings"] == 0

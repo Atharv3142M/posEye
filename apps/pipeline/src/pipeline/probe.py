@@ -22,6 +22,7 @@ class VideoInfo:
     size_bytes: int
     creation_time: datetime | None = None
     rotation: float = 0.0
+    codec: str | None = None
 
 
 def ffmpeg_version(ffmpeg: str | None = None) -> str:
@@ -73,9 +74,12 @@ def probe_video(path: str | Path) -> VideoInfo:
     turned = re.search(r"display ?matrix: rotation of (-?\d+(?:\.\d+)?)", text, re.I)
     rotation = float(turned.group(1)) if turned else 0.0
 
+    codec_m = re.search(r"Stream #\d+:\d+[^:\n]*: Video: ([A-Za-z0-9_]+)", text)
+    codec = codec_m.group(1).lower() if codec_m else None
+
     if duration is None and width is None:
         raise VideoUnreadable(text.strip()[:400] or f"Unreadable video: {video}")
-    return VideoInfo(video, duration, width, height, fps, video.stat().st_size, creation_time, rotation)
+    return VideoInfo(video, duration, width, height, fps, video.stat().st_size, creation_time, rotation, codec)
 
 
 def video_timing(path: str | Path, should_stop: Callable[[], bool] | None = None) -> dict:
