@@ -90,7 +90,7 @@ def _facts(m: dict[str, Any]) -> dict[str, dict[str, Any] | None]:
     engine = m.get("engine")
     frames = [s.get("sha256") for s in (m.get("frames") or {}).get("samples") or [] if s.get("outcome") == "kept"]
     # all.zip carries the time it was packed, so it differs even when everything inside is the same.
-    outputs = {o["name"]: o["sha256"] for o in m.get("outputs") or [] if o["name"] != "all.zip"}
+    outputs = {o["name"]: o.get("sha256") for o in m.get("outputs") or [] if o["name"] != "all.zip"}
     if engine:
         accepted = engine.get("acceptedOptions")
         engine = {
@@ -106,6 +106,20 @@ def _facts(m: dict[str, Any]) -> dict[str, dict[str, Any] | None]:
         "engine": engine,
         "frames": {"kept": frames} if frames else None,
         "outputs": outputs or None,
+    }
+
+
+def trace(m: dict[str, Any]) -> dict[str, Any]:
+    """Which inputs, kept frames, settings and engine made each output, by hash. It records what was used; it does not prove
+    how the engine combined them."""
+    facts = _facts(m)
+    return {
+        "inputs": facts["inputs"],
+        "keptFrames": len(facts["frames"]["kept"]) if facts["frames"] else 0,
+        "settings": facts["settings"],
+        "engineVersion": (facts["engine"] or {}).get("version"),
+        "engineImage": (facts["engine"] or {}).get("image"),
+        "outputs": facts["outputs"] or {},
     }
 
 
