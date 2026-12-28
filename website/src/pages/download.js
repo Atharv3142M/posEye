@@ -33,16 +33,22 @@ function escapeHtml(text) {
 }
 
 // Release text comes from the GitHub API, so every piece is escaped before any tag is added.
-// Only https links are turned into anchors.
+// https links are kept; relative links (files in the release's repository) point at that tag on GitHub.
+let releaseFileBase = '';
+
 function renderInline(text) {
   const codes = [];
   let html = escapeHtml(text).replace(/`([^`]+)`/g, (_, code) => {
     codes.push(code);
     return '\u0000' + (codes.length - 1) + '\u0000';
   });
-  html = html.replace(/\[([^\]]+)\]\((https:\/\/[^)\s]+)\)/g, (_, label, url) =>
-    '<a href="' + url + '" target="_blank" rel="noreferrer">' + label + '</a>');
+  html = html.replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, (match, label, url) => {
+    const href = /^https:\/\//.test(url) ? url : /^[A-Za-z0-9_./-]+$/.test(url) && releaseFileBase ? releaseFileBase + url : '';
+    if (!href) return label;
+    return '<a href="' + href + '" target="_blank" rel="noreferrer">' + label + '</a>';
+  });
   html = html.replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>');
+  html = html.replace(/(^|[\s(])\*([^*\s][^*]*?)\*(?=[\s).,;:!?]|$)/g, '$1<em>$2</em>');
   return html.replace(/\u0000(\d+)\u0000/g, (_, i) => '<code>' + escapeHtml(codes[Number(i)]) + '</code>');
 }
 
@@ -197,6 +203,7 @@ function applyRelease(data) {
   }
 
   if (btnAll && data.html_url) btnAll.href = data.html_url;
+  releaseFileBase = data.tag_name ? `https://github.com/Atharv3142M/posEye/blob/${data.tag_name}/` : '';
   const exeAsset = (data.assets || []).find((a) => a.name.endsWith('.exe'));
   const zipAsset = (data.assets || []).find((a) => a.name.endsWith('.zip'));
   if (exeAsset && btnExe) {
