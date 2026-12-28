@@ -48,9 +48,16 @@ The `measurementEligibility` section of the quality report (`orchestrator/eligib
 
 Withholding is enforced on the server. When a kind is `invalid`, its precise numbers are not returned or kept: distance and area drawings in `/map/measure` and `/map/annotations` lose their numbers (the drawing stays, marked `withheld`), a volume request or save returns 409, and the `measurements.*` exports leave those numbers out. Relative and unverified numbers stay viewable and exportable.
 
-`checkpoint-validated` needs more than the count. The checkpoints must sit on at least three sides of their own centre, so a cluster in one corner does not validate the site. Checkpoints with an error far above the rest (more than 3 times the median and at least 5 cm) are named in the report. Without a camera-height check, from the solved cameras or the project's own record, nothing is validated.
+`checkpoint-validated` needs more than the count. Each limit below is a first version chosen by posEye, not a published standard. They will be revised when real projects show where they are wrong.
+
+- **Minimum count, 30 independent checkpoints.** This is the count the ASPRS 2023 accuracy standard asks for, so that the error figures rest on a usable sample. Fewer is reported as an indication only.
+- **Spread, at least three sides of the checkpoints' own centre.** A cluster in one corner says little about the rest of the site. A project whose checkpoints were recorded without their places cannot be judged this way, so it keeps the lower status and says so.
+- **Outliers, more than 3 times the median 3D error and at least 5 cm.** The checkpoints that fit this rule are named in the report and the reasons. They are not removed from the figures.
+- **Camera-height check.** Without it, from the solved cameras or the project's own record, nothing is validated.
 
 The height reference is stated only when the survey's coordinate system names one (a compound system such as EPSG:32632+5773). Otherwise the report says it is unknown. The app does not show this yet.
+
+The height reference and any "could not be checked" reason are shown in the app's measurement status, and the height reference is shown beside the heights of a selected place.
 
 Not tested: the native save dialog has not been tried in the installed app.
 
