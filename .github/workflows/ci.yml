@@ -99,7 +99,6 @@ jobs:
       - name: Install FFmpeg into third_party
         run: |
           Copy-Item third_party\ffmpeg-build\ffmpeg.exe third_party\ffmpeg.exe -Force
-          Copy-Item third_party\ffmpeg-build\ffprobe.exe third_party\ffprobe.exe -Force
           $ffmpegDir = (Resolve-Path "third_party").Path
           $ffmpegExe = (Resolve-Path "third_party\ffmpeg.exe").Path
           echo "$ffmpegDir" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
@@ -156,7 +155,6 @@ jobs:
       - name: Install FFmpeg for Packaging
         run: |
           Copy-Item third_party\ffmpeg-build\ffmpeg.exe third_party\ffmpeg.exe -Force
-          Copy-Item third_party\ffmpeg-build\ffprobe.exe third_party\ffprobe.exe -Force
           if (-not (Test-Path "third_party\ffmpeg.exe")) {
             Write-Error "CRITICAL: ffmpeg.exe was not provisioned in third_party/"
             exit 1
@@ -212,7 +210,7 @@ jobs:
         working-directory: apps/desktop
         run: |
           $res = "release\win-unpacked\resources"
-          $need = @("ffmpeg.exe", "ffprobe.exe", "THIRD_PARTY_NOTICES.md", "LICENSE.txt",
+          $need = @("ffmpeg.exe", "THIRD_PARTY_NOTICES.md", "LICENSE.txt",
                     "ffmpeg-notices\README.txt", "ffmpeg-notices\ffmpeg-buildconf.txt",
                     "ffmpeg-notices\LGPL-2.1.txt", "ffmpeg-notices\ZLIB-LICENCE.txt", "ffmpeg-notices\ffmpeg-binary.txt")
           foreach ($f in $need) {

@@ -14,7 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 Patch to 1.0.0. See [release notes](Docs/RELEASE_NOTES_v1.0.1.md).
 
 ### Changed
-- The bundled FFmpeg is a minimal LGPL 2.1-or-later build of FFmpeg 9.1 (`ffmpeg.exe` and `ffprobe.exe`), replacing the gyan.dev GPLv3 build.
+- The bundled FFmpeg is a minimal LGPL 2.1-or-later build of FFmpeg 9.1 (`ffmpeg.exe`), replacing the gyan.dev GPLv3 build.
 - AV1 files no longer open (1.0.0 read them). posEye shows a message for them; the minimal build has no AV1 decoder.
 
 ### Fixed
