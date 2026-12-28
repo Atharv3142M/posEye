@@ -18,8 +18,7 @@ Licence      GNU Lesser General Public License, version 2.1 or later, for FFmpeg
              The build contains no GPL-licensed component: it is configured with
              --disable-everything, and no GPL library is linked. zlib is linked, under the
              zlib licence, which is in ZLIB-LICENCE.txt in this folder.
-             The full LGPL 2.1 text (LGPL-2.1.txt) and the zlib licence (ZLIB-LICENCE.txt) must be added
-to this folder from the source archives before the switch. They are not in it yet.
+             The full LGPL 2.1 text is LGPL-2.1.txt in this folder, copied from the FFmpeg 9.1 source.
 Configuration  BUILD-INFO.txt, written by the build script, with the exact configure line.
 
 Source
@@ -50,5 +49,6 @@ in this build. What the app shows for them is not yet checked.
 
 Not verified
 ------------
-The build has not been run on a Windows PC outside CI. The comparison runs in CI against the
+The build is reproducible: two local builds in different folders were byte-identical. Its CI
+hash is recorded in BUILD-INFO.txt. The build has not been run on a Windows PC outside CI. The comparison runs in CI against the
 gyan 9.1 binary, byte for byte, on the extracted frames.
