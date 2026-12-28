@@ -16,6 +16,7 @@ import copy
 import json
 import os
 import tempfile
+import threading
 import zipfile
 from pathlib import Path
 from typing import Any
@@ -68,6 +69,9 @@ def preview(manifest: dict[str, Any], remove: set[str]) -> dict[str, Any]:
     return {"remove": sorted(remove), "removedPaths": removed, "kept": [c for c in CATEGORIES if c not in remove]}
 
 
+_WRITE_LOCK = threading.Lock()
+
+
 def write_bundle(work_dir: Path, out: Path, remove: set[str]) -> dict[str, Any]:
     """Write the zip to `out`. Its contents are the redacted manifest and the offline check, both as JSON."""
     manifest_path = work_dir / "project_manifest.json"
@@ -79,15 +83,18 @@ def write_bundle(work_dir: Path, out: Path, remove: set[str]) -> dict[str, Any]:
     check["folder"] = "project"  # the folder name can hold the user's name
     info = {"removedPaths": removed, "remove": sorted(remove), "schema": "poseye.project-record-bundle", "schemaVersion": 1}
     out.parent.mkdir(parents=True, exist_ok=True)
-    # A unique temp name per call: two requests for the same record must not write or move each other's partial file.
-    fd, tmp_name = tempfile.mkstemp(dir=out.parent, prefix=out.name + ".", suffix=".part")
-    tmp = Path(tmp_name)
-    try:
-        with os.fdopen(fd, "wb") as raw, zipfile.ZipFile(raw, "w", zipfile.ZIP_DEFLATED) as bundle:
-            bundle.writestr("manifest.json", json.dumps(redacted, indent=2))
-            bundle.writestr("verification.json", json.dumps(check, indent=2))
-            bundle.writestr("bundle.json", json.dumps(info, indent=2))
-        os.replace(tmp, out)
-    finally:
-        tmp.unlink(missing_ok=True)
+    # Builds in this process take turns. On Windows, replacing `out` while another build is replacing it
+    # fails with "Access is denied"; the lock makes the replace one step at a time.
+    with _WRITE_LOCK:
+        # A unique temp name per call: two requests for the same record must not write or move each other's partial file.
+        fd, tmp_name = tempfile.mkstemp(dir=out.parent, prefix=out.name + ".", suffix=".part")
+        tmp = Path(tmp_name)
+        try:
+            with os.fdopen(fd, "wb") as raw, zipfile.ZipFile(raw, "w", zipfile.ZIP_DEFLATED) as bundle:
+                bundle.writestr("manifest.json", json.dumps(redacted, indent=2))
+                bundle.writestr("verification.json", json.dumps(check, indent=2))
+                bundle.writestr("bundle.json", json.dumps(info, indent=2))
+            os.replace(tmp, out)
+        finally:
+            tmp.unlink(missing_ok=True)
     return info
