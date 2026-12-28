@@ -202,8 +202,33 @@ def _index(items: list[dict[str, Any]], item_id: str) -> int:
     raise KeyError(item_id)
 
 
-def add(work_dir: Path, crs: CRS, provenance: dict[str, Any], kind: str, points: Points) -> dict[str, Any]:
-    measured, _ = measure(work_dir, crs, kind, points)
+MEASURED_AS = {"line": "distance", "area": "area"}  # the eligibility kind that a drawing's numbers belong to
+
+
+def withhold(item: dict[str, Any], statuses: dict[str, str]) -> dict[str, Any]:
+    """The item as it may be shown or exported. Numbers whose eligibility status is "invalid" are taken out, and the item says which."""
+    gone = []
+    out = dict(item)
+    if statuses.get(MEASURED_AS.get(item["type"], "")) == "invalid":
+        out["measured"] = {}
+        gone.append(MEASURED_AS[item["type"]])
+    if "volume" in item and statuses.get("volume") == "invalid":
+        out.pop("volume")
+        gone.append("volume")
+    if gone:
+        out["withheld"] = gone
+    return out
+
+
+def withhold_all(data: dict[str, Any], statuses: dict[str, str]) -> dict[str, Any]:
+    return {**data, "items": [withhold(item, statuses) for item in data["items"]]}
+
+
+def add(work_dir: Path, crs: CRS, provenance: dict[str, Any], kind: str, points: Points,
+        statuses: dict[str, str] | None = None) -> dict[str, Any]:
+    measured, _ = measure(work_dir, crs, kind, points)  # checks the drawing even when its numbers are withheld
+    if statuses is not None and withhold({"type": kind, "measured": measured}, statuses)["measured"] == {}:
+        measured = {}  # kept as nothing, so the number is not on disk either
 
     def change(items: list[dict[str, Any]]) -> dict[str, Any]:
         names, number = {item["name"] for item in items}, 1
@@ -213,7 +238,8 @@ def add(work_dir: Path, crs: CRS, provenance: dict[str, Any], kind: str, points:
         items.append({"id": secrets.token_hex(6), "type": kind, "name": name, "note": "", "points": [list(p) for p in points],
                       "measured": measured, "createdAt": now, "updatedAt": now})
         return items[-1]
-    return _change(work_dir, crs, provenance, change)
+    item = _change(work_dir, crs, provenance, change)
+    return item if statuses is None else withhold(item, statuses)
 
 
 def describe(work_dir: Path, crs: CRS, provenance: dict[str, Any], item_id: str, name: str, note: str) -> dict[str, Any]:
@@ -360,7 +386,7 @@ def _gpkg(data: dict[str, Any], crs: CRS) -> bytes:
         con.close()
 
 
-def export(work_dir: Path, crs: CRS, asset: str) -> bytes | None:
-    """The saved drawings as one of EXPORTS. None when there are none."""
-    data = read(work_dir, crs)
+def export(work_dir: Path, crs: CRS, asset: str, statuses: dict[str, str]) -> bytes | None:
+    """The saved drawings as one of EXPORTS, with withheld numbers left out. None when there are none."""
+    data = withhold_all(read(work_dir, crs), statuses)
     return {"gpkg": _gpkg, "geojson": _geojson, "csv": _csv}[asset.rsplit(".", 1)[1]](data, crs) if data["items"] else None

@@ -1395,7 +1395,7 @@ def job_asset(job_id: str, asset: str) -> Response:
 
     if asset in annotations.EXPORTS:
         work_dir, crs, _ = _drawings(job_id)
-        content = annotations.export(work_dir, crs, asset)
+        content = annotations.export(work_dir, crs, asset, _statuses_of(job_id))
         if content is None:
             raise HTTPException(404, "Nothing has been measured in this project")
         return Response(content, media_type="application/octet-stream")
@@ -1559,10 +1559,24 @@ def _drawings_unusable(_request: Request, exc: annotations.AnnotationsUnusable) 
     return JSONResponse({"detail": str(exc)}, 409)
 
 
+def _statuses_of(job_id: str) -> dict[str, str]:
+    """Each measurement kind's eligibility status for a finished project. See orchestrator/eligibility.py."""
+    return _quality(_map_job(job_id))["measurementEligibility"]["measurements"]
+
+
+def _not_withheld(statuses: dict[str, str], measurement: str, what: str) -> None:
+    """Refuses a precise number the project cannot back up. Relative numbers are not refused."""
+    if statuses.get(measurement) == "invalid":
+        raise HTTPException(409, f"The {what} is withheld: this project's {measurement} numbers are not reliable enough to show or export. "
+                                 "The quality report says why.")
+
+
 @app.post("/jobs/{job_id}/map/measure", dependencies=[Depends(verify_api_token)])
 def measure_drawing(job_id: str, body: Drawing) -> dict:
     """Measure without saving."""
     work_dir, crs, _ = _drawings(job_id)
+    if body.type in annotations.MEASURED_AS:
+        _not_withheld(_statuses_of(job_id), annotations.MEASURED_AS[body.type], "measurement")
     measured, profile = annotations.measure(work_dir, crs, body.type, body.points)
     return {"measured": measured, "profile": profile}
 
@@ -1582,26 +1596,28 @@ def _base_of(base: VolumeBase) -> float | str:
 def volume_of_drawing(job_id: str, body: Volume) -> dict:
     """Fill and cut of an outline against a level plane or the other layer. Nothing is saved."""
     work_dir, crs, _ = _drawings(job_id)
+    _not_withheld(_statuses_of(job_id), "volume", "volume")
     return annotations.volume(work_dir, crs, body.points, body.surface, _base_of(body.base))
 
 
 @app.get("/jobs/{job_id}/map/annotations", dependencies=[Depends(verify_api_token)])
 def list_drawings(job_id: str) -> list[dict]:
     work_dir, crs, _ = _drawings(job_id)
-    return annotations.read(work_dir, crs)["items"]
+    return annotations.withhold_all(annotations.read(work_dir, crs), _statuses_of(job_id))["items"]
 
 
 @app.post("/jobs/{job_id}/map/annotations", dependencies=[Depends(verify_api_token)])
 def add_drawing(job_id: str, body: Drawing) -> dict:
-    return annotations.add(*_drawings(job_id), body.type, body.points)
+    return annotations.add(*_drawings(job_id), body.type, body.points, statuses=_statuses_of(job_id))
 
 
 @app.post("/jobs/{job_id}/map/annotations/{item_id}", dependencies=[Depends(verify_api_token)])
 def describe_drawing(job_id: str, item_id: str, body: DrawingText) -> dict:
     try:
-        return annotations.describe(*_drawings(job_id), item_id, body.name, body.note)
+        item = annotations.describe(*_drawings(job_id), item_id, body.name, body.note)
     except KeyError as exc:
         raise HTTPException(404, "This measurement no longer exists") from exc
+    return annotations.withhold(item, _statuses_of(job_id))
 
 
 class VolumeSettings(BaseModel):
@@ -1613,6 +1629,7 @@ class VolumeSettings(BaseModel):
 def save_volume(job_id: str, item_id: str, body: VolumeSettings) -> dict:
     """Works out and keeps the volume of a saved area, against the chosen base. Replaces an earlier one."""
     base = _base_of(body.base)
+    _not_withheld(_statuses_of(job_id), "volume", "volume")
     try:
         return annotations.save_volume(*_drawings(job_id), item_id, body.surface, base)
     except KeyError as exc:

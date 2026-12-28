@@ -172,7 +172,7 @@ def three(tmp_path):
 
 
 def test_geojson_is_in_longitude_and_latitude_and_names_where_it_came_from(three):
-    data = json.loads(annotations.export(three, UTM, "measurements.geojson"))
+    data = json.loads(annotations.export(three, UTM, "measurements.geojson", {}))
     note, line, area = data["features"]
     assert [f["geometry"]["type"] for f in data["features"]] == ["Point", "LineString", "Polygon"]
     # EPSG:32652 has its middle at 129 E. Independent of PROJ: 1 degree of longitude is about 90 km at 36.56 N.
@@ -187,7 +187,7 @@ def test_geojson_is_in_longitude_and_latitude_and_names_where_it_came_from(three
 
 
 def test_csv_opens_as_a_table_with_exact_coordinates(three):
-    raw = annotations.export(three, UTM, "measurements.csv")
+    raw = annotations.export(three, UTM, "measurements.csv", {})
     assert raw.startswith(b"\xef\xbb\xbf")
     note, line, area = csv.DictReader(io.StringIO(raw.decode("utf-8-sig")))
     assert area["name"] == 'Überlauf, "Süd"' and float(area["area_m2"]) == 1200 and area["length_m"] == ""
@@ -197,7 +197,7 @@ def test_csv_opens_as_a_table_with_exact_coordinates(three):
 
 def test_geopackage_keeps_the_projects_own_coordinates(three):
     con = sqlite3.connect(":memory:")
-    con.deserialize(annotations.export(three, UTM, "measurements.gpkg"))
+    con.deserialize(annotations.export(three, UTM, "measurements.gpkg", {}))
     assert con.execute("PRAGMA integrity_check").fetchone() == ("ok",) and not con.execute("PRAGMA foreign_key_check").fetchall()
     assert con.execute("PRAGMA application_id").fetchone()[0] == int.from_bytes(b"GPKG", "big")
     assert con.execute("SELECT table_name, min_x, max_y, srs_id FROM gpkg_contents ORDER BY table_name DESC").fetchall() == [
@@ -337,10 +337,10 @@ def test_a_volume_is_kept_with_its_area_and_goes_into_the_exports(tmp_path):
     assert saved["fillM3"] == pytest.approx(2400) and saved["uncertaintyM3"] == pytest.approx(terrain.VERTICAL_ERROR_M * 1200)
     kept = annotations.read(tmp_path, UTM)["items"][0]["volume"]
     assert kept["fillM3"] == pytest.approx(2400) and kept["savedAt"]
-    rows = list(csv.DictReader(io.StringIO(annotations.export(tmp_path, UTM, "measurements.csv").decode("utf-8-sig"))))
+    rows = list(csv.DictReader(io.StringIO(annotations.export(tmp_path, UTM, "measurements.csv", {}).decode("utf-8-sig"))))
     assert rows[0]["fill_m3"] == "2400.0" and rows[0]["volume_base"] == "plane at 100.0 m" and rows[0]["volume_surface"] == "dsm"
     con = sqlite3.connect(":memory:")
-    con.deserialize(annotations.export(tmp_path, UTM, "measurements.gpkg"))
+    con.deserialize(annotations.export(tmp_path, UTM, "measurements.gpkg", {}))
     fill, base = con.execute("SELECT fill_m3, volume_base FROM areas").fetchone()
     assert fill == pytest.approx(2400) and base == "plane at 100.0 m"
     annotations.remove_volume(tmp_path, UTM, FROM, area["id"])
@@ -354,3 +354,69 @@ def test_a_volume_goes_only_on_an_area_and_a_gone_area_is_reported(tmp_path):
         annotations.save_volume(tmp_path, UTM, FROM, line["id"], "dsm", 100.0)
     with pytest.raises(KeyError):
         annotations.save_volume(tmp_path, UTM, FROM, "nope", "dsm", 100.0)
+
+
+def _map_client(tmp_path_factory, monkeypatch, statuses):
+    """A finished, georeferenced project whose eligibility statuses are given, so the endpoints can be tried without a real flight."""
+    store = JobStore(tmp_path_factory.mktemp("jobs"))
+    monkeypatch.setattr(main_mod, "store", store)
+    monkeypatch.setattr(main_mod, "_statuses_of", lambda job_id: statuses)
+    job = store.create(tmp_path_factory.mktemp("in") / "video.mp4", name="Pile")
+    _write(job.work_dir, "dsm", _flat(102))
+    geo = job.work_dir / "odm" / "odm_georeferencing"
+    geo.mkdir()
+    (geo / "proj.txt").write_text("+proj=utm +zone=52 +datum=WGS84 +units=m +no_defs", encoding="utf-8")
+    job.stage, job.is_georeferenced = "ready", True
+    return TestClient(main_mod.app), job
+
+
+RELATIVE = {"distance": "relative", "area": "relative", "volume": "relative"}
+
+
+def test_an_invalid_volume_is_refused_and_nothing_is_saved(tmp_path_factory, monkeypatch):
+    client, job = _map_client(tmp_path_factory, monkeypatch, {**RELATIVE, "volume": "invalid"})
+    body = {"surface": "dsm", "base": {"type": "plane", "heightM": 100}, "points": SQUARE}
+    refused = client.post(f"/jobs/{job.id}/map/volume", json=body)
+    assert refused.status_code == 409 and "withheld" in refused.json()["detail"]
+    assert "fillM3" not in refused.text and "2400" not in refused.text
+    area = client.post(f"/jobs/{job.id}/map/annotations", json={"type": "area", "points": SQUARE}).json()
+    assert client.post(f"/jobs/{job.id}/map/annotations/{area['id']}/volume", json={"surface": "dsm", "base": {"type": "plane", "heightM": 100}}).status_code == 409
+    listed = client.get(f"/jobs/{job.id}/map/annotations").json()
+    assert "volume" not in listed[0] and "withheld" not in listed[0]
+    assert "volume" not in annotations.read(job.work_dir, UTM)["items"][0]
+
+
+def test_an_invalid_distance_withholds_lengths_but_keeps_the_drawing_and_relative_areas(tmp_path_factory, monkeypatch):
+    client, job = _map_client(tmp_path_factory, monkeypatch, {**RELATIVE, "distance": "invalid"})
+    line = {"type": "line", "points": SQUARE[:2]}
+    assert client.post(f"/jobs/{job.id}/map/measure", json=line).status_code == 409
+    saved = client.post(f"/jobs/{job.id}/map/annotations", json=line).json()
+    assert saved["measured"] == {} and saved["withheld"] == ["distance"] and saved["points"] == [list(p) for p in SQUARE[:2]]
+    assert client.get(f"/jobs/{job.id}/map/annotations").json()[0]["measured"] == {}
+    area = client.post(f"/jobs/{job.id}/map/measure", json={"type": "area", "points": SQUARE})
+    assert area.status_code == 200 and area.json()["measured"]["areaM2"] == pytest.approx(1200)
+
+
+def test_numbers_saved_before_a_status_turned_invalid_are_not_shown_or_exported(tmp_path, monkeypatch):
+    _write(tmp_path, "dsm", _flat(102))
+    annotations.add(tmp_path, UTM, FROM, "area", SQUARE)
+    annotations.save_volume(tmp_path, UTM, FROM, annotations.read(tmp_path, UTM)["items"][0]["id"], "dsm", 100.0)
+    statuses = {"distance": "relative", "area": "invalid", "volume": "invalid"}
+    item = annotations.withhold(annotations.read(tmp_path, UTM)["items"][0], statuses)
+    assert item["measured"] == {} and "volume" not in item and item["withheld"] == ["area", "volume"]
+    assert item["points"] == [list(p) for p in SQUARE] and item["name"] == "Area 1"
+    csv_text = annotations.export(tmp_path, UTM, "measurements.csv", statuses).decode("utf-8-sig")
+    assert "2400" not in csv_text and "1200" not in csv_text and "Area 1" in csv_text
+    con = sqlite3.connect(":memory:")
+    con.deserialize(annotations.export(tmp_path, UTM, "measurements.gpkg", statuses))
+    assert con.execute("SELECT area_m2, fill_m3 FROM areas").fetchone() == (None, None)
+
+
+def test_relative_numbers_stay_viewable_and_exportable(tmp_path):
+    _write(tmp_path, "dsm", _flat(102))
+    annotations.add(tmp_path, UTM, FROM, "area", SQUARE)
+    relative = {"distance": "relative", "area": "relative", "volume": "unverified"}
+    item = annotations.withhold(annotations.read(tmp_path, UTM)["items"][0], relative)
+    assert item["measured"]["areaM2"] == pytest.approx(1200) and "withheld" not in item
+    csv_text = annotations.export(tmp_path, UTM, "measurements.csv", relative).decode("utf-8-sig")
+    assert "1200.0" in csv_text
