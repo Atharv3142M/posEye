@@ -361,3 +361,13 @@ Supported hardware: Windows 11 x64 with Docker Desktop and WSL2. Windows 10 and 
 - **Change:** Compare draws the Earlier and Later surfaces with one shared height range by default, so one colour means one height on both sides. A checkbox, "Same colour range on both sides", turns it off to show each project's own range. The legends show the range in use.
 - **Real data:** run a and run b (`repeat-runs`), 1280 px. The shared legend reads 100.3 m to 116.7 m on both sides (`compare-shared-1280.png`). Before (separate ranges, 100.3–116.4 m and 100.6–116.7 m) is in `compare-legend-1280.png`.
 - **Checks:** `tsc --noEmit` exit 0, `vite build` exit 0, `node --test tests/compare_range.test.cjs` 2 of 2 pass.
+
+---
+
+## 2026-12-28, section 5 pass 5 (running projects in the sidebar, shared Compare range helper)
+
+- **Sidebar:** running and queued projects appear in the sidebar on the main screens, with stage and percent, and link to their Processing page. The list checks `/jobs` every 4 seconds and shows nothing when no project is running. Finished, failed, cancelled and interrupted projects are not listed (`utils/active-jobs.ts`, tested).
+- **Limit found:** a project left running when posEye closes is reconciled to Interrupted on start (`fixture running run` in the Projects list), which is correct. So the live indicator could not be shown with a real running job in this container, which has no engine. Its logic is covered by tests; the live display is not verified.
+- **Shared colour range:** `utils/height-range.ts` returns one range for both surfaces by default, or each project's own range when the option is off. Compare's Compare-page wiring follows once PR #78 is on main, because both change the same file.
+- **Checks:** `tsc --noEmit` exit 0, `vite build` exit 0, `node --test tests/shared_ranges.test.cjs` 4 of 4 pass.
+- **Viewer and Compare screens:** they have no sidebar, so the indicator is not shown there. Adding it to their header is the next step.
