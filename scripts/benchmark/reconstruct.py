@@ -9,6 +9,9 @@ With --reference (COLMAP images.txt whose names are 30 fps time indexes, as in J
 import argparse, json, subprocess, sys, time
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import result_schema  # noqa: E402
+
 import cv2
 import numpy as np
 
@@ -155,12 +158,17 @@ def measure(work, reference=None):
     ortho = project / "odm_orthophoto" / "odm_orthophoto.tif"
     if ortho.exists():
         res["orthophoto"] = raster_cover(ortho)
+        import validate_gis  # needs rasterio, which bundles GDAL
+        res["gis"] = {"orthophoto": validate_gis.report(ortho)}
     laz = project / "odm_georeferencing" / "odm_georeferenced_model.laz"
     if laz.exists():
         head = laz.open("rb").read(255)
         res["densePoints"] = int.from_bytes(head[247:255] if head[25] >= 4 else head[107:111], "little")
-    (work / "result.json").write_text(json.dumps(res, indent=1))
-    print(json.dumps(res, indent=1))
+    res.update(result_schema.provenance(a.video, sys.argv, IMAGE, work))
+    res["outcome"] = result_schema.outcome(code, ortho.exists())
+    text = result_schema.dumps(res)
+    (work / "result.json").write_text(text)
+    print(text)
 
 
 if __name__ == "__main__":
