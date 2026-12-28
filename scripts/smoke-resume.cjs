@@ -274,10 +274,10 @@ async function checkResume({ launch, ffmpeg, folder, until, enginePort = 3000 })
       observations: [...dTargets.map((t, i) => ({ id: `GCP${i + 1}`, t })), ...dTargets.map((t, i) => ({ id: `CHECK${i + 1}`, t }))].flatMap(({ id, t }) =>
         dMarked.map((m) => { const [px, py] = seen(m, t); return { pointId: id, frame: m.name, px, py }; })),
     });
-    assert.ok(dExport.ok && dExport.checkPath, JSON.stringify(dExport));
+    assert.ok(dExport.ok && dExport.path && dExport.checkPath, JSON.stringify(dExport));
     await app.evaluate(`location.hash = "#/processing/${d.id}"`);
-    await grant([dExport.checkPath]);
-    await api("POST", `/jobs/${d.id}/gcp`, { gcpPath: "", checkPath: dExport.checkPath });
+    await grant([dExport.path, dExport.checkPath]);
+    await api("POST", `/jobs/${d.id}/gcp`, { gcpPath: dExport.path, checkPath: dExport.checkPath });
     await reached(d.id, "ready");
     const dQuality = await api("GET", `/jobs/${d.id}/quality`);
     assert.notEqual(dQuality.measurementEligibility.measurements.distance, "invalid", JSON.stringify(dQuality.measurementEligibility));
