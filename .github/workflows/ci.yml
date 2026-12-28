@@ -290,6 +290,13 @@ jobs:
         shell: bash
         run: bash ../../scripts/fetch-library-sources.sh release
 
+      - name: Probe x264, x265 and xvidcore sources (report only)
+        # Prints hashes and version checks for the three GPL libraries the bundle cannot pin yet.
+        # Never fails the job; a reviewed follow-up pins the results.
+        working-directory: apps/desktop
+        shell: bash
+        run: bash ../../scripts/probe-gpl-sources.sh release/library-sources && cat release/library-sources/GPL_PROBE.txt
+
       - name: Generate Python SBOM from hash-pinned lock
         run: |
           New-Item -ItemType Directory -Force -Path sbom | Out-Null
