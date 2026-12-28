@@ -2,10 +2,10 @@
 
 Four kinds of detail can identify a site or a person, and each is removed unless the person chooses to keep it:
 
-- `names`: project name and file names (the video and telemetry names, the exported file names).
-- `times`: when the project was made, started, finished and resumed, and the video's creation time.
+- `names`: project name, file names (video, telemetry, frames and exports), and the notes and reasons the person wrote.
+- `times`: when the project was made, started, finished and resumed, the video's creation time, and each frame's time in the video.
 - `place`: the coordinate system (a UTM zone shows the region).
-- `sensors`: the drone's altitude labels and the camera models the engine estimated.
+- `sensors`: the drone's altitude labels, the camera models the engine estimated, and this computer's operating system.
 
 No images, no point clouds, no coordinates, no folder paths and no secrets are ever in the bundle. Hashes are kept,
 so a reader can check files they already have without seeing the names.
@@ -23,10 +23,13 @@ from orchestrator.verify import verify
 CATEGORIES = ("names", "times", "place", "sensors")
 # Keys in the manifest that carry each kind of detail. Matched by name wherever they appear.
 _KEYS: dict[str, frozenset[str]] = {
-    "names": frozenset({"name", "fileName"}),
-    "times": frozenset({"creationTime", "createdAt", "startedAt", "endedAt", "at", "stages", "captureStart", "captureEnd"}),
+    # `file` is each frame's image name; `reason` and `description` are free text the person wrote.
+    "names": frozenset({"name", "fileName", "file", "description", "reason"}),
+    # `timeS` is a frame's time in the video.
+    "times": frozenset({"creationTime", "createdAt", "startedAt", "endedAt", "at", "stages", "captureStart", "captureEnd", "timeS"}),
     "place": frozenset({"crsHeader", "horizontalCrs", "crsIdentified"}),
-    "sensors": frozenset({"altitudeReference", "altitudeReferences", "cameras", "models"}),
+    # `platform` names the computer's operating system, which can carry its version and machine type.
+    "sensors": frozenset({"altitudeReference", "altitudeReferences", "cameras", "models", "platform"}),
 }
 BUNDLE_NAME = "posEye-project-record.zip"
 

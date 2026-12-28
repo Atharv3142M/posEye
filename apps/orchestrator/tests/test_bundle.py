@@ -38,6 +38,19 @@ def test_by_default_all_four_kinds_of_detail_are_removed(project):
     assert redacted["inputs"]["video"]["sha256"] == "a" * 64  # hashes stay: they prove the files without naming them
 
 
+def test_frame_names_times_and_the_operating_system_are_removed_with_their_categories():
+    manifest = {"frames": {"samples": [{"index": 1, "timeS": 0.5, "file": "DJI_0001_000001.jpg", "sha256": "d" * 64}]},
+                "software": {"platform": "Windows-11-10.0.26100-SP0", "poseye": "1.1.0"},
+                "captureCheck": {"warnings": 1, "reason": "Only flight, Mr Smith's farm"}}
+    names, _ = bundle.redact(manifest, {"names"})
+    assert "file" not in names["frames"]["samples"][0] and "reason" not in names["captureCheck"]
+    assert names["frames"]["samples"][0]["sha256"] == "d" * 64
+    times, _ = bundle.redact(manifest, {"times"})
+    assert "timeS" not in times["frames"]["samples"][0]
+    sensors, _ = bundle.redact(manifest, {"sensors"})
+    assert "platform" not in sensors["software"] and sensors["software"]["poseye"] == "1.1.0"
+
+
 def test_only_the_chosen_detail_is_removed(project):
     redacted, _ = bundle.redact(json.loads((project / MANIFEST_FILE).read_text()), {"names"})
     assert "name" not in redacted and "fileName" not in redacted["inputs"]["video"]

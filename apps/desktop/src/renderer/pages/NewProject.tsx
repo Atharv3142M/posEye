@@ -241,7 +241,7 @@ export default function NewProject() {
                 <>
                   <p className="muted small">{capture.result.sampledFrames} frame pairs from the flight. Heuristic, not a prediction of the model.</p>
                   <ul>
-                    {capture.result.checks.map((c) => (
+                    {capture.result.checks.filter((c) => c.id !== "gps" || Boolean(srtPath)).map((c) => (
                       <li key={c.id}>
                         <i className={`dot ${c.status === "warn" ? "warn" : c.status === "ok" ? "ok" : ""}`} aria-hidden="true" />
                         <strong>{c.label}</strong>
