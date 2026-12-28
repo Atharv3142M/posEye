@@ -51,6 +51,7 @@ from orchestrator import tagdraft
 from orchestrator.checkpoints import check_independent
 from orchestrator.gcp import CHECK_FILE_NAME, GCP_FILE_NAME, MANIFEST_NAME, build_gcp_text, read_manifest, validate_gcp_file
 from orchestrator.geomap import MapUnavailable, describe_map, flight_position, project_grid, tile
+from orchestrator.replay import FRAME_NAME, ReplayUnavailable, describe_replay
 
 from orchestrator.jobs import GcpSubmissionConflict, JobStore, ResumeConflict, export_files, point_cloud_file
 
@@ -1488,6 +1489,41 @@ def job_map(job_id: str) -> dict:
                 "heightAgreement": height_agreement(job.work_dir)}
     except MapUnavailable as exc:
         raise HTTPException(409, str(exc)) from exc
+
+
+def _replay_job(job_id: str):
+    job = store.get(job_id)
+    if not job:
+        raise HTTPException(404, "Unknown job")
+    if job.stage != "ready":
+        raise HTTPException(409, "The replay is available when the project is finished.")
+    return job
+
+
+@app.get("/jobs/{job_id}/replay", dependencies=[Depends(verify_api_token)])
+def job_replay(job_id: str) -> dict:
+    """Every frame with its outcome and reason, in step with the flight path. Read-only. See Docs/FLIGHT_REPLAY.md."""
+    job = _replay_job(job_id)
+    try:
+        manifest = store.save_manifest(job)
+    except (ManifestError, OSError):  # the replay only loses the frame record it cannot read
+        manifest = None
+    try:
+        return describe_replay(job.work_dir, manifest, srt_path=job.srt_path, georeferenced=job.is_georeferenced)
+    except ReplayUnavailable as exc:
+        raise HTTPException(409, str(exc)) from exc
+
+
+@app.get("/jobs/{job_id}/replay/frames/{name}", dependencies=[Depends(verify_api_token)])
+def replay_frame(job_id: str, name: str) -> FileResponse:
+    """A kept frame's picture. Only names extraction gives kept frames are served."""
+    job = _replay_job(job_id)
+    if not FRAME_NAME.fullmatch(name):
+        raise HTTPException(404, "Unknown frame")
+    path = job.work_dir / "extract" / "frames" / name
+    if not path.is_file():
+        raise HTTPException(404, "This frame's picture is no longer kept")
+    return FileResponse(path, media_type="image/jpeg")
 
 
 @app.get("/jobs/{job_id}/map/tiles/{level}/{column}/{row}", dependencies=[Depends(verify_api_token)])
