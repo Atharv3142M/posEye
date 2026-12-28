@@ -1,6 +1,10 @@
 FFmpeg in posEye: licence, exact build and source (minimal build)
 =================================================================
 
+Status: NOT YET SHIPPED. The 1.0.1 installer still bundles the gyan.dev GPLv3 build, described in
+THIRD_PARTY_NOTICES.md. This folder describes the minimal LGPL build; it applies once that build is
+switched in, after the FFmpeg comparison passes.
+
 This folder is packaged in the installer as resources\ffmpeg-notices\.
 
 Component    ffmpeg.exe (resources\ffmpeg.exe). ffprobe.exe is built but not shipped: posEye runs only ffmpeg.

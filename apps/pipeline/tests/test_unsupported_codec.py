@@ -19,3 +19,28 @@ def test_av1_message_says_how_to_proceed():
     message = UNSUPPORTED_CODEC_MESSAGES["av1"]
     assert "AV1" in message
     assert "H.264" in message and "HEVC" in message
+
+
+def _decoders(monkeypatch, listing: str) -> None:
+    import subprocess
+    from types import SimpleNamespace
+
+    import pipeline.probe as probe
+
+    monkeypatch.setattr(
+        probe.subprocess, "run", lambda *a, **k: SimpleNamespace(stdout=listing, stderr="", returncode=0)
+    )
+
+
+def test_message_is_skipped_when_build_has_an_av1_decoder(monkeypatch):
+    from pipeline.probe import ffmpeg_can_decode
+
+    _decoders(monkeypatch, " V....D libaom-av1           libaom AV1 decoder (codec av1)\n")
+    assert ffmpeg_can_decode("ffmpeg", "av1") is True
+
+
+def test_message_is_shown_when_build_has_no_av1_decoder(monkeypatch):
+    from pipeline.probe import ffmpeg_can_decode
+
+    _decoders(monkeypatch, " V....D h264                 H.264 / AVC\n V....D mjpeg\n")
+    assert ffmpeg_can_decode("ffmpeg", "av1") is False

@@ -39,6 +39,18 @@ def unsupported_video_codec(text: str) -> str | None:
     return None
 
 
+# Decoder names that would read each codec in UNSUPPORTED_CODEC_MESSAGES, as listed by `ffmpeg -decoders`.
+DECODER_NAMES = {"av1": ("av1", "libaom-av1", "libdav1d")}
+
+
+def ffmpeg_can_decode(ffmpeg: str, codec: str) -> bool:
+    """True if this FFmpeg build has a decoder for the codec, so the message is not shown for a file it reads."""
+    names = DECODER_NAMES.get(codec, ())
+    proc = subprocess.run([ffmpeg, "-hide_banner", "-decoders"], capture_output=True, text=True)
+    pattern = r"^\s*V\S*\s+(" + "|".join(re.escape(n) for n in names) + r")\s"
+    return bool(names) and re.search(pattern, proc.stdout, re.M) is not None
+
+
 def ffmpeg_version(ffmpeg: str | None = None) -> str:
     try:
         bin_path = ffmpeg or resolve_ffmpeg()
@@ -91,6 +103,6 @@ def probe_video(path: str | Path) -> VideoInfo:
         )
         raise VideoUnreadable(f"{message}\n\nFFmpeg said:\n{detail}" if detail else message)
     unsupported = unsupported_video_codec(text)
-    if unsupported:
+    if unsupported and not ffmpeg_can_decode(ffmpeg, unsupported):
         raise VideoUnreadable(UNSUPPORTED_CODEC_MESSAGES[unsupported])
     return VideoInfo(video, duration, width, height, fps, video.stat().st_size, creation_time)
