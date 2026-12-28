@@ -743,6 +743,7 @@ const ThreeViewer = forwardRef<ThreeViewerHandle, ThreeViewerProps>(function Thr
       controls.dispose();
       controlsRef.current = null;
       renderer.dispose();
+      renderer.forceContextLoss(); // free the WebGL context now; browsers allow only a few per page
       rendererRef.current = null;
       sceneRef.current = null;
       cameraRef.current = null;
