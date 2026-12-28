@@ -101,6 +101,7 @@ jobs:
           & third_party\ffmpeg.exe -version 2>&1 | Out-File -FilePath $out -Encoding utf8
           & third_party\ffmpeg.exe -buildconf 2>&1 | Out-File -FilePath $out -Encoding utf8 -Append
           & third_party\ffmpeg.exe -L 2>&1 | Out-File -FilePath $out -Encoding utf8 -Append
+          Copy-Item $out "third_party\ffmpeg-notices\ffmpeg-buildconf.txt" -Force
           Get-Content $out | Select-Object -First 60
 
       - name: Set up Node.js 24
@@ -221,6 +222,23 @@ jobs:
           Write-Host $line
           New-Item -ItemType Directory -Force -Path (Join-Path $root "sbom") | Out-Null
           $line | Set-Content -Path (Join-Path $root "sbom\repeat-build.txt") -Encoding utf8
+
+      - name: Verify FFmpeg notices and source offer are packaged
+        working-directory: apps/desktop
+        run: |
+          $res = "release\win-unpacked\resources"
+          $need = @("ffmpeg.exe", "THIRD_PARTY_NOTICES.md", "LICENSE.txt",
+                    "ffmpeg-notices\COPYING.GPLv3", "ffmpeg-notices\README.txt", "ffmpeg-notices\ffmpeg-buildconf.txt")
+          foreach ($f in $need) {
+            if (-not (Test-Path (Join-Path $res $f))) { throw "Missing from the packaged app: $f" }
+          }
+          $conf = Get-Content (Join-Path $res "ffmpeg-notices\ffmpeg-buildconf.txt") -Raw
+          if ($conf -notmatch "--enable-gpl" -or $conf -notmatch "--enable-version3") {
+            throw "Packaged FFmpeg is not the GPLv3 build the notice describes"
+          }
+          $readme = Get-Content (Join-Path $res "ffmpeg-notices\README.txt") -Raw
+          if ($readme -notmatch "$env:FFMPEG_SHA256") { throw "Notice does not name the pinned FFmpeg SHA-256" }
+          Write-Host "FFmpeg licence, build configuration and source offer are packaged"
 
       - name: Install, run and uninstall the built installer
         run: node scripts/smoke-installed.cjs "${{ steps.verify_installer.outputs.installer_path }}"
