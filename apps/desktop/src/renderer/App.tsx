@@ -7,6 +7,7 @@ import Processing from "./pages/Processing";
 import ProjectsList from "./pages/ProjectsList";
 import Settings from "./pages/Settings";
 import Compare from "./pages/Compare";
+import Series from "./pages/Series";
 import Viewer from "./pages/Viewer";
 
 export default function App() {
@@ -27,6 +28,7 @@ export default function App() {
                     <Route path="/" element={<Navigate to="/projects" replace />} />
                     <Route path="/projects" element={<ProjectsList />} />
                     <Route path="/projects/new" element={<NewProject />} />
+                    <Route path="/series" element={<Series />} />
                     <Route path="/processing/:id" element={<Processing />} />
                     <Route path="/logs/:id?" element={<Logs />} />
                     <Route path="/settings" element={<Settings />} />

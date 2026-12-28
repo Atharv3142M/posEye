@@ -21,7 +21,8 @@ type Compared = {
   missing: number;
   change: { thresholdM: number; fillM3: number | null; cutM3: number | null; netM3: number | null; volumes: "shown" | "withheld"; withheldReason: string | null; caution: string | null };
   validation: { name: string; status: "ok" | "check" | "withheld" | "not-checked"; detail: string }[];
-  cells: { unknownM2: number; indeterminateM2: number; raisedM2: number; loweredM2: number };
+  cells: { unknownM2: number; notMeasuredM2: number; indeterminateM2: number; raisedM2: number; loweredM2: number };
+  provisional: boolean;
   areas: Area[];
 };
 
@@ -223,12 +224,13 @@ export default function Compare() {
       <section style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 8, flex: 1, minHeight: 360 }}>
         <figure style={{ margin: 0, minHeight: 0, display: "flex", flexDirection: "column" }}><figcaption>Earlier: {names[id] ?? ""}</figcaption><div style={{ position: "relative", flex: 1, minHeight: 320 }}><div ref={(el) => { boxes.current.earlier = el; }} role="application" aria-label="Earlier map. Arrow keys move it, plus and minus zoom." style={{ position: "absolute", inset: 0, background: "#f4f4f2" }} />{maps?.earlier.heights.dsm && <Legend heights={{ ...maps.earlier.heights, ...colourRanges(maps, sharedRange).earlier }} layer="dsm" slope={false} />}</div></figure>
         <figure style={{ margin: 0, minHeight: 0, display: "flex", flexDirection: "column" }}><figcaption>Later: {names[other] ?? ""}</figcaption><div style={{ position: "relative", flex: 1, minHeight: 320 }}><div ref={(el) => { boxes.current.later = el; }} role="application" aria-label="Later map. Arrow keys move it, plus and minus zoom." style={{ position: "absolute", inset: 0, background: "#f4f4f2" }} />{maps?.later.heights.dsm && <Legend heights={{ ...maps.later.heights, ...colourRanges(maps, sharedRange).later }} layer="dsm" slope={false} />}</div></figure>
-        <figure style={{ margin: 0, minHeight: 0, display: "flex", flexDirection: "column" }}><figcaption>Change: red rose and blue fell by {shown.toFixed(1)} m or more; grey moved less, so it is not known to have changed; clear is unknown</figcaption><div ref={(el) => { boxes.current.change = el; }} role="application" aria-label="Change map. Arrow keys move it, plus and minus zoom." style={{ flex: 1, minHeight: 320, background: "#f4f4f2" }} /></figure>
+        <figure style={{ margin: 0, minHeight: 0, display: "flex", flexDirection: "column" }}><figcaption>Change: red rose and blue fell by {shown.toFixed(1)} m or more; grey moved less, so it is not known to have changed; amber is steep, rough or next to a gap, not measured; clear is unknown</figcaption><div ref={(el) => { boxes.current.change = el; }} role="application" aria-label="Change map. Arrow keys move it, plus and minus zoom." style={{ flex: 1, minHeight: 320, background: "#f4f4f2" }} /></figure>
       </section>
 
       <section aria-label="Volumes">
         {result && (
           <>
+            {result.provisional && <p role="status" style={{ margin: 0 }}><strong>Provisional.</strong> Ground that should not change is still over the threshold in places, so these changes are not yet trusted.</p>}
             {result.change.caution && <p role="status" style={{ margin: 0 }}>Caution: {result.change.caution}</p>}
             {result.change.withheldReason ? (
               <p style={{ margin: 0 }}>Volumes withheld. {result.change.withheldReason}{result.alignment.heightCheck === "check" && result.missing <= 0.01 ? " Tick “Show volumes and the change map anyway” to see them." : ""}</p>
@@ -245,7 +247,7 @@ export default function Compare() {
                   {result.validation.map((c) => <li key={c.name}>{c.name}: {c.status}. {c.detail}</li>)}
                 </ul>
                 <p style={{ margin: "4px 0" }}>
-                  Indeterminate {Math.round(result.cells.indeterminateM2).toLocaleString()} m², unknown {Math.round(result.cells.unknownM2).toLocaleString()} m².
+                  Indeterminate {Math.round(result.cells.indeterminateM2).toLocaleString()} m², not measured {Math.round(result.cells.notMeasuredM2).toLocaleString()} m², unknown {Math.round(result.cells.unknownM2).toLocaleString()} m².
                 </p>
                 {result.change.volumes === "shown" && (
                   <a href={`${apiBaseSync()}/jobs/${id}/compare/${other}/change.tif?threshold=${shown}${showUnchecked ? "&showUnchecked=true" : ""}`} download>Download change GeoTIFF</a>
