@@ -8,6 +8,7 @@ on:
     paths:
       - scripts/build-ffmpeg-windows.sh
       - scripts/compare-ffmpeg.sh
+      - scripts/make-phantom-cut.py
       - .github/workflows/ffmpeg-compare.yml
   workflow_dispatch:
 
@@ -78,6 +79,9 @@ jobs:
           curl -fsSL -o Path5.mp4 "$PATH5_URL"
           echo "$PATH5_SHA256  Path5.mp4" | sha256sum -c -
           "$REF" -hide_banner -loglevel error -y -ss 0 -t 8 -i Path5.mp4 -c copy path5_cut.mp4
+      - name: Cut 5 seconds of the Phantom 4 RTK clip (zenodo 23249633)
+        run: |
+          python scripts/make-phantom-cut.py "$REF" phantom_cut.mp4 5
       - name: Make synthetic clips with the shipped build
         run: |
           "$REF" -hide_banner -loglevel error -y -f lavfi -i testsrc2=size=640x360:rate=30 -t 3 -c:v libx264 -pix_fmt yuv420p syn_h264.mp4
@@ -86,7 +90,7 @@ jobs:
       - name: Compare the two builds
         run: |
           CAND="$PWD/minimal/ffmpeg.exe"
-          OUT=ffcompare bash scripts/compare-ffmpeg.sh "$REF" "$CAND" path5_cut.mp4 syn_h264.mp4 syn_hevc10.mp4 syn_rot90.mp4
+          OUT=ffcompare bash scripts/compare-ffmpeg.sh "$REF" "$CAND" path5_cut.mp4 phantom_cut.mp4 syn_h264.mp4 syn_hevc10.mp4 syn_rot90.mp4
       - uses: actions/upload-artifact@v4
         if: always()
         with:
