@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { ApiError, errorText, fetchJson } from "../api";
-import { EXPORTS, headline, measuredRows, type Drawing } from "../utils/measure";
+import { EXPORTS, headline, isWithheld, measuredRows, type Drawing } from "../utils/measure";
+import { withheldReason, type Eligibility } from "../utils/eligibility";
 import Button from "./Button";
 import VolumePanel from "./VolumePanel";
 import { toast } from "./Toast";
@@ -16,6 +17,7 @@ type Props = {
   onChange: (item: Drawing) => void;
   onDelete: (item: Drawing) => void;
   onExport: (ext: string) => void;
+  eligibility: Eligibility | null | undefined; // the quality report's statuses, for the reason a number is withheld
 };
 
 /** Name and note of one drawing. They are saved a moment after the last key, and when it is closed. */
@@ -52,7 +54,7 @@ function Description({ jobId, item, onChange }: { jobId: string; item: Drawing; 
 }
 
 /** Everything drawn on this project's map, with the open one's numbers. */
-export default function Measurements({ jobId, items, error, openId, basis, onRetry, onOpen, onChange, onDelete, onExport }: Props) {
+export default function Measurements({ jobId, items, error, openId, basis, onRetry, onOpen, onChange, onDelete, onExport, eligibility }: Props) {
   return (
     <section className="section">
       <h2>Notes and measurements</h2>
@@ -68,13 +70,16 @@ export default function Measurements({ jobId, items, error, openId, basis, onRet
                   <button type="button" aria-expanded={open} onClick={() => onOpen(open ? null : item.id)}><span>{item.name}</span><span className="muted">{headline(item)}</span></button>
                   {open && (
                     <div className="stack" style={{ gap: 8 }}>
+                      {isWithheld(item.type, item.withheld) && (
+                        <p className="small" role="status" style={{ margin: 0 }}><strong>Withheld.</strong> {withheldReason(eligibility, item.type === "line" ? "distance" : "area")}</p>
+                      )}
                       {item.type !== "note" || item.measured.dsm || item.measured.dtm ? (
                         <dl className="facts">
-                          {measuredRows(item.type, item.measured).map(([label, value]) => <div key={label} style={{ display: "contents" }}><dt>{label}</dt><dd>{value}</dd></div>)}
+                          {measuredRows(item.type, item.measured, item.withheld).map(([label, value]) => <div key={label} style={{ display: "contents" }}><dt>{label}</dt><dd>{value}</dd></div>)}
                         </dl>
                       ) : null}
                       {item.type !== "note" && basis && <p className="muted small">{basis}.</p>}
-                      {item.type === "area" && <VolumePanel key={`volume-${item.id}`} jobId={jobId} item={item} onChange={onChange} />}
+                      {item.type === "area" && <VolumePanel key={`volume-${item.id}`} jobId={jobId} item={item} onChange={onChange} eligibility={eligibility} />}
                       <Description key={item.id} jobId={jobId} item={item} onChange={onChange} />
                       <div><Button variant="danger" onClick={() => onDelete(item)}>Delete</Button></div>
                     </div>
@@ -84,6 +89,7 @@ export default function Measurements({ jobId, items, error, openId, basis, onRet
             })}
           </ul>
           <p className="muted small" style={{ margin: "10px 0 4px" }}>Save all as</p>
+          {items.some((item) => item.withheld?.length) && <p className="muted small" style={{ margin: "0 0 6px" }}>Withheld numbers are left out of these files.</p>}
           <div className="row">{EXPORTS.map((e) => <Button key={e.ext} title={e.hint} onClick={() => onExport(e.ext)}>{e.label}</Button>)}</div>
         </>
       )}

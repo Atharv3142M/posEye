@@ -13,7 +13,9 @@ export type Volume = {
   fillM3: number | null; cutM3: number | null; netM3: number | null; areaM2: number | null;
   missing: number; toleranceM3: number | null; uncertaintyM3: number | null; squareM: number; savedAt?: string;
 };
-export type Drawing = { id: string; type: Kind; name: string; note: string; points: XY[]; measured: Measured; volume?: Volume | null; createdAt: string; updatedAt: string };
+/** The kinds of number the quality report can withhold. */
+export type WithheldKind = "distance" | "area" | "volume";
+export type Drawing = { id: string; type: Kind; name: string; note: string; points: XY[]; measured: Measured; volume?: Volume | null; withheld?: WithheldKind[]; createdAt: string; updatedAt: string };
 export type Measurement = { measured: Measured; profile: Profile | null };
 
 export const FEWEST: Record<Kind, number> = { note: 1, line: 2, area: 3 };
@@ -27,13 +29,18 @@ const digits = (value: number, decimals: number) => value.toLocaleString("en-US"
 export const formatLength = (m: number) => (m < 10_000 ? `${digits(m, 2)} m` : `${digits(m / 1000, 3)} km`);
 export const formatArea = (m2: number) => (m2 < 10_000 ? `${digits(m2, 2)} m²` : `${digits(m2 / 10_000, 4)} ha`);
 
-/** The one number shown beside a drawing's name. */
-export const headline = ({ type, measured: m }: Pick<Drawing, "type" | "measured">) =>
-  type === "line" ? formatLength(m.lengthM!) : type === "area" ? formatArea(m.areaM2!) : "";
+/** Whether a drawing's own numbers (its length or area) are withheld. A withheld volume is checked separately. */
+export const isWithheld = (type: Kind, withheld: WithheldKind[] | undefined) =>
+  (type === "line" && Boolean(withheld?.includes("distance"))) || (type === "area" && Boolean(withheld?.includes("area")));
 
-/** Every number of a drawing with its label. */
-export function measuredRows(type: Kind, m: Measured): [string, string][] {
+/** The one number shown beside a drawing's name. */
+export const headline = ({ type, measured: m, withheld }: Pick<Drawing, "type" | "measured" | "withheld">) =>
+  isWithheld(type, withheld) ? "Withheld" : type === "line" ? formatLength(m.lengthM!) : type === "area" ? formatArea(m.areaM2!) : "";
+
+/** Every number of a drawing with its label. Nothing for a withheld length or area. */
+export function measuredRows(type: Kind, m: Measured, withheld?: WithheldKind[]): [string, string][] {
   const rows: [string, string][] = [];
+  if (isWithheld(type, withheld)) return rows;
   if (type === "line") rows.push(["Length", formatLength(m.lengthM!)]);
   if (type === "area") rows.push(["Area", formatArea(m.areaM2!)], ["Perimeter", formatLength(m.perimeterM!)]);
   for (const [layer, name] of [["dsm", "surface"], ["dtm", "ground"]] as const) {
