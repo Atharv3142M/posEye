@@ -51,7 +51,7 @@ from orchestrator import tagdraft
 from orchestrator.checkpoints import check_independent
 from orchestrator.gcp import CHECK_FILE_NAME, GCP_FILE_NAME, MANIFEST_NAME, build_gcp_text, read_manifest, validate_gcp_file
 from orchestrator.geomap import MapUnavailable, describe_map, flight_position, project_grid, tile
-from orchestrator.replay import FRAME_NAME, ReplayUnavailable, describe_replay
+from orchestrator.replay import FRAME_NAME, ReplayUnavailable, describe_replay, video_response
 
 from orchestrator.jobs import GcpSubmissionConflict, JobStore, ResumeConflict, export_files, point_cloud_file
 
@@ -1512,6 +1512,19 @@ def job_replay(job_id: str) -> dict:
         return describe_replay(job.work_dir, manifest, srt_path=job.srt_path, georeferenced=job.is_georeferenced)
     except ReplayUnavailable as exc:
         raise HTTPException(409, str(exc)) from exc
+
+
+@app.get("/jobs/{job_id}/replay/video", dependencies=[Depends(verify_api_token)])
+def replay_video(job_id: str, request: Request) -> Response:
+    """The video the project was made from, read in place with byte ranges. Refused when it has moved or is not allowed."""
+    job = _replay_job(job_id)
+    try:
+        path = REGISTRY.check(str(job.video_path), known=[job.video_path])
+    except ImportNotAllowed as exc:
+        raise HTTPException(403, str(exc)) from exc
+    if not path.is_file():
+        raise HTTPException(409, f"The video {job.video_path.name} is no longer where the project was made, so the replay shows frame pictures only.")
+    return video_response(path, request.headers.get("range"))
 
 
 @app.get("/jobs/{job_id}/replay/frames/{name}", dependencies=[Depends(verify_api_token)])

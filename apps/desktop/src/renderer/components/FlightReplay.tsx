@@ -1,5 +1,5 @@
-import { useEffect, useState } from "react";
-import { apiFetch, errorText, fetchJson } from "../api";
+import { useEffect, useRef, useState } from "react";
+import { apiBaseSync, apiFetch, errorText, fetchJson } from "../api";
 import type { Selection } from "../utils/map";
 import { OUTCOME_COLOR, OUTCOME_LABEL, formatReplayTime, nearestRow, rowSelection, stepKept, type ReplayData, type ReplayRow } from "../utils/replay";
 import Button from "./Button";
@@ -16,6 +16,9 @@ export default function FlightReplay({ jobId, onSelect, open = false }: Props) {
   const [current, setCurrent] = useState<ReplayRow | null>(null);
   const [follow, setFollow] = useState(true);
   const [picture, setPicture] = useState<{ name: string; url: string } | null>(null);
+  const [video, setVideo] = useState<{ status: "checking" } | { status: "ready" } | { status: "missing"; message: string }>({ status: "checking" });
+  const videoRef = useRef<HTMLVideoElement>(null);
+  const fromVideo = useRef(false); // the player moved the replay, so the seek that follows would only repeat it
 
   useEffect(() => {
     let live = true;
@@ -31,9 +34,31 @@ export default function FlightReplay({ jobId, onSelect, open = false }: Props) {
     return () => { live = false; };
   }, [jobId]);
 
+  useEffect(() => {
+    let live = true;
+    setVideo({ status: "checking" });
+    apiFetch(`/jobs/${encodeURIComponent(jobId)}/replay/video`, { headers: { Range: "bytes=0-0" } })
+      .then(async (res) => {
+        if (!live) return;
+        if (res.ok) { setVideo({ status: "ready" }); return; }
+        const body = await res.json().catch(() => null);
+        setVideo({ status: "missing", message: typeof body?.detail === "string" ? body.detail : `HTTP ${res.status}` });
+      })
+      .catch((e) => live && setVideo({ status: "missing", message: errorText(e) }));
+    return () => { live = false; };
+  }, [jobId]);
+
+  // Seeking the player to the frame chosen in the replay. A move made by the player itself is not sent back.
+  useEffect(() => {
+    const player = videoRef.current;
+    if (!player || video.status !== "ready" || current?.timeS == null) return;
+    if (fromVideo.current) { fromVideo.current = false; return; }
+    if (Math.abs(player.currentTime - current.timeS) > 0.05) player.currentTime = current.timeS;
+  }, [current, video.status]);
+
   const name = current?.name ?? null;
   useEffect(() => {
-    if (!name) { setPicture(null); return; }
+    if (!name || video.status === "ready") { setPicture(null); return; }
     let url: string | null = null;
     let live = true;
     apiFetch(`/jobs/${encodeURIComponent(jobId)}/replay/frames/${encodeURIComponent(name)}`)
@@ -46,7 +71,7 @@ export default function FlightReplay({ jobId, onSelect, open = false }: Props) {
       })
       .catch(() => live && setPicture(null));
     return () => { live = false; if (url) URL.revokeObjectURL(url); };
-  }, [jobId, name]);
+  }, [jobId, name, video.status]);
 
   /** Moves the replay; when following, the map and 3D view move to the same frame. Only user moves select, never the first load. */
   const choose = (row: ReplayRow | null) => {
@@ -71,6 +96,15 @@ export default function FlightReplay({ jobId, onSelect, open = false }: Props) {
         {counts.kept ?? 0} kept, {counts.blurred ?? 0} too blurry, {counts["little-movement"] ?? 0} barely moved, {counts.unreadable ?? 0} unreadable.
       </p>
       {data.notice && <p className="muted small">{data.notice}</p>}
+      {video.status === "ready" && (
+        <video ref={videoRef} className="replay-video" src={`${apiBaseSync()}/jobs/${encodeURIComponent(jobId)}/replay/video`} controls preload="metadata"
+          aria-label="Flight video" onTimeUpdate={(e) => {
+            const row = nearestRow(rows, e.currentTarget.currentTime);
+            if (row && row !== current) { fromVideo.current = true; choose(row); }
+          }}
+          onError={() => setVideo({ status: "missing", message: "This video format cannot be played here. The replay shows frame pictures only." })} />
+      )}
+      {video.status === "missing" && <p className="muted small">{video.message}</p>}
       {duration > 0 && (
         <>
           <svg className="replay-strip" viewBox={`0 0 ${rows.length} 1`} preserveAspectRatio="none" aria-hidden="true" focusable="false"
@@ -102,7 +136,7 @@ export default function FlightReplay({ jobId, onSelect, open = false }: Props) {
           <dd>{current.solved ? "Camera placed by the engine" : current.gps ? "On the flight path" : data.georeferenced ? "No position at this time" : "Not shown: no position on Earth"}</dd>
         </dl>
       )}
-      {current?.name && picture?.name === current.name && (
+      {video.status !== "ready" && current?.name && picture?.name === current.name && (
         <img className="replay-picture" src={picture.url} alt={`Kept frame ${current.name} at ${formatReplayTime(current.timeS)}`} />
       )}
       <div className="row">

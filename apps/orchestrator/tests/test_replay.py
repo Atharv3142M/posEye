@@ -136,3 +136,39 @@ def test_the_service_replays_finished_projects_and_serves_only_kept_pictures(pro
     for name in ("../telemetry.srt", "video.mp4", "image_1.jpg", "odm/odm_report/shots.geojson"):
         assert client.get(f"{url}/frames/{name}").status_code == 404
     assert client.get(f"{url}/frames/image_000999.jpg").status_code == 404
+
+
+def test_the_video_is_read_in_place_with_ranges_so_the_player_can_seek(project, tmp_path_factory, monkeypatch):
+    store = JobStore(tmp_path_factory.mktemp("jobs"))
+    monkeypatch.setattr(main_mod, "store", store)
+    monkeypatch.setattr(store, "save_manifest", lambda job, **_: _samples(_kept(project)))
+    client = TestClient(main_mod.app)
+    video = tmp_path_factory.mktemp("footage") / "flight.mp4"
+    video.write_bytes(bytes(range(256)) * 4)  # 1024 bytes, every byte value in order
+    job = store.create(video)
+    shutil.copytree(project, job.work_dir, dirs_exist_ok=True)
+    url = f"/jobs/{job.id}/replay/video"
+    assert client.get(url).status_code == 409, "not finished yet"
+    job.stage = "ready"
+    whole = client.get(url)
+    assert whole.status_code == 200 and whole.headers["content-type"] == "video/mp4" and whole.content == video.read_bytes()
+    assert whole.headers["accept-ranges"] == "bytes"
+    part = client.get(url, headers={"Range": "bytes=10-19"})
+    assert part.status_code == 206 and part.content == video.read_bytes()[10:20]
+    assert part.headers["content-range"] == "bytes 10-19/1024"
+    tail = client.get(url, headers={"Range": "bytes=-4"})
+    assert tail.status_code == 206 and tail.content == video.read_bytes()[-4:]
+    open_end = client.get(url, headers={"Range": "bytes=1000-"})
+    assert open_end.status_code == 206 and open_end.content == video.read_bytes()[1000:]
+    assert client.get(url, headers={"Range": "bytes=2000-3000"}).status_code == 416
+    assert client.get(url, headers={"Range": "nonsense"}).status_code == 416
+    video.unlink()
+    moved = client.get(url)
+    assert moved.status_code == 409 and "no longer where the project was made" in moved.json()["detail"]
+
+
+def test_a_video_format_is_named_and_unknown_ones_are_served_as_bytes(tmp_path):
+    from orchestrator.replay import video_media_type
+
+    assert video_media_type(tmp_path / "a.MOV") == "video/quicktime"
+    assert video_media_type(tmp_path / "a.mkv") == "application/octet-stream"
