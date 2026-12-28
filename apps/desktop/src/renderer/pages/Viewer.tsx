@@ -84,7 +84,7 @@ function RepeatCheck({ job }: { job: Job }) {
 }
 
 /** The engine's heights at a selected place, as stored in its files. */
-function HeightFacts({ jobId, at }: { jobId: string; at: XY }) {
+function HeightFacts({ jobId, at, reference }: { jobId: string; at: XY; reference?: string }) {
   const [found, setFound] = useState<PlaceHeights | "failed" | null>(null);
   const [x, y] = at;
   useEffect(() => {
@@ -99,6 +99,7 @@ function HeightFacts({ jobId, at }: { jobId: string; at: XY }) {
   if (dsm == null && dtm == null) return <><dt>Heights</dt><dd>None here</dd></>;
   return (
     <>
+      <dt>Height reference</dt><dd>{reference ?? "unknown"}</dd>
       {dsm != null && <><dt>Surface</dt><dd>{dsm.toFixed(2)} m</dd></>}
       {dtm != null && <><dt>Ground</dt><dd>{dtm.toFixed(2)} m</dd></>}
       {dsm != null && dtm != null && <><dt>Above ground</dt><dd>{(dsm - dtm).toFixed(2)} m</dd></>}
@@ -112,7 +113,7 @@ const NONE: Drawing[] = [];
 type SelectionProps = { jobId: string; map: MapData; selected: Selection | null; onSelect: (selection: Selection | null) => void };
 
 /** The frame or place selected on the map and in the 3D view. */
-function SelectionSection({ jobId, map, selected, onSelect, hint }: SelectionProps & { hint: string }) {
+function SelectionSection({ jobId, map, selected, onSelect, hint, heightReference }: SelectionProps & { hint: string; heightReference?: string }) {
   const { crs, frames } = map;
   const name = selected && "frame" in selected ? selected.frame : null;
   const frame = frames.find((f) => f.name === name);
@@ -132,7 +133,7 @@ function SelectionSection({ jobId, map, selected, onSelect, hint }: SelectionPro
         {selected && "at" in selected && (
           <dl className="facts">
             <dt>Position</dt><dd>{formatPosition(selected.at, crs.unit)}</dd>
-            {(map.heights.dsm || map.heights.dtm) && <HeightFacts jobId={jobId} at={selected.at} />}
+            {(map.heights.dsm || map.heights.dtm) && <HeightFacts jobId={jobId} at={selected.at} reference={heightReference} />}
           </dl>
         )}
         {frame && (
@@ -194,7 +195,11 @@ function MeasurementStatus({ eligibility }: { eligibility: Eligibility | null | 
               </Fragment>
             ))}
           </dl>
-          {eligibility.reasons[0] && <p className="muted small">{eligibility.reasons[0]}</p>}
+          <dl className="facts">
+            <dt>Height reference</dt>
+            <dd>{eligibility.heightReference ?? "unknown"}</dd>
+          </dl>
+          {eligibility.reasons.map((reason) => <p key={reason} className="muted small">{reason}</p>)}
         </>
       )}
     </section>
@@ -215,7 +220,7 @@ function MapInspector({ jobId, map, drawings, pictures, rows, selected, onSelect
         <h2>Drawn on top</h2>
         <div className="stack" style={{ gap: 8 }}>{rows}</div>
       </section>
-      <SelectionSection jobId={jobId} map={map} selected={selected} onSelect={onSelect} hint="Click one, or any place on the map. The 3D view goes there when you open it." />
+      <SelectionSection jobId={jobId} map={map} selected={selected} onSelect={onSelect} heightReference={eligibility?.heightReference} hint="Click one, or any place on the map. The 3D view goes there when you open it." />
       <section className="section">
         <h2>Coordinates</h2>
         <dl className="facts">
@@ -444,6 +449,21 @@ function ProjectViewer({ id }: { id: string }) {
       const next = await fetchJson<Job>(`/jobs/${id}/reproduce`, { method: "POST" });
       nav(`/processing/${next.id}`);
     } catch (err) {
+      toast(`Could not run it again. ${errorText(err)}`, "err");
+    }
+  }
+
+  const [retrying, setRetrying] = useState(false);
+  async function retryHeights() {
+    if (retrying) return;
+    const minutes = Math.max(1, Math.round((job?.durationSeconds ?? 0) / 60));
+    if (!window.confirm(`The camera heights disagree with GPS altitude, so the model may be shifted over the site.\n\nRun this project again with the engine's GPS accuracy set to 1 m? It takes about ${minutes} minutes and uses disk space while it runs.\n\nThe original project is kept as it is. Agreement with GPS does not prove the model is accurate.`)) return;
+    setRetrying(true);
+    try {
+      const next = await fetchJson<Job>(`/jobs/${id}/retry-heights`, { method: "POST" });
+      nav(`/processing/${next.id}`);
+    } catch (err) {
+      setRetrying(false);
       toast(`Could not run it again. ${errorText(err)}`, "err");
     }
   }
@@ -737,7 +757,7 @@ function ProjectViewer({ id }: { id: string }) {
                 </div>
               )}
             </section>
-            {shift && map && <SelectionSection jobId={id} map={map} selected={selection} onSelect={setSelection} hint="Step through them to look from each camera, or double-click the model to go to a place. The map shows the same one." />}
+            {shift && map && <SelectionSection jobId={id} map={map} selected={selection} onSelect={setSelection} heightReference={eligibility?.heightReference} hint="Step through them to look from each camera, or double-click the model to go to a place. The map shows the same one." />}
             {job.hasModel && <section className="section">
               <h2>Scale and position</h2>
               <GcpAlignmentWarning job={job} />
@@ -765,6 +785,7 @@ function ProjectViewer({ id }: { id: string }) {
                 <dt>Finished</dt><dd>{formatDateTime(job.completedAt)}</dd>
               </dl>
               {job.hasModel && <div style={{ marginTop: 10 }}><Button onClick={() => void repeat()}>Run again and compare</Button></div>}
+              {job.heightRetryAvailable && <div role="status" style={{ marginTop: 10 }}><p>The camera heights disagree with GPS altitude. The model may be shifted over the site, and its measurements are withheld until this is resolved.</p><Button disabled={retrying} onClick={() => void retryHeights()}>{retrying ? "Starting the retry…" : "Try again with GPS accuracy 1 m"}</Button></div>}
             </section>
             {job.hasModel && job.reproduces && <RepeatCheck key={job.id} job={job} />}
           </aside>

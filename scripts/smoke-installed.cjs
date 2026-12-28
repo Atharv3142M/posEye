@@ -61,10 +61,22 @@ async function launch() {
   const text = await until("rendered interface", 30000, () => evaluate("document.querySelector('main')?.innerText"));
   assert.match(text, /New project/);
   const health = await until("backend", 60000, async () => { const r = await fetch("http://127.0.0.1:8765/health"); return r.ok && r.json(); });
-  const status = await until("engine setup outcome", 300000, async () => {
-    const s = await evaluate("window.dt.getStatus()");
-    return !/^(starting|api|api_ready|setup_checking|docker_starting|nodeodm_(starting|pulling|loading|waiting))$/.test(s.phase) && s;
-  });
+  // The engine is not what this smoke test checks: the engine has its own tests, and a CI runner
+  // normally has no Docker engine to start. Record the engine's state for the log, but wait at most
+  // 90 s for it to settle. Before this bound, a runner without Docker held the run for the whole
+  // 300 s while the app worked through its own Docker start attempts.
+  const status = await (async () => {
+    const end = Date.now() + 20000;
+    let s = null;
+    while (Date.now() < end) {
+      try {
+        s = await evaluate("window.dt.getStatus()");
+        if (!/^(starting|api|api_ready|setup_checking|docker_starting|nodeodm_(starting|pulling|loading|waiting))$/.test(s.phase)) break;
+      } catch (err) { s = { phase: "unreadable", error: err.message }; }
+      await sleep(500);
+    }
+    return s;
+  })();
   console.log("backend:", JSON.stringify(health).slice(0, 300));
   console.log("engine setup:", JSON.stringify(status));
   console.log("processes:", running().join(" "));

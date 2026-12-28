@@ -122,3 +122,33 @@ def test_the_quality_report_states_which_measurements_are_checked(odm, tmp_path)
     assert eligibility["schema"] == "poseye.measurement-eligibility"
     assert eligibility["overall"] == "georeferenced-unverified"
     assert eligibility["checkpointError"]["count"] == 3
+
+
+def test_the_evidence_page_carries_the_record_and_escapes_user_text(odm, tmp_path):
+    manifest = {
+        "frames": None, "outputs": [],
+        "captureCheck": {"confidence": "heuristic: measured on the frames sampled",
+                         "checks": [{"id": "blur", "label": "Sharpness <script>", "status": "warn", "detail": "Blurred & soft"}]},
+        "alignment": {"heightAgreement": {"status": "ok", "reason": "Heights agree.", "medianM": 0.1}},
+        "inputs": {"video": {"sha256": "ab" * 32, "bytes": 1234, "path": "/home/someone/secret/flight.mp4"}},
+    }
+    report = quality.build(_job(tmp_path, name="Field <b>1</b>"), manifest, None)
+    page = quality.render_html(report)
+    assert "Sharpness &lt;script&gt;" in page and "Blurred &amp; soft" in page and "<script>" not in page
+    assert "Measurement status" in page and "Heights agree." in page
+    assert "ab" * 32 in page and "/home/someone" not in page and "secret" not in page
+    assert report["inputs"] == {"video": {"sha256": "ab" * 32, "bytes": 1234}}
+
+
+def test_the_page_names_the_height_reference_and_the_checkpoints_far_off(odm, tmp_path):
+    job = _job(tmp_path, accuracy={"checkpoints": {"count": 30, "rmsZ": 0.1, "rms3D": 0.2}, "checkpointReport": {"surveyCrs": "EPSG:32632"}})
+    page = quality.render_html(quality.build(job, {"frames": None, "outputs": []}, None))
+    assert "Height reference" in page and "unknown: the survey" in page
+
+def test_a_recorded_camera_height_fault_withholds_metric_values_without_the_folder(tmp_path):
+    manifest = {"frames": None, "outputs": [],
+                "alignment": {"heightAgreement": {"status": "warn", "count": 30, "spreadM": 1.847, "thresholdM": 0.5,
+                                                 "message": "The solved camera heights differ from GPS by 1.85 m."}}}
+    report = quality.build(_job(tmp_path, accuracy={"checkpoints": {"count": 30, "rmsZ": 0.1, "rms3D": 0.2}}), manifest, None)
+    assert report["measurementEligibility"]["measurements"] == {"distance": "invalid", "area": "invalid", "volume": "invalid"}
+    assert any("1.85 m" in w for w in report["warnings"])

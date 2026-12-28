@@ -8,6 +8,8 @@ from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
+OBLIQUE_ABOVE_DEG = -70.0  # a camera pitched above this is looking well away from straight down
+
 
 PARSER_VERSION = 3  # raise when the same file could give different samples
 MAX_GAP_S = 2.0  # longest hole between two entries that is filled in
@@ -24,6 +26,7 @@ class TelemetrySample:
     altitude_ref: str = "unknown"  # "absolute", "relative", "unknown"
     source: str = "srt"
     timestamp: datetime | None = None
+    gimbal_pitch: float | None = None  # degrees; -90 looks straight down, 0 at the horizon
 
 
 @dataclass
@@ -61,6 +64,7 @@ _REL_ALT = re.compile(r"\b(?:rel_alt\s*[:=]\s*|(?:BAROMETER|Hb):|H )(-?\d+(?:\.\
 # Mavic Air 2, Air 2S and others that count "SrtCnt" write height above take-off as plain "altitude".
 # The Mavic 2 counts "FrameCnt" and writes an absolute one. Evidence: Docs/GEOREFERENCING_AND_ACCURACY.md.
 _SRTCNT = re.compile(r"\bSrtCnt\b")
+_GIMBAL_PITCH = re.compile(r"\b(?:gb_pitch|gimbal_pitch)\s*[:=]\s*(-?\d+(?:\.\d+)?)", re.I)
 # DJI writes GPS(longitude, latitude, satellites); the Matrice 300 writes GPS(latitude, longitude, 0.0M).
 # The Phantom 4 RTK writes RTK for GPS while it receives corrections.
 _GPS_PAREN = re.compile(
@@ -172,7 +176,9 @@ def parse_srt(path: str | Path) -> list[TelemetrySample]:
             except Exception:
                 sample_dt = None
 
-        raw_samples.append(TelemetrySample(t0, t1, lat, lon, alt, rel_alt, alt_ref, "srt", sample_dt))
+        pitch_m = _GIMBAL_PITCH.search(block)
+        pitch = float(pitch_m.group(1)) if pitch_m and -90.0 <= float(pitch_m.group(1)) <= 90.0 else None
+        raw_samples.append(TelemetrySample(t0, t1, lat, lon, alt, rel_alt, alt_ref, "srt", sample_dt, pitch))
 
     # Sort chronologically
     raw_samples.sort(key=lambda s: s.t_start)
@@ -193,6 +199,7 @@ def parse_srt(path: str | Path) -> list[TelemetrySample]:
 def describe(samples: list[TelemetrySample]) -> dict[str, Any]:
     """What the telemetry covers, without any position."""
     placed = [s for s in samples if s.latitude is not None and s.longitude is not None]
+    pitch = _pitch_summary(samples)
     return {
         "parser": "srt",
         "parserVersion": PARSER_VERSION,
@@ -204,7 +211,17 @@ def describe(samples: list[TelemetrySample]) -> dict[str, Any]:
         "altitudeReferences": dict(Counter(s.altitude_ref for s in placed)),
         "clockTimes": sum(s.timestamp is not None for s in samples),
         "positionDecimals": max((_decimals(v) for s in placed for v in (s.latitude, s.longitude)), default=None),
+        **({"gimbalPitch": pitch} if pitch else {}),
     }
+
+
+def _pitch_summary(samples: list[TelemetrySample]) -> dict[str, Any] | None:
+    """The camera's pitch over the flight, when the telemetry records it. None when it does not."""
+    pitches = [s.gimbal_pitch for s in samples if s.gimbal_pitch is not None]
+    if not pitches:
+        return None
+    return {"samples": len(pitches), "minDeg": min(pitches), "maxDeg": max(pitches),
+            "shareOblique": round(sum(p > OBLIQUE_ABOVE_DEG for p in pitches) / len(pitches), 3)}
 
 
 def _decimals(value: float) -> int:

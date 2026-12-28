@@ -5,18 +5,62 @@ on:
     branches: [ main ]
     tags: [ 'v*' ]
   pull_request:
+  # Weekly run of the library-source fetch, so a broken download shows before release day.
+  schedule:
+    - cron: '17 4 * * 1'
   workflow_dispatch:
 
 permissions:
   contents: read
+
+# A new push to a pull request cancels the run it replaces, so superseded runs stop using runner time.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.head_ref || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   FFMPEG_VERSION: '9.1.0'
   FFMPEG_SHA256: 'ED8F66CB877087A96F5BBB40A2944F0E764F2AD8870D5CB647360D912E62BC07'
 
 jobs:
+  # Pull requests that change only Markdown or docs/ skip the two Windows jobs below. A skipped job
+  # counts as passed for merging. Pushes to main and tags always run everything.
+  changes:
+    name: Detect code changes
+    runs-on: ubuntu-latest
+    outputs:
+      code: ${{ steps.detect.outputs.code }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+
+      - name: Decide whether the code jobs run
+        id: detect
+        shell: bash
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          if [ "$EVENT" != "pull_request" ]; then
+            echo "code=true" >> "$GITHUB_OUTPUT"; echo "Not a pull request: running every job."; exit 0
+          fi
+          if ! files=$(git diff --name-only "$BASE" "$HEAD"); then
+            echo "code=true" >> "$GITHUB_OUTPUT"; echo "Could not read the diff: running every job."; exit 0
+          fi
+          echo "Changed files:"; echo "$files"
+          if [ -z "$files" ] || echo "$files" | grep -vqE '(\.md$|^docs/)'; then
+            echo "code=true" >> "$GITHUB_OUTPUT"; echo "Code or build files changed: running every job."
+          else
+            echo "code=false" >> "$GITHUB_OUTPUT"; echo "Only Markdown or docs changed: skipping the Windows jobs."
+          fi
+
   python-test:
     name: Pipeline & Orchestrator Tests (Windows)
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: windows-latest
     steps:
       - name: Checkout repository
@@ -58,8 +102,15 @@ jobs:
         run: |
           pytest apps/pipeline apps/orchestrator -v --durations=10
 
+      - name: Benchmark unit tests (offline)
+        run: |
+          python scripts/benchmark/heights/test_score_heights.py
+          python scripts/benchmark/test_datasets.py
+
   desktop-build:
     name: Desktop TypeScript, Vite & Electron NSIS Package
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: windows-latest
     steps:
       - name: Checkout repository
@@ -69,6 +120,8 @@ jobs:
         uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
         with:
           python-version: '3.11'
+          cache: 'pip'
+          cache-dependency-path: scripts/requirements-windows.lock
 
       - name: Install Backend Build Dependencies
         run: |
@@ -203,7 +256,9 @@ jobs:
 
       - name: Repeat the installer build and compare hashes
         # Reports only: a difference is recorded in sbom/repeat-build.txt and does not fail the job,
-        # until the build is known to be reproducible.
+        # until the build is known to be reproducible. Runs on main and release tags only, so a
+        # pull request does not pay for a second full installer build.
+        if: github.event_name != 'pull_request'
         working-directory: apps/desktop
         env:
           WIN_CSC_LINK: ${{ secrets.WIN_CSC_LINK }}
@@ -279,11 +334,21 @@ jobs:
       - name: Install, run and uninstall the built installer
         run: node scripts/smoke-installed.cjs "${{ steps.verify_installer.outputs.installer_path }}"
 
+      - name: Upgrade from the published 1.0.0 installer
+        # Downloads the stable installer from its release and checks its SHA-256 before it runs.
+        # Installs 1.0.0, writes a project in its layout, installs this build over it, and checks the data.
+        shell: bash
+        run: |
+          curl -sSfL -o prev.exe "https://github.com/Atharv3142M/posEye/releases/download/v1.0.0/posEye.Setup.1.0.0.exe"
+          node scripts/smoke-upgrade.cjs "${{ steps.verify_installer.outputs.installer_path }}" prev.exe 521dcc70ae8dd67c9b8cd9961fe2602fe8f5dfd2f4ad762f354171876b22b9a6
+
       - name: Fetch and verify the FFmpeg 9.1 source archive
         working-directory: apps/desktop
         run: powershell -ExecutionPolicy Bypass -File ../../scripts/fetch-ffmpeg-source.ps1 -Destination release
 
       - name: Fetch and hash the linked library sources, then bundle with FFmpeg
+        # Release tags, plus a weekly and a manual run: a 600 MB+ download that must not break unnoticed.
+        if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
         # Every archive must match its SHA-256 pinned in third_party/ffmpeg-notices/LIBRARY_SOURCES.tsv.
         # Libraries whose exact source could not be fetched are listed in NOT_OBTAINED.txt in the bundle.
         working-directory: apps/desktop
@@ -291,6 +356,7 @@ jobs:
         run: bash ../../scripts/fetch-library-sources.sh release
 
       - name: Probe x264, x265 and xvidcore sources (report only)
+        if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
         # Prints hashes and version checks for the three GPL libraries the bundle cannot pin yet.
         # Never fails the job; a reviewed follow-up pins the results.
         working-directory: apps/desktop
@@ -320,4 +386,5 @@ jobs:
             apps/desktop/release/posEye-ffmpeg-9.1-sources.tar
             apps/desktop/release/posEye-ffmpeg-9.1-sources.tar.sha256
             apps/desktop/release/library-sources/NOT_OBTAINED.txt
-          if-no-files-found: error
+          # Release-only files (the source bundle) exist only for tags; elsewhere a missing file is not an error.
+          if-no-files-found: ${{ startsWith(github.ref, 'refs/tags/v') && 'error' || 'warn' }}
