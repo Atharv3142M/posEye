@@ -62,6 +62,7 @@ const LOW_DISK_GB = 20;
 let mainWindow = null;
 let apiProc = null;
 let apiExited = false;
+let apiStartupProblem = ""; // the backend's own one-line reason for refusing to start, shown to the person
 let apiReadyForSetup = false;
 let servicesPromise = null;
 let quitConfirmed = false;
@@ -799,13 +800,20 @@ function spawnOrFail(cmd, args, opts) {
 }
 
 function wireApiLogs(child) {
+  const noteProblem = (text) => {
+    const marker = "posEye cannot start: ";
+    const at = text.indexOf(marker);
+    if (at !== -1) apiStartupProblem = text.slice(at + marker.length);
+  };
   child.stdout?.on("data", (d) => {
     const text = d.toString().trim();
     if (text) log("api", text);
+    if (text) noteProblem(text);
   });
   child.stderr?.on("data", (d) => {
     const text = d.toString().trim();
     if (text) log("api", text);
+    if (text) noteProblem(text);
   });
   child.on("error", (e) => log("error", `API process error: ${e.message}`));
   child.on("close", (code) => {
@@ -875,6 +883,7 @@ async function killProcessOnPort(port) {
 
 async function startApi() {
   apiExited = false;
+  apiStartupProblem = "";
   if (await isPortInUse(API_PORT)) {
     // Check if port is already served by an orchestrator with our current session token
     try {
@@ -963,7 +972,9 @@ async function waitForApi() {
   const start = Date.now();
   let lastError = "";
   while (Date.now() - start < STARTUP_TIMEOUT_MS) {
-    if (apiExited) throw new Error("The processing service exited during startup; see Logs for its output");
+    if (apiExited) {
+      throw new Error(apiStartupProblem || "The processing service exited during startup; see Logs for its output");
+    }
     try {
       const res = await fetch(`${API_BASE}/health`);
       if (res.ok) {

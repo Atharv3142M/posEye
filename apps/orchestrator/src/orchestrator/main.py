@@ -76,7 +76,12 @@ MIN_AVAILABLE_RAM_BYTES = 2 * 1024**3  # below this the engine swaps to disk and
 
 # One writer per projects folder: taken before the store reconciles it, so a second copy of the app,
 # or posEye-cli on the same folder, fails with a message instead of corrupting project records.
-_PROJECTS_LOCK = projects_lock.acquire(JOBS_ROOT, f"posEye app {ORCHESTRATOR_VERSION}")
+try:
+    _PROJECTS_LOCK = projects_lock.acquire(JOBS_ROOT, f"posEye app {ORCHESTRATOR_VERSION}", wait_s=5.0)
+except projects_lock.ProjectsFolderBusy as exc:
+    # The desktop app shows this line from the backend's output: say what holds the folder and what to close.
+    print(f"posEye cannot start: {exc}", file=sys.stderr, flush=True)
+    raise SystemExit(5)
 store = JobStore(JOBS_ROOT, ORCHESTRATOR_VERSION)
 
 

@@ -150,3 +150,41 @@ def test_a_file_that_stays_refused_is_reported_as_held(tmp_path: Path, monkeypat
 
     monkeypatch.setattr(Path, "open", refuse)
     assert pl.is_held(tmp_path) is True
+
+
+def test_a_restart_waits_briefly_for_a_holder_that_is_still_exiting(tmp_path: Path):
+    import threading
+
+    holder = pl.acquire(tmp_path, "previous backend")
+    timer = threading.Timer(0.5, holder.release)
+    timer.start()
+    try:
+        lock = pl.acquire(tmp_path, "restarted backend", wait_s=5.0)  # waits, then gets it
+        lock.release()
+    finally:
+        timer.join()
+
+
+def test_a_holder_that_never_exits_is_refused_after_the_wait(tmp_path: Path):
+    holder = pl.acquire(tmp_path, "running backend")
+    try:
+        with pytest.raises(pl.ProjectsFolderBusy):
+            pl.acquire(tmp_path, "second backend", wait_s=0.5)
+    finally:
+        holder.release()
+
+
+def test_the_backend_refuses_to_start_with_a_message_when_the_folder_is_held(tmp_path: Path):
+    """The desktop app shows this line; it must name the holder and exit with code 5."""
+    holder = pl.acquire(tmp_path, "posEye-cli run 4242")
+    try:
+        env = dict(os.environ, DT_JOBS_DIR=str(tmp_path))
+        proc = subprocess.run(
+            [sys.executable, "-c", "import orchestrator.main"],
+            env=env, capture_output=True, text=True, timeout=120,
+        )
+        assert proc.returncode == 5, proc.stderr[-500:]
+        assert "posEye cannot start: The projects folder" in proc.stderr
+        assert "posEye-cli run 4242" in proc.stderr
+    finally:
+        holder.release()

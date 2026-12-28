@@ -37,7 +37,7 @@ class ProjectsFolderBusy(RuntimeError):
         detail = f" (process {pid}, started {since})" if pid and since else ""
         super().__init__(
             f"The projects folder {folder} is in use by {who}{detail}. "
-            "Close that program, or use a different projects folder."
+            "Close that program and try again."
         )
 
 
@@ -113,14 +113,20 @@ def read_holder(folder: Path) -> dict[str, object] | None:
         return None
 
 
-def acquire(folder: Path, owner: str) -> ProjectsLock:
-    """Lock a projects folder for writing. Raises ``ProjectsFolderBusy`` if another process holds it."""
+def acquire(folder: Path, owner: str, wait_s: float = 0.0) -> ProjectsLock:
+    """Lock a projects folder for writing. Raises ``ProjectsFolderBusy`` if another process still holds it
+    after ``wait_s`` seconds. The wait covers a previous backend that is still exiting after a restart."""
     folder.mkdir(parents=True, exist_ok=True)
     path = folder / LOCK_NAME
-    fh = _open_lock_file(path, "r+b" if path.exists() else "w+b")
-    if not _lock(fh):
+    deadline = time.monotonic() + wait_s
+    while True:
+        fh = _open_lock_file(path, "r+b" if path.exists() else "w+b")
+        if _lock(fh):
+            break
         fh.close()
-        raise ProjectsFolderBusy(folder, read_holder(folder))
+        if time.monotonic() >= deadline:
+            raise ProjectsFolderBusy(folder, read_holder(folder))
+        time.sleep(0.2)
     record = json.dumps(
         {
             "owner": owner,
