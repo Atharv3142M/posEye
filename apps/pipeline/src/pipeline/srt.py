@@ -47,9 +47,9 @@ class MatchStats:
 _TIME = re.compile(
     r"(?:(\d+):)?(\d{2}):(\d{2})[,.](\d{1,3})\s*-->\s*(?:(\d+):)?(\d{2}):(\d{2})[,.](\d{1,3})"
 )
-_LAT = re.compile(r"\b(?:latitude|lat)\s*[:=]\s*(-?\d+(?:\.\d+)?)", re.I)
-_LON = re.compile(r"\b(?:longt?itude|lon|lng)\s*[:=]\s*(-?\d+(?:\.\d+)?)", re.I)
-_ABS_ALT = re.compile(r"\b(?:abs_alt|altitude|alt)\s*[:=]\s*(-?\d+(?:\.\d+)?)", re.I)
+_LAT = re.compile(r"\b(?:latitude|lat)\s*[:=]\s*(-?\d+(?:\.\d+)?)(?![\d.eE])", re.I)
+_LON = re.compile(r"\b(?:longt?itude|lon|lng)\s*[:=]\s*(-?\d+(?:\.\d+)?)(?![\d.eE])", re.I)
+_ABS_ALT = re.compile(r"\b(?:abs_alt|altitude|alt)\s*[:=]\s*(-?\d+(?:\.\d+)?)(?![\d.eE])", re.I)
 _REL_ALT = re.compile(r"\brel_alt\s*[:=]\s*(-?\d+(?:\.\d+)?)", re.I)
 # DJI writes GPS(longitude, latitude, satellites); the Matrice 300 writes GPS(latitude, longitude, 0.0M).
 _GPS_PAREN = re.compile(

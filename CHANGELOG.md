@@ -9,6 +9,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.0.1] - not released
+
+Patch to 1.0.0. See [release notes](Docs/RELEASE_NOTES_v1.0.1.md).
+
+### Fixed
+- A cut-off engine download is no longer kept under its final name.
+- A coordinate written in exponent form (such as `1e308`) is no longer read as its prefix.
+
+### Added
+- Source offer for the GPLv3 FFmpeg build, with the 9.1 source archive and its hash. Other library sources are still being collected.
+
+---
+
 ## [1.0.0] - 2026-12-27
 
 First stable release. See [release notes](Docs/RELEASE_NOTES_v1.0.0.md) and [release plan](Docs/RELEASE_PLAN_1.0.md). Unsigned. The clean Windows 11 install test was waived by the owner and has not been run. Changes from 1.0.0-rc.1 are the version number and the notes; see the entries below for the content.
