@@ -93,7 +93,7 @@ export default function FlightReplay({ jobId, onSelect, open = false }: Props) {
     <details className="flight-replay" open={open} aria-label="Flight replay">
       <summary><h2>Flight replay</h2></summary>
       <p className="muted small">
-        {counts.kept ?? 0} kept, {counts.blurred ?? 0} too blurry, {counts["little-movement"] ?? 0} barely moved, {counts.unreadable ?? 0} unreadable.
+        {counts.kept ?? 0} kept, {counts.blurred ?? 0} too blurry, {counts["little-movement"] ?? 0} barely moved, {counts.unreadable ?? 0} unreadable{(counts["left-out"] ?? 0) > 0 ? `, ${counts["left-out"]} left out by you` : ""}.
       </p>
       {data.notice && <p className="muted small">{data.notice}</p>}
       {video.status === "ready" && (

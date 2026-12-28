@@ -21,13 +21,16 @@ import httpx
 from pipeline.errors import ExtractCanceledError, ExtractError, PipelineError
 from pipeline.extract import ExtractConfig, extract_frames
 from pipeline.filters import FILTER_VERSION
-from pipeline.srt import PARSER_VERSION
+from pipeline.srt import PARSER_VERSION, parse_srt
+from pipeline.ffmpeg import resolve_ffmpeg
 
 from orchestrator import checkpoints
 from orchestrator.accuracy import GCP_GEOJSON_PATH, TimestampProvenance, parse_odm_accuracy
 from orchestrator.convert import ConvertError, convert_textured_model, extract_all_zip, validate_glb
 from orchestrator.gcp import CHECK_FILE_NAME, GCP_FILE_NAME, MANIFEST_NAME, MAX_GCP_BYTES, GcpValidation, read_manifest, validate_gcp_file, verify_frames, write_frame_manifest
 from orchestrator.geomap import TELEMETRY_FILE, flight_position
+from orchestrator.overrides import overrides
+from orchestrator.overrides_apply import apply_overrides
 from orchestrator.manifest import (
     MANIFEST_FILE,
     SCHEMA,
@@ -969,9 +972,19 @@ class JobStore:
             self._finish_cancel(job, _start, "Extraction canceled")
             return
 
+        saved = read_project_manifest(job.work_dir / MANIFEST_FILE) or {}
+        # A repeat starts with the overrides of the project it repeats, until its own manifest says otherwise.
+        active = overrides(saved) if "overrides" in saved else [dict(o) for o in job.reproduces.get("overrides") or []]
+        applied = None
+        if active:
+            applied = apply_overrides(
+                frames_dir=extract_dir / "frames", samples=record.get("samples", []), active=active, video=job.video_path,
+                telemetry=parse_srt(job.srt_path) if job.srt_path else [], ffmpeg=resolve_ffmpeg(),
+                min_frames=self._extract_config(job).min_retained_frames)
+        self._record(job, overrides=active, overridesAtRun=active, engineFrames=applied)
         job.frames_dir = extract_dir / "frames"
-        job.geotagged = result.geotagged
-        job.frame_count = len(result.frames)
+        job.geotagged = result.geotagged + ((applied["geotaggedAdded"] - applied["geotaggedRemoved"]) if applied else 0)
+        job.frame_count = applied["frames"] if applied else len(result.frames)
         job.extract_stats = result.as_dict()
         if not job.capture_start and result.capture_start:
             job.capture_start = result.capture_start

@@ -1,12 +1,13 @@
 import type { Selection, XY } from "./map";
 
 /** The flight replay: every frame the engine was given or left out, read from the project's frame record. See Docs/FLIGHT_REPLAY.md. */
-export type ReplayOutcome = "kept" | "blurred" | "little-movement" | "unreadable";
+export type ReplayOutcome = "kept" | "blurred" | "little-movement" | "unreadable" | "left-out";
 
 export type ReplayRow = {
   index: number | null; timeS: number | null; outcome: ReplayOutcome; reason: string;
   sharpness: number | null; movement: number | null;
   name: string | null; // the kept picture's file name; null for a dropped frame
+  override?: "exclude" | "include" | null; // set when the person changed this frame for the last run
   gps: XY | null; solved: XY | null; height: number | null; // project coordinates; null where there is no position
 };
 
@@ -16,12 +17,12 @@ export type ReplayData = {
 };
 
 export const OUTCOME_LABEL: Record<ReplayOutcome, string> = {
-  kept: "Kept", blurred: "Too blurry", "little-movement": "Barely moved", unreadable: "Unreadable",
+  kept: "Kept", blurred: "Too blurry", "little-movement": "Barely moved", unreadable: "Unreadable", "left-out": "Left out by you",
 };
 
 /** The colour of an outcome on the strip. Kept frames stand out; the dropped kinds are told apart by tone. */
 export const OUTCOME_COLOR: Record<ReplayOutcome, string> = {
-  kept: "#f56a1d", blurred: "#8a8f98", "little-movement": "#c2c7cf", unreadable: "#4b5160",
+  kept: "#f56a1d", blurred: "#8a8f98", "little-movement": "#c2c7cf", unreadable: "#4b5160", "left-out": "#2f6fd6",
 };
 
 /** The row nearest to time t (seconds into the video). Rows are in time order. */

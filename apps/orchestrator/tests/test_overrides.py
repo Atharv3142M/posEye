@@ -75,7 +75,7 @@ def test_outputs_are_out_of_date_until_they_are_made_with_the_same_overrides():
     assert stale_outputs(manifest)["removed"] == [2]
 
 
-def test_the_service_records_overrides_in_the_manifest_only_for_finished_projects(tmp_path_factory, monkeypatch):
+def test_the_service_records_overrides_only_while_a_project_is_not_running(tmp_path_factory, monkeypatch):
     store = JobStore(tmp_path_factory.mktemp("jobs"))
     monkeypatch.setattr(main_mod, "store", store)
     saved = _manifest()
@@ -88,8 +88,11 @@ def test_the_service_records_overrides_in_the_manifest_only_for_finished_project
     client = TestClient(main_mod.app)
     job = store.create(tmp_path_factory.mktemp("footage") / "flight.mp4")
     url = f"/jobs/{job.id}/overrides"
+    monkeypatch.setattr(store, "is_worker_running", lambda job_id: True)
     assert client.get(url).status_code == 409
-    job.stage = "ready"
+    assert client.post(url, json={"index": 2, "reason": "blur"}).status_code == 409
+    monkeypatch.setattr(store, "is_worker_running", lambda job_id: False)
+    job.stage = "cancelled"  # a stopped project can take overrides for its next run
     assert client.post(url, json={"index": 2, "reason": "blur"}).status_code == 200
     body = client.post(url, json={"index": 2, "reason": "blur"}).json()
     assert body["overrides"][0]["index"] == 2 and body["staleOutputs"]["added"] == [2]

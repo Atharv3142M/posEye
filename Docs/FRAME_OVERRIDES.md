@@ -1,31 +1,52 @@
 # Frame overrides
 
-A person can leave a kept frame out of the next run, with a reason. The original frame record is never changed.
+A person can leave a kept frame out of the next run, or put back a frame the filter dropped, each with a reason. The
+original frame record is never changed.
 
 ## Design
 
 - **Originals never change.** `frames.samples` is what the run decided. An override is a separate entry in the manifest's
-  `overrides` list, keyed by the sample's `index`: `{index, action: "exclude", reason, at}`.
-- **Only exclusion.** A dropped frame cannot be put back, because extraction deletes its picture. That is refused with the
-  reason. Adding frames back needs the raw frames kept, which is a separate change.
+  `overrides` list, keyed by the sample's `index`: `{index, action, reason, at}`, where `action` is `exclude` or `include`.
+- **Leave out.** Only a kept frame can be left out. Its picture is removed from the run's frames before the engine is called.
+- **Put back.** Only a dropped frame with a time can be put back. Extraction deletes the picture of a dropped frame, so the
+  frame is taken again from the source video at its own time (`ffmpeg -ss`), and geotagged from the telemetry at that
+  time, as extraction does. The file is `forced_NNNNNN.jpg`.
+- **Checked before anything changes.** A run that would have fewer frames than the minimum is refused with `TOO_FEW_FRAMES`,
+  before any file is removed. A put back when the source video has moved is refused with `SOURCE_VIDEO_MOVED`; a plain
+  exclusion still works, because it needs no video.
 - **The reason is required** (1 to 300 characters) and is stored with the override.
 - **Outputs are marked out of date.** A run records the overrides it was made with (`overridesAtRun`). When the active
   overrides differ, the outputs are out of date until the project is processed again. The API reports this as
   `staleOutputs`, with the frames added and removed.
-- **The engine input is one function.** `engine_frames(manifest)` gives the kept frames that go into a run, with the
-  overrides applied. It is not yet used by the run path (see below).
+- **Run path.** Extraction applies the active overrides (`overrides_apply.apply_overrides`) before the frame record is
+  written and the engine is called. The run records `engineFrames` and the geotag count after the overrides.
+- **Repeats carry overrides.** A reproduced project starts with the overrides of the project it repeats.
+- **Resume.** A stopped project can take overrides. Resuming before the frames were made applies them. Resuming after the
+  frames were made, with overrides that changed since, is refused: the engine task would keep the old frames. Run the
+  project again from the video instead.
+- **Replay.** The replay shows what the last run used: a left-out frame as "Left out by you", a put-back frame as kept with
+  its own picture. Changes not yet processed are not shown there.
 
 ## Routes
 
 - `GET /jobs/{id}/overrides`: the overrides, `staleOutputs` (or null), and the number of frames a run would use.
-- `POST /jobs/{id}/overrides` with `{index, reason}`: leave a kept frame out. Refused for frames the filter dropped.
-- `DELETE /jobs/{id}/overrides/{index}`: put the frame back.
+- `POST /jobs/{id}/overrides` with `{index, reason, action}`: `action` is `exclude` (default) or `include`. Refused while the
+  project is running, for a frame that is not in the record, or for the wrong kind of frame.
+- `DELETE /jobs/{id}/overrides/{index}`: clear the override.
 
-Only projects in the ready state accept these. Every change is saved in `project_manifest.json` in the project folder.
+Every change is saved in `project_manifest.json` in the project folder.
+
+## Checked
+
+- Unit tests: the override rules, the apply step with the real ffmpeg (leave out, put back with its GPS, too-few refused
+  before deletion, moved source, wrong kinds), replay rows with overrides, the service routes.
+- Real engine, Path5 clip (NodeODM 3.6.2, 3 fps, low preset): a run with frame 9 left out and frame 2 put back gave 166
+  frames, the same count as the baseline. The picture of frame 9 was removed, and `forced_000002.jpg` was taken at 0.33 s
+  with GPS EXIF. The reproduced project finished with its orthophoto, point cloud and model.
+- The desktop app opens the reproduced project and its replay shows "1 left out by you" and the put-back frame.
 
 ## Not done yet
 
-- The run path does not use `engine_frames` yet. Until it does, an override is recorded and shown but has no effect on the
-  engine. The change that wires it in changes what goes to the engine, so it stays unmerged until the v1.1 beta is cut.
 - No viewer control. Overrides are set through the API only.
-- Processing again from the app does not yet record `overridesAtRun`.
+- Changing overrides does not re-run the engine by itself. The outputs are marked out of date until the project is processed
+  again.
