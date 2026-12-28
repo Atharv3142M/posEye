@@ -4,6 +4,37 @@ This is the single living log for engineering work. Add an entry for each milest
 
 ---
 
+## 2026-12-28, section 4.3 closed: hostile control points, footage gap
+
+- **Base:** main at `41a0b99`, after PR #65.
+- **Objective:** finish the hostile-input pass over control-point and checkpoint files, and look for openly licensed variable-frame-rate drone footage.
+
+### Done
+
+- **Control-point file:** a point name longer than 64 characters (the in-app tagger's limit) was accepted. It is refused now with a message. Tests: `test_gcp_hostile_input.py`, 16 cases (empty, undecodable, NaN, overflow, mask as frame, path-like and full-width names, header injection, oversize, comment-only, BOM and CRLF accepted).
+- **Checkpoint file:** same validator and same tests (role `checkpoint`). The desktop CSV importer (`utils/gcpTagger.ts`) is more permissive than the server: it accepts hex numbers such as `0x1F` and empty ids. The server re-validates every file before use, so nothing unvalidated reaches the engine. Not changed.
+- **Checks:** 475 passed, 1 skipped on the rebased tree.
+
+### Open, not changed
+
+- **Pixel bound is inclusive.** `validate_gcp_file` accepts a pixel at exactly the image width or height, which is one past the last pixel. Changing it needs the origin convention of the engine's GCP file checked first (top-left or centre). Not changed without evidence.
+- **Empty point id in the CSV import** is accepted and becomes an unnamed point.
+
+### Variable-frame-rate footage: not found
+
+- The telemetry note lists zenodo 17990832 (Path1, 3, 4, 5) with 30 Hz SRTs, but no video with them.
+- A quick search found an openly licensed (CC BY 4.0) Finnish rescue-service drone set on Zenodo. Its SRT files and frame rate were not confirmed, and it is 8.3 GB.
+- The DroneZaic set on Dryad has SRTs with DJI clips, but its licence was not shown.
+- No footage was confirmed to be variable-rate, SRT-tagged and openly licensed. Real VFR coverage stays an open gap. The timing behaviour is tested with synthetic VFR clips (`test_timing_truth.py`).
+
+### Section 4.3 status
+
+Closed for this milestone, with the gap above stated. Covered: download integrity, engine-cancel retry on delete, progress order, telemetry exponent misread, telemetry holes and duplicates, malformed metadata, CRS and axis order on the UTM track path, crash recovery (existing tests), memory preflight, GCP and checkpoint hostile input, and engine options reaching the engine.
+
+Not covered by real footage or a packaged run: real VFR drone video, the packaged Windows app, a real engine run.
+
+---
+
 ## 2026-12-28, section 4.3 second slice: timing, telemetry, CRS, memory
 
 - **Base:** main at `edf50b1` (PR #62). Everything here is on top of it.
@@ -243,6 +274,16 @@ Supported hardware: Windows 11 x64 with Docker Desktop and WSL2. Windows 10 and 
 - **Choices made here, not yet reviewed by the owner:** 30 checkpoints as the threshold for validation (ASPRS 2023, the same figure the quality report already uses); more than 10% of cameras beyond the drift limit counts as bent; coverage below 50% only limits volumes.
 - **Tests:** `apps/orchestrator/tests/test_eligibility.py` (11 cases) and one quality report case. Full Python suites: orchestrator and pipeline, 471 passed, 1 skipped, exit 0 (`python -m pytest apps/orchestrator/tests apps/pipeline/tests`).
 - **Not done:** the volume endpoint and the map do not yet refuse or label by this status; no residual outliers or checkpoint spatial spread; no HTML row. Slices A, C and E are not started in this pass.
+## 2026-12-28, section 7 height check and section 9 harness (camera heights)
+
+- **Branch:** `claude/project-thread-9q7o5x` from `origin/main` at `75d9e54`.
+- **What was added:** `scripts/benchmark/heights/`: `score_heights.py` (solved camera height minus SRT GPS altitude, per run, machine-readable JSON), a dataset manifest format, `manifest-path5-existing.json` (23 saved Path5 solves), unit tests (3, passing), and a README.
+- **Results (existing evidence, no engine run):** the scorer recomputes the label of all 23 saved solves from their files, and all 23 agree with their folder names. At 30 frames, default settings gave 2 GOOD of 6 runs, `gps-accuracy 1` gave 3 of 3 GOOD, and the fixed-camera and triangulation options gave 0 of 6 GOOD. Consistency with GPS is not accuracy: no run here has a reference path.
+- **Not run:** new engine runs. Path5 (zenodo 17990832) and the reference orbit (zenodo 22787920) cannot be downloaded from this cloud environment, because `zenodo.org` is not on its network allowlist.
+- **Engine default:** unchanged. The evidence is still consistency only; the reference-pose check is needed before any default changes.
+
+---
+
 ## 2026-12-28, section 5 pass 2 (project CRS in the map header)
 
 - **Source SHA at start:** `77a4096` (main). Branch `claude/project-thread-t96u56-crs`.
