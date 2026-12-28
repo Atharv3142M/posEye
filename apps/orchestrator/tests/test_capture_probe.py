@@ -58,3 +58,17 @@ def test_a_project_without_warnings_records_no_override(tmp_path):
     job = JobStore(tmp_path).create(tmp_path / "video.mp4")
     record = json.loads((job.work_dir / "project_manifest.json").read_text(encoding="utf-8"))
     assert "captureCheck" not in record
+
+
+def test_the_preflight_estimates_the_covered_ground_from_the_telemetry(video, tmp_path):
+    lines = []
+    for i in range(30):
+        lines.append(f"{i + 1}\n00:00:{i:02d},000 --> 00:00:{i + 1:02d},000\n"
+                     f"[latitude: 48.{i:04d}] [longitude: 11.000000] [rel_alt: 40.0 abs_alt: 500.0]\n")
+    srt = tmp_path / "flight.srt"
+    srt.write_text("\n".join(lines), encoding="utf-8")
+    body = TestClient(app).post("/probe/capture", json={"videoPath": str(video), "srtPath": str(srt)}).json()
+    estimate = body["coverageEstimate"]
+    assert estimate["samples"] == 30 and estimate["areaM2"] > 0
+    assert estimate["assumedHorizontalFovDeg"] == 84.0
+    assert estimate["confidence"].startswith("estimate")
