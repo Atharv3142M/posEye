@@ -46,7 +46,9 @@ The `measurementEligibility` section of the quality report (`orchestrator/eligib
 
 `overall` is the least supported status of the three. `reasons` says why each limit applies. `checkpointError` repeats the independent checkpoint residuals. No percentage or "survey-grade" label is given.
 
-Not done: the volume endpoint does not refuse work yet, so the labels are shown in the report only; per-output status in the map and the export; the residual outlier list and the spatial spread of checkpoints.
+Withholding is enforced on the server. When a kind is `invalid`, its precise numbers are not returned or kept: distance and area drawings in `/map/measure` and `/map/annotations` lose their numbers (the drawing stays, marked `withheld`), a volume request or save returns 409, and the `measurements.*` exports leave those numbers out. Relative and unverified numbers stay viewable and exportable.
+
+Not done: a per-output status on the map and in the orthophoto and point cloud downloads; the residual outlier list and the spatial spread of checkpoints.
 
 ## Capture preflight (pipeline, not yet in the app)
 
