@@ -1,5 +1,17 @@
 # Frame selection benchmark
 
+## Datasets
+
+`datasets.json` lists the footage the benchmark can use: licence, attribution, the exact files with MD5 and size, and whether independent truth exists. Footage is never committed.
+
+```bash
+python scripts/benchmark/datasets.py list
+python scripts/benchmark/datasets.py check <dir>                  # verify files already on disk, offline
+python scripts/benchmark/datasets.py fetch path5 <dir> --yes      # download; refused without --yes; each file verified
+python scripts/benchmark/test_datasets.py                          # offline unit tests, run in CI
+```
+
+
 Measures what posEye's frame filter does to a real reconstruction. Needs Docker, FFmpeg and the Python packages from `scripts/setup.ps1`. Keep videos and results outside the repository.
 
 | Flight | Source | Why |
