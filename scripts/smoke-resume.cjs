@@ -268,8 +268,11 @@ async function checkResume({ launch, ffmpeg, folder, until, enginePort = 3000 })
     const dMarked = CAMERAS.slice(0, 6), dTargets = [[649182, 5318239, 500], [649185, 5318234, 501]];
     const dExport = await api("POST", `/jobs/${d.id}/gcp/export`, {
       crsHeader: "EPSG:32632",
-      points: dTargets.map(([x, y, z], i) => ({ id: `CHECK${i + 1}`, x: x + 0.1, y: y - 0.2, z: z - 0.3, role: "checkpoint" })),
-      observations: dTargets.flatMap((t, i) => dMarked.map((m) => { const [px, py] = seen(m, t); return { pointId: `CHECK${i + 1}`, frame: m.name, px, py }; })),
+      // Without a flight log the engine needs control points to place the model at all.
+      points: [...dTargets.map(([x, y, z], i) => ({ id: `GCP${i + 1}`, x, y, z, role: "control" })),
+        ...dTargets.map(([x, y, z], i) => ({ id: `CHECK${i + 1}`, x: x + 0.1, y: y - 0.2, z: z - 0.3, role: "checkpoint" }))],
+      observations: [...dTargets.map((t, i) => ({ id: `GCP${i + 1}`, t })), ...dTargets.map((t, i) => ({ id: `CHECK${i + 1}`, t }))].flatMap(({ id, t }) =>
+        dMarked.map((m) => { const [px, py] = seen(m, t); return { pointId: id, frame: m.name, px, py }; })),
     });
     assert.ok(dExport.ok && dExport.checkPath, JSON.stringify(dExport));
     await app.evaluate(`location.hash = "#/processing/${d.id}"`);
