@@ -27,8 +27,8 @@ recomputed, and no frame is added or removed.
 
 - Backend: `apps/orchestrator/src/orchestrator/replay.py`. Routes `GET /jobs/{id}/replay` and
   `GET /jobs/{id}/replay/frames/{name}` in `main.py`. The picture route serves only names extraction gives kept frames.
-- Frontend: `components/FlightReplay.tsx` and `utils/replay.ts`. In the viewer it sits under the map in map view and as a
-  dock over the 3D view. It works in both modes because the selection is shared.
+- Frontend: `components/FlightReplay.tsx` and `utils/replay.ts`. In the viewer it sits under the map in map view, closed by
+  default so the map keeps its height and can be opened from its heading, and as a dock over the 3D view, open. It works in both modes because the selection is shared.
 - Requires a finished project (`stage == ready`). A project made before frame records existed has no replay.
 
 ## Not done yet

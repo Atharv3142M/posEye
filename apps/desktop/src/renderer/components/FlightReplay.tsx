@@ -4,13 +4,13 @@ import type { Selection } from "../utils/map";
 import { OUTCOME_COLOR, OUTCOME_LABEL, formatReplayTime, nearestRow, rowSelection, stepKept, type ReplayData, type ReplayRow } from "../utils/replay";
 import Button from "./Button";
 
-type Props = { jobId: string; onSelect: (selection: Selection) => void };
+type Props = { jobId: string; onSelect: (selection: Selection) => void; open?: boolean };
 
 /**
  * Read-only replay: scrub through the video's frames and see which were kept and why. A kept frame, or a dropped frame
  * with a place on the flight path, can be shown on the map and in 3D through the shared selection.
  */
-export default function FlightReplay({ jobId, onSelect }: Props) {
+export default function FlightReplay({ jobId, onSelect, open = false }: Props) {
   const [data, setData] = useState<ReplayData | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [current, setCurrent] = useState<ReplayRow | null>(null);
@@ -56,8 +56,8 @@ export default function FlightReplay({ jobId, onSelect }: Props) {
     if (selection) onSelect(selection);
   };
 
-  if (error) return <details className="flight-replay" open aria-label="Flight replay"><summary><h2>Flight replay</h2></summary><p className="muted small">The replay could not be read: {error}</p></details>;
-  if (!data) return <details className="flight-replay" open aria-label="Flight replay"><summary><h2>Flight replay</h2></summary><p className="muted small">Reading the frame record…</p></details>;
+  if (error) return <details className="flight-replay" open={open} aria-label="Flight replay"><summary><h2>Flight replay</h2></summary><p className="muted small">The replay could not be read: {error}</p></details>;
+  if (!data) return <details className="flight-replay" open={open} aria-label="Flight replay"><summary><h2>Flight replay</h2></summary><p className="muted small">Reading the frame record…</p></details>;
 
   const rows = data.samples;
   const duration = data.duration ?? 0;
@@ -65,7 +65,7 @@ export default function FlightReplay({ jobId, onSelect }: Props) {
   const counts = data.counts;
 
   return (
-    <details className="flight-replay" open aria-label="Flight replay">
+    <details className="flight-replay" open={open} aria-label="Flight replay">
       <summary><h2>Flight replay</h2></summary>
       <p className="muted small">
         {counts.kept ?? 0} kept, {counts.blurred ?? 0} too blurry, {counts["little-movement"] ?? 0} barely moved, {counts.unreadable ?? 0} unreadable.

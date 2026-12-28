@@ -613,7 +613,7 @@ function ProjectViewer({ id }: { id: string }) {
             </div>
           ) : null}
 
-          {!onMap && id && <div className="replay-dock"><FlightReplay jobId={id} onSelect={setSelection} /></div>}
+          {!onMap && id && <div className="replay-dock"><FlightReplay jobId={id} onSelect={setSelection} open /></div>}
           {measuring && (
             <div className="float row" role="status">
               {!measure ? "Click the model to place the first point."

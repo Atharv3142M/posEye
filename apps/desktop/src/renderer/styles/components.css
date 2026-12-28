@@ -268,3 +268,4 @@ dialog > div { padding: 18px; overflow-y: auto; }
 .replay-detail dd { margin: 0; }
 .replay-picture { display: block; max-width: 100%; max-height: 110px; margin-top: 6px; border-radius: var(--radius); object-fit: contain; }
 .replay-dock { position: absolute; left: 0; right: 0; bottom: 0; max-height: 50%; overflow: auto; z-index: 2; box-shadow: 0 -2px 12px rgba(0, 0, 0, 0.18); }
+.map-column > .flight-replay { flex-shrink: 0; max-height: 40%; overflow: auto; }
