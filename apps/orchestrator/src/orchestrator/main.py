@@ -873,7 +873,8 @@ def probe_capture(body: CaptureProbeBody) -> dict:
     except SampleError as exc:
         raise HTTPException(400, str(exc)) from exc
     result = assess(video={"durationS": info.duration_s}, timing=timing, telemetry=telemetry,
-                    sharpness=sample["sharpness"], blur_threshold=threshold, movement=sample["movement"])
+                    sharpness=sample["sharpness"], blur_threshold=threshold, movement=sample["movement"],
+                    texture=sample["texture"], repeats=sample["repeats"])
     return {**result, "sampledFrames": len(sample["sharpness"]), "blurThreshold": threshold}
 
 

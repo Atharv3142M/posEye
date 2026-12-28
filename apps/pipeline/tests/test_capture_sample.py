@@ -35,7 +35,7 @@ def test_a_blank_video_is_flat_and_does_not_move(tmp_path):
 
 def test_a_clip_too_short_to_sample_gives_nothing(tmp_path):
     video = _video(tmp_path / "short.mp4", "testsrc2=size=320x180:rate=10")
-    assert capture_sample.sample_flight(video, duration_s=0.8) == {"sharpness": [], "movement": []}
+    assert capture_sample.sample_flight(video, duration_s=0.8) == {"sharpness": [], "movement": [], "texture": [], "repeats": []}
 
 
 def test_a_textured_pan_moves_by_the_distance_it_travels(tmp_path):

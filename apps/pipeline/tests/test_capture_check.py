@@ -17,7 +17,7 @@ def _status(result, check_id):
 
 def _assess(**over):
     base = dict(video=GOOD_VIDEO, timing={"variableFrameRate": False}, telemetry=GOOD_TELEMETRY,
-                sharpness=SHARP, blur_threshold=100.0, movement=MOVING)
+                sharpness=SHARP, blur_threshold=100.0, movement=MOVING, texture=[40.0] * 20, repeats=[False] * 20)
     return capture_check.assess(**{**base, **over})
 
 
@@ -90,3 +90,20 @@ def test_straight_down_or_no_pitch_at_all_is_not_a_warning():
     straight = {**GOOD_TELEMETRY, "gimbalPitch": {"samples": 50, "minDeg": -90.0, "maxDeg": -85.0, "shareOblique": 0.0}}
     assert _status(capture_check.assess(video=GOOD_VIDEO, timing=None, telemetry=straight, sharpness=SHARP, blur_threshold=100, movement=MOVING), "orientation") == "ok"
     assert _status(capture_check.assess(video=GOOD_VIDEO, timing=None, telemetry=GOOD_TELEMETRY, sharpness=SHARP, blur_threshold=100, movement=MOVING), "orientation") == "unknown"
+
+
+def test_repeated_pairs_warn_above_the_share():
+    result = _assess(repeats=[True] * 5 + [False] * 15)
+    assert _status(result, "repeats") == "warn"
+    assert "25%" in next(c["detail"] for c in result["checks"] if c["id"] == "repeats")
+
+
+def test_few_repeats_are_ok_and_missing_measures_are_unknown():
+    assert _status(_assess(repeats=[False] * 20), "repeats") == "ok"
+    assert _status(_assess(repeats=None), "repeats") == "unknown"
+    assert _status(_assess(texture=None), "texture") == "unknown"
+
+
+def test_a_flat_picture_is_warned_with_its_spread():
+    assert _status(_assess(texture=[5.0] * 20), "texture") == "warn"
+    assert _status(_assess(texture=[40.0] * 20), "texture") == "ok"
