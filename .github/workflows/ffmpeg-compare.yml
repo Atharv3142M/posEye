@@ -1,0 +1,94 @@
+name: FFmpeg comparison
+
+# Runs only when the FFmpeg build, its comparison or this workflow changes.
+# Compares the shipped gyan 9.1 Windows binary with the minimal build on real footage
+# (short cuts of Path5) and on synthetic clips. Outputs must be byte-identical.
+on:
+  pull_request:
+    paths:
+      - scripts/build-ffmpeg-windows.sh
+      - scripts/compare-ffmpeg.sh
+      - .github/workflows/ffmpeg-compare.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ffmpeg-compare-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  GYAN_7Z_URL: https://www.gyan.dev/ffmpeg/builds/packages/ffmpeg-9.1-essentials_build.7z
+  GYAN_7Z_SHA256: 835b9a733445ba7a56a37a26cf7bde84e2f3ce7da2a8ec984276bb2abb1b922c
+  GYAN_FFMPEG_SHA256: ed8f66cb877087a96f5bbb40a2944f0e764f2ad8870d5cb647360d912e62bc07
+  PATH5_URL: https://zenodo.org/records/17990832/files/Path5.mp4?download=1
+  PATH5_SHA256: f4f84ce04938bc0221aa413e8766a574da1badbdefffa08ebe00c54dbeaa5a8b
+
+jobs:
+  build-minimal:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: Cache the build by script hash
+        id: cache
+        uses: actions/cache@v4
+        with:
+          path: ffbuild-out
+          key: ffmpeg-min-${{ hashFiles('scripts/build-ffmpeg-windows.sh') }}
+      - name: Install the cross toolchain
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q mingw-w64 nasm
+      - name: Build ffmpeg.exe and ffprobe.exe
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          bash scripts/build-ffmpeg-windows.sh "$RUNNER_TEMP/ffbuild" "$PWD/ffbuild-out"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ffmpeg-minimal
+          path: ffbuild-out
+          if-no-files-found: error
+
+  compare:
+    needs: build-minimal
+    runs-on: windows-latest
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: ffmpeg-minimal
+          path: minimal
+      - name: Fetch the shipped gyan 9.1 build and verify it
+        run: |
+          curl -fsSL -o gyan.7z "$GYAN_7Z_URL"
+          echo "$GYAN_7Z_SHA256  gyan.7z" | sha256sum -c -
+          7z x -y -ogyan gyan.7z > /dev/null
+          ref=$(find gyan -name ffmpeg.exe | head -1)
+          echo "$GYAN_FFMPEG_SHA256  $ref" | sha256sum -c -
+          echo "REF=$PWD/$ref" >> "$GITHUB_ENV"
+      - name: Fetch Path5 and cut a short segment
+        run: |
+          curl -fsSL -o Path5.mp4 "$PATH5_URL"
+          echo "$PATH5_SHA256  Path5.mp4" | sha256sum -c -
+          "$REF" -hide_banner -loglevel error -y -ss 0 -t 8 -i Path5.mp4 -c copy path5_cut.mp4
+      - name: Make synthetic clips with the shipped build
+        run: |
+          "$REF" -hide_banner -loglevel error -y -f lavfi -i testsrc2=size=640x360:rate=30 -t 3 -c:v libx264 -pix_fmt yuv420p syn_h264.mp4
+          "$REF" -hide_banner -loglevel error -y -f lavfi -i testsrc2=size=640x360:rate=30 -t 3 -c:v libx265 -pix_fmt yuv420p10le syn_hevc10.mp4
+          "$REF" -hide_banner -loglevel error -y -f lavfi -i testsrc2=size=640x360:rate=30 -t 3 -c:v libx264 -pix_fmt yuv420p -display_rotation 90 syn_rot90.mp4
+      - name: Compare the two builds
+        run: |
+          CAND="$PWD/minimal/ffmpeg.exe"
+          OUT=ffcompare bash scripts/compare-ffmpeg.sh "$REF" "$CAND" path5_cut.mp4 syn_h264.mp4 syn_hevc10.mp4 syn_rot90.mp4
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ffcompare-report
+          path: ffcompare
