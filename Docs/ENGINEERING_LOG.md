@@ -99,3 +99,20 @@ Supported hardware: Windows 11 x64 with Docker Desktop and WSL2. Windows 10 and 
 - **Ignored and tracked files:** `.gitignore` now explicitly allows the two history fixtures. No secret pattern found. Binary fixtures are listed in the inventory.
 - **License notices:** `THIRD_PARTY_NOTICES.md` covers FFmpeg (GPL build, source commit), ODM and NodeODM (AGPL, downloaded separately), Electron, Three.js, Python packages and Rasterio. Not verified against upstream license files in this pass.
 - **Not done in section 3:** dependency versions and advisories (owned by the "Secure dependencies and builds" thread). Lint (no command exists). Clean-clone build on Windows.
+
+---
+
+## 2026-12-28, section 5 pass 1 (desktop UI audit and Settings hints)
+
+- **Source SHA at start:** `77a4096` (main after PR #57). Branch `claude/project-thread-t96u56`.
+- **Environment:** Linux container, root, no GPU, Xvfb `:99`, Electron 45 binary installed by `node node_modules/electron/install.js`, Python 3.13 venv with the pipeline and orchestrator installed in editable mode. Software WebGL (`--use-angle=swiftshader`), so the 3D viewer ran; this is not a GPU result.
+- **Audit (real Electron app, screenshots taken in this container):** Projects with the engine not ready, New project, Settings, Logs, and the 3D viewer with a test fixture project (`box_draco.glb` in the app data folder, not a flight). Light and dark themes, 1280x720, 960x600. The viewer toolbar fits at 960 px. The New project quality cards get narrow at 960 px and wrap, but nothing clips. An automated accessible-name check of the five screens found no unnamed buttons, inputs or summaries. The viewer has no page heading (`h1`); the project name is a `strong` element.
+- **Change:** Settings now has a one-line explanation under "Frames per second to extract" and "Sharpness threshold". The sharpness text matches `filters.py`: frames with a Laplacian variance below the threshold are dropped.
+- **Checks:** `tsc --noEmit` exit 0, `vite build` exit 0, desktop tests 100 of 101 pass. The failing test is `draco_decoder.test.cjs` "Genuine Draco Compressed GLB Integration": Electron refuses to run as root without `--no-sandbox`. It is an environment limit of this container, not a code result; it needs a non-root run.
+- **Not done:** the Processing, Compare, Map and Export screens were not captured, because they need a completed reconstruction. The Viewer toolbar hasn't been changed.
+
+### Next 3 tasks
+
+1. Capture Processing (queued, running, cancelled, failed) and Compare with fixture jobs, and check their empty and error states against the UX plan in `Docs/DESKTOP_UX_1.0.md`.
+2. Give the viewer a page heading, and check keyboard order across the toolbar at 1280 px.
+3. Run the Draco test as a non-root user, so the desktop suite is 101 of 101 in this container.
