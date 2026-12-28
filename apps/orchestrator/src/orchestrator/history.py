@@ -2,10 +2,13 @@
 
 A pair is refused rather than guessed at when the coordinate systems, units or cell sizes differ, when they hardly overlap, or when
 the second surface does not line up with the first on the ground. Heights are only compared cell by cell on one shared grid.
-The files are only read. What the numbers mean is described in Docs/MAP_VIEW.md.
+Every cell is one of four classes: unknown (no height in one project), indeterminate (a change under the threshold, which may be
+engine noise), raised or lowered by at least the threshold. Only raised and lowered cells count as change. Volumes, cut and fill
+and the change GeoTIFF are withheld while a check fails. The files are only read. What the numbers mean is described in Docs/MAP_VIEW.md.
 """
 from __future__ import annotations
 
+import hashlib
 import io
 import math
 from pathlib import Path
@@ -13,12 +16,16 @@ from typing import Any
 
 import numpy as np
 from PIL import Image
+from rasterio.io import MemoryFile
+from rasterio.transform import from_origin
 
 from orchestrator import annotations, terrain
 from orchestrator.cameras import height_agreement
 from orchestrator.geomap import MapUnavailable, project_grid
 from orchestrator.jobs import export_files
 
+SCHEMA = "poseye.site-comparison"
+SCHEMA_VERSION = 1
 ALIGN_CELL_M = 0.5  # the line-up is judged on squares this size
 SHIFT_CELLS = 2  # the second surface may be moved this many cells each way to find where it lines up best
 SHIFT_GAIN = 0.9  # a move must cut the difference to this fraction of its size, or the surfaces are taken to line up as they are
@@ -31,7 +38,10 @@ MIN_OVERLAP_M2 = 100.0
 THRESHOLD_M = 2.0
 SHOW_M = 2.0  # changes of this size or more get the strongest colour in the heatmap
 MISSING_MAX = terrain.MISSING_MAX
+CLASS_UNKNOWN, CLASS_INDETERMINATE, CLASS_RAISED, CLASS_LOWERED = 0, 1, 2, 3
 _FILL, _CUT, _NONE = (178, 24, 43), (33, 102, 172), (255, 255, 255)
+_INDETERMINATE, _INDETERMINATE_ALPHA = (150, 150, 150), 110
+NODATA = -9999.0
 
 
 class HistoryError(ValueError):
@@ -43,6 +53,14 @@ def _project_crs(work_dir: Path):
         return project_grid(work_dir)[0]
     except MapUnavailable as exc:
         raise HistoryError(str(exc)) from exc
+
+
+def _sha256(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as handle:
+        for chunk in iter(lambda: handle.read(1 << 20), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
 
 
 def _prepare(before: Path, after: Path) -> dict[str, Any]:
@@ -69,7 +87,9 @@ def _prepare(before: Path, after: Path) -> dict[str, Any]:
            "bottom": max(b["bottom"], a["bottom"]), "top": min(b["top"], a["top"])}
     if (box["right"] - box["left"]) * (box["top"] - box["bottom"]) < MIN_OVERLAP_M2:
         raise HistoryError("The two flights hardly overlap, so there is nothing to compare.")
-    return {"crs": crs, "box": box, "before": paths["before"], "after": paths["after"], "cell": max(b["cell"], a["cell"])}
+    return {"crs": crs, "box": box, "before": paths["before"], "after": paths["after"], "cell": max(b["cell"], a["cell"]),
+            "cells": {"before": b["cell"], "after": a["cell"]},
+            "sha256": {"before": _sha256(paths["before"]), "after": _sha256(paths["after"])}}
 
 
 def _cell(box: dict[str, float], cell: float) -> float:
@@ -79,9 +99,14 @@ def _cell(box: dict[str, float], cell: float) -> float:
     return cell
 
 
+def _origin(box: dict[str, float], cell: float) -> tuple[float, float]:
+    """The top left corner of the grid on the overlap, snapped to whole squares."""
+    return math.ceil(box["left"] / cell) * cell, math.floor(box["top"] / cell) * cell
+
+
 def _grid(path: Path, box: dict[str, float], cell: float) -> np.ndarray:
     """Heights averaged over squares of `cell` metres, from the top left corner of the overlap, NaN where empty."""
-    left, top = math.ceil(box["left"] / cell) * cell, math.floor(box["top"] / cell) * cell
+    left, top = _origin(box, cell)
     rows, columns = int((top - box["bottom"]) // cell), int((box["right"] - left) // cell)
     return terrain._heights(path, left, top, cell, cell, rows, columns, full=True)[1:-1, 1:-1]
 
@@ -140,33 +165,30 @@ def _robust_plane(diff: np.ndarray, x: np.ndarray, y: np.ndarray) -> tuple[float
     return float(coef[0]), float(coef[1]), float(coef[2])
 
 
-def _difference(before: Path, after: Path, threshold: float) -> tuple[dict[str, Any], np.ndarray, np.ndarray, float, dict[str, Any]]:
-    """The checked pair, the change after minus before on the overlap (zero where smaller than THRESHOLD_M), where both are known, the square size, and the line-up."""
+def _difference(before: Path, after: Path) -> dict[str, Any]:
+    """The checked pair, the height change after minus before on the overlap (NaN where either project is empty), the square size,
+    the line-up and the corner of the grid. Raises HistoryError for a pair that cannot be compared."""
     pair = _prepare(before, after)
     align_cell = _cell(pair["box"], ALIGN_CELL_M)
     alignment = _line_up(_grid(pair["before"], pair["box"], align_cell), _grid(pair["after"], pair["box"], align_cell), align_cell)
     cell = _cell(pair["box"], max(terrain.SMOOTH_M, pair["cell"]))
     z_before, z_after = _grid(pair["before"], pair["box"], cell), _grid(pair["after"], pair["box"], cell)
     known = np.isfinite(z_before) & np.isfinite(z_after)
-    change = np.where(known, z_after - z_before, 0.0)
-    change[np.abs(change) < threshold] = 0.0
-    return pair, change, known, cell, alignment
+    return {"pair": pair, "change": np.where(known, z_after - z_before, np.nan), "known": known, "cell": cell,
+            "alignment": alignment, "origin": _origin(pair["box"], cell)}
 
 
-def compare(before: Path, after: Path, threshold: float = THRESHOLD_M, show_unchecked: bool = False) -> dict[str, Any]:
-    """The change from the earlier to the later project on the whole overlap, and the volume of each area saved in the earlier one.
+def _classes(change: np.ndarray, known: np.ndarray, threshold: float) -> np.ndarray:
+    """Per cell: unknown, indeterminate (under the threshold, so it may be engine noise), raised or lowered by at least the threshold."""
+    cls = np.full(change.shape, CLASS_UNKNOWN, np.uint8)
+    cls[known] = CLASS_INDETERMINATE
+    cls[known & (change >= threshold)] = CLASS_RAISED
+    cls[known & (change <= -threshold)] = CLASS_LOWERED
+    return cls
 
-    Raises HistoryError for a pair that cannot be compared.
-    """
-    pair, change, known, cell, alignment = _difference(before, after, threshold)
-    square = cell**2
-    missing = float(1 - known.mean())
-    fill = float(np.clip(change, 0, None).sum() * square)
-    cut = float(np.clip(-change, 0, None).sum() * square)
-    overlap = float(known.size * square)
-    counted = missing <= MISSING_MAX
-    # Volumes and the change map assume the two surfaces share one height system and no tilt. Where they do not, they are withheld
-    # unless the user asks to see them; then the caution stays with the numbers and with any export.
+
+def _verdict(before: Path, after: Path, alignment: dict[str, Any], missing: float, show_unchecked: bool) -> dict[str, Any]:
+    """Whether volumes, cut and fill and the change GeoTIFF may be shown; why not; and the caution that stays with them."""
     notes = []
     if alignment["heightCheck"] != "ok":
         notes.append(
@@ -174,23 +196,89 @@ def compare(before: Path, after: Path, threshold: float = THRESHOLD_M, show_unch
             f"{math.hypot(*alignment['tiltMPerM']) * 1000:.0f} mm per m of slope over ground that looks unchanged. "
             "Check the two projects before trusting a volume or a change map. Real change on a site can also move the average.")
     # A camera path that disagrees with GPS in height is a fault of its project, so either project's warning counts.
-    notes.extend(a["message"] for a in (height_agreement(before), height_agreement(after)) if a and a["status"] == "warn")
+    agreement = {name: height_agreement(work) for name, work in (("before", before), ("after", after))}
+    notes.extend(a["message"] for a in agreement.values() if a and a["status"] == "warn")
     heights_agree = not notes
+    counted = missing <= MISSING_MAX
+    shown = counted and (heights_agree or show_unchecked)
     caution = " ".join(notes) if notes else None
     if not counted:
         reason = f"{missing * 100:.0f}% of the overlap has no heights in one of the two projects, so a volume there is not known."
     else:
-        reason = None if heights_agree or show_unchecked else caution
-    shown = counted and (heights_agree or show_unchecked)
+        reason = None if shown else caution
+    return {"shown": shown, "reason": None if shown else reason, "caution": caution if shown else None,
+            "agreement": {k: (None if a is None else a["status"]) for k, a in agreement.items()}}
+
+
+def _has_vertical(crs) -> bool:
+    """Whether the coordinate system is compound, with a height system as well as its horizontal one."""
+    wkt = crs.to_wkt().upper()
+    return "COMPOUNDCRS" in wkt or "COMPD_CS" in wkt
+
+
+def _checks(pair: dict[str, Any], alignment: dict[str, Any], overlap: float, missing: float, verdict: dict[str, Any]) -> list[dict[str, str]]:
+    """Each check the comparison made, with its status: ok, check (shown, but to be read with care), withheld (volumes stop) or not-checked."""
+    crs = pair["crs"]
+    tilt = round(math.hypot(*alignment["tiltMPerM"]) * 1000)
+    statuses = [s for s in verdict["agreement"].values() if s is not None]
+    cameras = "check" if "warn" in statuses else ("ok" if statuses else "not-checked")
+    return [
+        {"name": "coordinateSystem", "status": "ok", "detail": f"EPSG:{crs.to_epsg()}" if crs.to_epsg() else "Same system in both projects"},
+        {"name": "verticalDatum", "status": "ok" if _has_vertical(crs) else "check",
+         "detail": "The coordinate system names a vertical datum." if _has_vertical(crs) else
+         "The coordinate system names no vertical datum. Both projects share it, so the heights compare, but they are not tied to a named datum."},
+        {"name": "heightUnits", "status": "ok", "detail": "metres"},
+        {"name": "cellSize", "status": "ok", "detail": f"{pair['cells']['before']:g} m and {pair['cells']['after']:g} m"},
+        {"name": "overlap", "status": "ok", "detail": f"{overlap:.0f} m2"},
+        {"name": "lineUp", "status": "ok", "detail": f"Within a {alignment['searchM']:g} m sideways search; residual {alignment['residualM']:.3f} m"},
+        {"name": "heightOffsetAndTilt", "status": "ok" if alignment["heightCheck"] == "ok" else "check",
+         "detail": f"{alignment['heightDifferenceM']:.2f} m offset, {tilt} mm per m of slope"},
+        {"name": "cameraHeightAgreement", "status": cameras, "detail": "Camera height against GPS altitude, in both projects"},
+        {"name": "missingData", "status": "ok" if missing <= MISSING_MAX else "withheld",
+         "detail": f"{missing * 100:.1f}% of the overlap has no height in one project"},
+    ]
+
+
+def _evidence(pair: dict[str, Any], threshold: float) -> dict[str, Any]:
+    """What the comparison was made from: the surfaces by hash, the cell sizes and every rule constant. No file paths."""
+    return {"schema": SCHEMA, "schemaVersion": SCHEMA_VERSION, "thresholdM": threshold,
+            "rules": {"alignCellM": ALIGN_CELL_M, "shiftCells": SHIFT_CELLS, "shiftGain": SHIFT_GAIN, "scaleTolerance": SCALE_TOLERANCE,
+                      "heightCheckM": HEIGHT_CHECK_M, "tiltCheckMPerM": TILT_CHECK, "minOverlapM2": MIN_OVERLAP_M2,
+                      "missingMax": MISSING_MAX, "smoothM": terrain.SMOOTH_M},
+            "inputs": {name: {"dsmSha256": pair["sha256"][name], "cellM": pair["cells"][name]} for name in ("before", "after")}}
+
+
+def compare(before: Path, after: Path, threshold: float = THRESHOLD_M, show_unchecked: bool = False) -> dict[str, Any]:
+    """The change from the earlier to the later project on the whole overlap, and the volume of each area saved in the earlier one.
+
+    Raises HistoryError for a pair that cannot be compared.
+    """
+    grid = _difference(before, after)
+    pair, alignment, known = grid["pair"], grid["alignment"], grid["known"]
+    cls = _classes(grid["change"], known, threshold)
+    change = np.where(np.isin(cls, (CLASS_RAISED, CLASS_LOWERED)), grid["change"], 0.0)
+    cell = grid["cell"]
+    square = cell**2
+    missing = float(1 - known.mean())
+    fill = float(np.clip(change, 0, None).sum() * square)
+    cut = float(np.clip(-change, 0, None).sum() * square)
+    overlap = float(known.size * square)
+    verdict = _verdict(before, after, alignment, missing, show_unchecked)
+    shown = verdict["shown"]
+    crs = pair["crs"]
     result = {
-        "crs": pair["crs"].to_epsg(), "cellM": cell, "alignment": alignment, "overlapM2": overlap, "missing": missing,
+        "schema": SCHEMA, "schemaVersion": SCHEMA_VERSION,
+        "crs": crs.to_epsg(), "cellM": cell, "alignment": alignment, "overlapM2": overlap, "missing": missing,
         "overlap": pair["box"],
+        "validation": _checks(pair, alignment, overlap, missing, verdict),
+        "cells": {key: float(np.count_nonzero(cls == k) * square) for key, k in (
+            ("unknownM2", CLASS_UNKNOWN), ("indeterminateM2", CLASS_INDETERMINATE), ("raisedM2", CLASS_RAISED), ("loweredM2", CLASS_LOWERED))},
+        "evidence": _evidence(pair, threshold),
         "change": {"thresholdM": threshold, "fillM3": fill if shown else None, "cutM3": cut if shown else None,
-                   "netM3": fill - cut if shown else None,
-                   "withheldReason": None if shown else reason, "caution": caution if shown else None},
+                   "netM3": fill - cut if shown else None, "volumes": "shown" if shown else "withheld",
+                   "withheldReason": verdict["reason"], "caution": verdict["caution"]},
         "areas": [],
     }
-    crs = pair["crs"]
     for item in annotations.read(before, crs)["items"]:
         if item["type"] != "area":
             continue
@@ -203,16 +291,45 @@ def compare(before: Path, after: Path, threshold: float = THRESHOLD_M, show_unch
     return result
 
 
+def change_raster(before: Path, after: Path, threshold: float = THRESHOLD_M, show_unchecked: bool = False) -> bytes:
+    """A GeoTIFF of the change on the overlap, for GIS. Band 1 is the height change in metres (nodata where unknown). Band 2 is the class:
+    0 unknown, 1 indeterminate, 2 raised, 3 lowered. Withheld like the volumes: raises HistoryError unless they may be shown."""
+    grid = _difference(before, after)
+    verdict = _verdict(before, after, grid["alignment"], float(1 - grid["known"].mean()), show_unchecked)
+    if not verdict["shown"]:
+        raise HistoryError(verdict["reason"])
+    pair, known = grid["pair"], grid["known"]
+    cls = _classes(grid["change"], known, threshold)
+    left, top = grid["origin"]
+    cell = grid["cell"]
+    crs = pair["crs"]
+    with MemoryFile() as memory:
+        with memory.open(driver="GTiff", height=known.shape[0], width=known.shape[1], count=2, dtype="float32", crs=crs,
+                         transform=from_origin(left, top, cell, cell), nodata=NODATA) as dst:
+            dst.write(np.where(known, grid["change"], NODATA).astype("float32"), 1)
+            dst.write(cls.astype("float32"), 2)
+            dst.set_band_description(1, "height change (m)")
+            dst.set_band_description(2, "class: 0 unknown, 1 indeterminate, 2 raised, 3 lowered")
+            dst.update_tags(thresholdM=str(threshold), dsmSha256Before=pair["sha256"]["before"], dsmSha256After=pair["sha256"]["after"],
+                            schema=SCHEMA, schemaVersion=str(SCHEMA_VERSION))
+        return memory.read()
+
+
 def heatmap(before: Path, after: Path, threshold: float = THRESHOLD_M) -> bytes:
-    """A PNG of the change over the overlap, red where the surface rose and blue where it fell, clear where it did not change."""
-    _, change, known, _, _ = _difference(before, after, threshold)
-    t = np.clip(change / SHOW_M, -1, 1)[..., None]
+    """A PNG of the change over the overlap: red where the surface rose and blue where it fell, both by at least the threshold.
+    Grey where it moved less than the threshold (indeterminate, not proof of no change), and clear where it is unknown."""
+    grid = _difference(before, after)
+    change, known = grid["change"], grid["known"]
+    cls = _classes(change, known, threshold)
+    t = np.clip(np.nan_to_num(change) / SHOW_M, -1, 1)[..., None]
     end = np.where(t >= 0, _FILL, _CUT).astype(float)
     rgb = np.array(_NONE, float) + (end - np.array(_NONE, float)) * np.abs(t)
     pixels = np.zeros((*change.shape, 4), np.uint8)
-    shown = known & (change != 0)
     pixels[..., :3] = np.round(rgb).astype(np.uint8)
-    pixels[..., 3] = np.where(shown, 255, 0)
+    changed = np.isin(cls, (CLASS_RAISED, CLASS_LOWERED))
+    indeterminate = cls == CLASS_INDETERMINATE
+    pixels[indeterminate, :3] = _INDETERMINATE
+    pixels[..., 3] = np.where(changed, 255, np.where(indeterminate, _INDETERMINATE_ALPHA, 0))
     out = io.BytesIO()
     Image.fromarray(pixels, "RGBA").save(out, "PNG")
     return out.getvalue()
