@@ -22,7 +22,7 @@ for clip in "$@"; do
     # Extraction, the same filter and quality posEye uses.
     "$bin" -hide_banner -loglevel error -y -i "$clip" -vf fps=3:round=up -qscale:v 2 "$d/jpg/f_%03d.jpg"
     # Decoded frames, before any conversion.
-    "$bin" -hide_banner -loglevel error -i "$clip" -map 0:v:0 -f framemd5 "$d/decoded.framemd5"
+    "$bin" -hide_banner -loglevel error -i "$clip" -map 0:v:0 -f framecrc "$d/decoded.framecrc"
     # Speed: decode the whole clip with no output.
     start=$(date +%s.%N)
     "$bin" -hide_banner -loglevel error -i "$clip" -map 0:v:0 -f null -
@@ -31,7 +31,7 @@ for clip in "$@"; do
   done
 
   if diff -r "$OUT/$name.ref/jpg" "$OUT/$name.cand/jpg" > /dev/null \
-     && cmp -s "$OUT/$name.ref/decoded.framemd5" "$OUT/$name.cand/decoded.framemd5"; then
+     && cmp -s "$OUT/$name.ref/decoded.framecrc" "$OUT/$name.cand/decoded.framecrc"; then
     echo "$name: identical ($(ls "$OUT/$name.ref/jpg" | wc -l) frames, decoded frames match)" | tee -a "$REPORT"
   else
     echo "$name: DIFFERENT" | tee -a "$REPORT"
