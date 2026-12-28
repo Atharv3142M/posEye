@@ -55,8 +55,12 @@ def without_folders(text: str | None, *known: Path | None) -> str | None:
     return re.sub(re.escape(str(Path.home())), "~", text, flags=re.IGNORECASE)
 
 
-def frames_section(samples: list[dict[str, Any]]) -> dict[str, Any]:
-    return {"counts": dict(Counter(s["outcome"] for s in samples)), "samples": samples}
+def frames_section(samples: list[dict[str, Any]], selection: dict[str, Any] | None = None) -> dict[str, Any]:
+    """Each sampled frame and its outcome, the counts, and, when given, the thresholds and rules that decided them."""
+    section: dict[str, Any] = {"counts": dict(Counter(s["outcome"] for s in samples)), "samples": samples}
+    if selection:
+        section["selection"] = selection
+    return section
 
 
 def read_project_manifest(path: Path) -> dict[str, Any] | None:
