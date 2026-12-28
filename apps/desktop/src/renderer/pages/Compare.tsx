@@ -6,6 +6,8 @@ import { ApiError, apiBaseSync, errorText, fetchJson, type Job } from "../api";
 import { comparisonRanges, type Range } from "../utils/height-range";
 import type { MapData } from "../utils/map";
 import Button from "../components/Button";
+import RunningNotice from "../components/RunningNotice";
+import { useRunningJobs } from "../hooks/useRunningJobs";
 import { Legend } from "../components/MapView";
 
 // Surface heights of two projects of one site, side by side, and the change between them. See Docs/MAP_VIEW.md, Site history.
@@ -94,6 +96,7 @@ export default function Compare() {
   const [shown, setShown] = useState(DEFAULT_THRESHOLD);
   const [maps, setMaps] = useState<{ earlier: MapData; later: MapData } | null>(null);
   const [result, setResult] = useState<Compared | null>(null);
+  const running = useRunningJobs();
   const [sharedRange, setSharedRange] = useState(true); // one colour range for both surfaces, so one colour means one height
   const [showUnchecked, setShowUnchecked] = useState(false); // volumes and the change map, even where the heights disagree
   const [refusal, setRefusal] = useState<string | null>(null);
@@ -186,6 +189,7 @@ export default function Compare() {
       <header style={{ display: "flex", gap: 12, alignItems: "center", flexWrap: "wrap" }}>
         <Button variant="ghost" onClick={() => navigate(`/viewer/${id}`)}>Back to project</Button>
         <strong>Compare repeat flights</strong>
+        <RunningNotice jobs={running} />
         <label>
           Later project{" "}
           <select value={other} onChange={(e) => setOther(e.target.value)} disabled={!others.length}>

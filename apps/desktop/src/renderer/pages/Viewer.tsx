@@ -19,6 +19,8 @@ import { comparisonRows, comparisonSummary, type Comparison } from "../utils/com
 import { eligibilityRows, type Eligibility } from "../utils/eligibility";
 import { viewerShortcut } from "../utils/shortcuts";
 import { INSPECTOR_DEFAULT, INSPECTOR_MAX, INSPECTOR_MIN, clampInspectorWidth, widthAfterKey } from "../utils/inspector-width";
+import RunningNotice from "../components/RunningNotice";
+import { useRunningJobs } from "../hooks/useRunningJobs";
 import { crsLabel, formatDirection, formatPixelSize, contourLayer, formatPosition, framePosition, heightStatement, modelShift, northStatement, stepFrame, viewTarget, type MapData, type PlaceHeights, type Selection, type XY } from "../utils/map";
 import { QUALITY } from "../utils/stages";
 
@@ -277,6 +279,7 @@ function ProjectViewer({ id }: { id: string }) {
   const [loadError, setLoadError] = useState<string | null>(null);
   const [reloadKey, setReloadKey] = useState(0);
   const [inspector, setInspector] = useState(true);
+  const running = useRunningJobs();
   const [view, setView] = useState<"3d" | "map">("3d");
   const [map, setMap] = useState<MapData | null>(null);
   const [eligibility, setEligibility] = useState<Eligibility | null | undefined>(undefined);
@@ -474,13 +477,14 @@ function ProjectViewer({ id }: { id: string }) {
           Projects
         </Button>
         <div className="viewer-title">
-          <strong title={job?.name}>{job?.name || id}</strong>
+          <h1 className="viewer-name" title={job?.name}>{job?.name || id}</h1>
           <span>{[job?.hasModel && scale?.short, onMap && map && crsLabel(map.crs)].filter(Boolean).join(" · ")}</span>
         </div>
         <div className="segmented" role="group" aria-label="View">
           <button type="button" aria-pressed={!onMap} onClick={() => setView("3d")}>3D</button>
           <button type="button" disabled={!job?.isGeoreferenced} title={job && !job.isGeoreferenced ? "This project has no position on Earth" : undefined} aria-pressed={onMap} onClick={() => setView("map")}>Map</button>
         </div>
+        <RunningNotice jobs={running} />
         {job?.isGeoreferenced && <Button variant="ghost" onClick={() => navigate(`/compare/${id}`)}>Compare</Button>}
         {!onMap && <div className="segmented" role="group" aria-label="Pointer tool">
           <button type="button" disabled={!ready} aria-pressed={!measuring} onClick={() => setMeasuring(false)}>Orbit</button>

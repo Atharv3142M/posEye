@@ -1,4 +1,7 @@
 import { Link, NavLink } from "react-router-dom";
+import { progressText } from "../utils/active-jobs";
+import { STAGES } from "../utils/stages";
+import { useRunningJobs } from "../hooks/useRunningJobs";
 import logoUrl from "../assets/posEye.png";
 import { useEngine } from "../hooks/useEngine";
 
@@ -10,6 +13,7 @@ const NAV_LINKS = [
 
 export default function Sidebar() {
   const engine = useEngine();
+  const running = useRunningJobs();
   return (
     <div className="sidebar">
       <div className="brand"><img src={logoUrl} alt="" />posEye</div>
@@ -21,6 +25,16 @@ export default function Sidebar() {
           </NavLink>
         ))}
       </nav>
+      {running.length > 0 && (
+        <nav aria-label="Running projects" className="running-jobs">
+          {running.map((job) => (
+            <Link key={job.id} to={`/processing/${job.id}`} className="running-job">
+              <strong title={job.name}>{job.name}</strong>
+              <span>{STAGES.find((s) => s.id === job.stage)?.label ?? job.stage}{progressText(job.percent) && ` ${progressText(job.percent)}`}</span>
+            </Link>
+          ))}
+        </nav>
+      )}
       <Link className="engine-line" to={engine.state === "ready" ? "/settings" : "/projects"}>
         <i className={`dot ${{ ready: "ok", working: "active", failed: "danger" }[engine.state]}`} aria-hidden="true" />
         <span>{engine.title}{engine.progress != null && engine.state === "working" && ` ${engine.progress}%`}</span>
