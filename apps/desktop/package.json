@@ -72,11 +72,7 @@
         "nsis"
       ],
       "icon": "electron/posEye.ico",
-      "signAndEditExecutable": true,
-      "signingHashAlgorithms": [
-        "sha256"
-      ],
-      "rfc3161TimeStampServer": "http://timestamp.digicert.com"
+      "signAndEditExecutable": true
     },
     "nsis": {
       "oneClick": false,
