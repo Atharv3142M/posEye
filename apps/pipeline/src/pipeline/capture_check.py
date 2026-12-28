@@ -1,0 +1,85 @@
+"""Capture preflight: a few measured warnings about a flight, before hours of processing.
+
+It reads numbers that are already measured elsewhere (video timing, telemetry summary, sharpness and movement of a
+sample of frames) and states each risk with its threshold. It does not predict whether a reconstruction will succeed.
+Each check is a heuristic on the sample it saw; `confidence` says so.
+"""
+from __future__ import annotations
+
+from typing import Any, Iterable
+
+SCHEMA = "poseye.capture-check"
+SCHEMA_VERSION = 1
+CHECK_VERSION = 1  # raise when the same inputs could get a different verdict
+
+SHORT_FLIGHT_S = 20.0  # fewer seconds than this leave few frames to match
+LONG_GPS_GAP_S = 5.0  # a hole in the position record longer than this leaves frames without a place
+BLURRED_SHARE = 0.3  # more of the sampled frames than this below the sharpness threshold
+LITTLE_MOTION_SHARE = 0.5  # more of the frame pairs than this barely moved (hovering or a still camera)
+MIN_MOTION = 0.02  # the share of the frame width the picture moved, the same limit the frame filter uses
+MIN_SAMPLE = 10  # fewer sampled frames than this give no blur or motion verdict
+
+
+def _check(check_id: str, label: str, status: str, detail: str, advice: str | None = None) -> dict[str, Any]:
+    return {"id": check_id, "label": label, "status": status, "detail": detail, "advice": advice}
+
+
+def assess(*, video: dict[str, Any], timing: dict[str, Any] | None, telemetry: dict[str, Any] | None,
+           sharpness: Iterable[float], blur_threshold: float, movement: Iterable[float | None]) -> dict[str, Any]:
+    """The checks for one flight. `status` is ok, warn, or unknown (not measured). Nothing is combined into a score."""
+    checks: list[dict[str, Any]] = []
+    duration = video.get("durationS")
+    if duration is not None and duration < SHORT_FLIGHT_S:
+        checks.append(_check("length", "Short flight", "warn", f"The video lasts {duration:.0f} s.",
+                             "Fly a longer pass over the same area, or expect few frames to match."))
+    elif duration is not None:
+        checks.append(_check("length", "Flight length", "ok", f"The video lasts {duration:.0f} s."))
+
+    if timing and timing.get("variableFrameRate"):
+        checks.append(_check("frame-rate", "Variable frame rate", "warn",
+                             "The frames are not at a steady rate, so times are interpolated.",
+                             "Record at a fixed frame rate if the drone allows it."))
+
+    if telemetry is None:
+        checks.append(_check("gps", "No telemetry", "warn", "Without GPS the model has relative scale.",
+                             "Use a file from the drone that records its position."))
+    elif telemetry.get("positions", 0) == 0:
+        checks.append(_check("gps", "No GPS positions", "warn", "The telemetry has no positions.",
+                             "Check the telemetry file came from this flight."))
+    else:
+        gap = telemetry.get("longestGapS") or 0.0
+        if gap > LONG_GPS_GAP_S:
+            checks.append(_check("gps-gap", "Gap in GPS positions", "warn",
+                                 f"The longest hole in the positions is {gap:.1f} s.",
+                                 "Frames in the gap get the nearest position or none."))
+        else:
+            checks.append(_check("gps-gap", "GPS positions", "ok", f"Longest gap {gap:.1f} s."))
+
+    values = list(sharpness)
+    if len(values) < MIN_SAMPLE:
+        checks.append(_check("blur", "Sharpness", "unknown", f"Only {len(values)} frames were sampled; at least {MIN_SAMPLE} are needed."))
+    else:
+        share = sum(v < blur_threshold for v in values) / len(values)
+        status = "warn" if share > BLURRED_SHARE else "ok"
+        checks.append(_check("blur", "Sharpness", status,
+                             f"{share:.0%} of {len(values)} sampled frames are below the sharpness threshold {blur_threshold:g}.",
+                             "Fly slower, raise the shutter speed or check the focus." if status == "warn" else None))
+
+    moves = [m for m in movement if m is not None]
+    if len(moves) < MIN_SAMPLE:
+        checks.append(_check("motion", "Movement between frames", "unknown", f"Only {len(moves)} frame pairs could be compared."))
+    else:
+        still = sum(m < MIN_MOTION for m in moves) / len(moves)
+        status = "warn" if still > LITTLE_MOTION_SHARE else "ok"
+        checks.append(_check("motion", "Movement between frames", status,
+                             f"{still:.0%} of {len(moves)} frame pairs moved less than {MIN_MOTION:.0%} of the width.",
+                             "Fly a steady pass; hovering frames add little." if status == "warn" else None))
+
+    warnings = [c for c in checks if c["status"] == "warn"]
+    return {
+        "schema": SCHEMA, "schemaVersion": SCHEMA_VERSION, "checkVersion": CHECK_VERSION,
+        "confidence": "heuristic: measured on the frames sampled here, not a prediction of the result",
+        "checks": checks,
+        "warnings": len(warnings),
+        "unknown": sum(c["status"] == "unknown" for c in checks),
+    }
