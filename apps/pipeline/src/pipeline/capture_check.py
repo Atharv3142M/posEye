@@ -40,13 +40,11 @@ def assess(*, video: dict[str, Any], timing: dict[str, Any] | None, telemetry: d
                              "The frames are not at a steady rate, so times are interpolated.",
                              "Record at a fixed frame rate if the drone allows it."))
 
-    if telemetry is None:
-        checks.append(_check("gps", "No telemetry", "warn", "Without GPS the model has relative scale.",
-                             "Use a file from the drone that records its position."))
-    elif telemetry.get("positions", 0) == 0:
+    # No telemetry at all is a choice of mode (relative scale), shown by the preflight panel, not a capture risk.
+    if telemetry is not None and telemetry.get("positions", 0) == 0:
         checks.append(_check("gps", "No GPS positions", "warn", "The telemetry has no positions.",
                              "Check the telemetry file came from this flight."))
-    else:
+    elif telemetry is not None:
         gap = telemetry.get("longestGapS") or 0.0
         if gap > LONG_GPS_GAP_S:
             checks.append(_check("gps-gap", "Gap in GPS positions", "warn",

@@ -120,7 +120,9 @@ input[type="text"], input[type="number"], input[type="search"], textarea, select
 
 /* Import */
 .import { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 36px; align-items: start; }
-.preflight { position: sticky; top: 0; padding: 16px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); }
+.preflight { position: sticky; top: 16px; display: flex; flex-direction: column; max-height: calc(100vh - 96px); padding: 16px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); }
+.preflight-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding-right: 4px; }
+.preflight-foot { flex: none; padding-top: 12px; background: var(--panel); }
 .preflight ul { list-style: none; padding: 0; margin: 12px 0 16px; display: grid; gap: 12px; }
 .preflight li { display: grid; grid-template-columns: 8px 1fr; gap: 2px 10px; align-items: baseline; }
 .preflight li span:last-child { grid-column: 2; color: var(--text-2); font-size: 12px; overflow-wrap: anywhere; }

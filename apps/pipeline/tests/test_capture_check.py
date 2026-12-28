@@ -54,8 +54,11 @@ def test_a_gap_in_gps_warns_with_its_length():
     assert gap["status"] == "warn" and "8.5 s" in gap["detail"]
 
 
-def test_missing_telemetry_or_positions_is_warned_about():
-    assert _status(_assess(telemetry=None), "gps") == "warn"
+def test_no_telemetry_is_a_mode_not_a_capture_risk():
+    assert not [c for c in _assess(telemetry=None)["checks"] if c["id"] == "gps"]
+
+
+def test_a_telemetry_file_without_positions_is_warned_about():
     assert _status(_assess(telemetry={"positions": 0}), "gps") == "warn"
 
 

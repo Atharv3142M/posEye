@@ -224,6 +224,7 @@ export default function NewProject() {
 
           <aside className="preflight" aria-labelledby="preflight">
             <h2 id="preflight">Before you start</h2>
+            <div className="preflight-body">
             <ul aria-live="polite">
               {checks.map((c) => (
                 <li key={c.label}>
@@ -241,7 +242,7 @@ export default function NewProject() {
                 <>
                   <p className="muted small">{capture.result.sampledFrames} frame pairs from the flight. Heuristic, not a prediction of the model.</p>
                   <ul>
-                    {capture.result.checks.map((c) => (
+                    {capture.result.checks.filter((c) => c.id !== "gps" || Boolean(srtPath)).map((c) => (
                       <li key={c.id}>
                         <i className={`dot ${c.status === "warn" ? "warn" : c.status === "ok" ? "ok" : ""}`} aria-hidden="true" />
                         <strong>{c.label}</strong>
@@ -259,8 +260,11 @@ export default function NewProject() {
                 </label>
               )}
             </section>
-            <Button type="submit" variant="primary" disabled={!ready || starting}>{starting ? "Starting…" : "Start processing"}</Button>
-            {error && <p role="alert" className="danger" style={{ marginTop: 10 }}>{error}</p>}
+            </div>
+            <div className="preflight-foot">
+              <Button type="submit" variant="primary" disabled={!ready || starting}>{starting ? "Starting…" : "Start processing"}</Button>
+              {error && <p role="alert" className="danger" style={{ marginTop: 10 }}>{error}</p>}
+            </div>
           </aside>
         </form>
       </div>

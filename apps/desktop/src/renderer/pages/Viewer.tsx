@@ -423,7 +423,8 @@ function ProjectViewer({ id }: { id: string }) {
     { label: "Terrain elevation", type: "DTM", file: "dtm.tif", name: `${name}_dtm.tif`, made: job?.assets?.dtm },
     { label: "Quality report", type: "PDF", file: "report.pdf", name: `${name}_report.pdf`, made: job?.assets?.report },
     { label: "Quality summary", type: "HTML", file: "quality-report.html", name: `${name}_quality.html`, made: job?.hasModel },
-    { label: "Project record", type: "JSON", file: "manifest.json", name: `${name}_manifest.json`, made: Boolean(job) },
+    { label: "Project record", type: "JSON", file: "manifest.json", name: `${name}_manifest.json`, made: Boolean(job),
+      note: "Full copy for reproducing or backing up. It contains the location, file names and times of this project. To pass it on to others, use the shared record below." },
   ];
 
   function save(asset: string, filename: string) {
@@ -512,9 +513,12 @@ function ProjectViewer({ id }: { id: string }) {
           <summary className="btn btn-primary">Export</summary>
           <div className="menu-panel" tabIndex={-1}>
             {exports.map((e) => (
-              <Button key={e.file} variant="ghost" disabled={!e.made} onClick={() => save(e.file, e.name)}>
-                {e.label}<span className="muted small">{e.made ? e.type : "Not generated"}</span>
-              </Button>
+              <Fragment key={e.file}>
+                <Button variant="ghost" disabled={!e.made} onClick={() => save(e.file, e.name)}>
+                  {e.label}<span className="muted small">{e.made ? e.type : "Not generated"}</span>
+                </Button>
+                {"note" in e && e.note && <p className="muted small" style={{ padding: "0 12px 8px", maxWidth: 320 }}>{e.note}</p>}
+              </Fragment>
             ))}
             <hr />
             <Button variant="ghost" disabled={!ready} onClick={saveView}>Current 3D view<span className="muted small">PNG</span></Button>

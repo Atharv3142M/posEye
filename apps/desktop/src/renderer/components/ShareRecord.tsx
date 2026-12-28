@@ -5,10 +5,10 @@ import { toast } from "./Toast";
 
 /** The details a shared record can keep. Each starts removed; the person keeps what they choose to share. */
 export const RECORD_DETAILS: { id: string; label: string; detail: string }[] = [
-  { id: "names", label: "Names", detail: "Project name and file names" },
-  { id: "times", label: "Times", detail: "When the project was made, processed and resumed" },
+  { id: "names", label: "Names", detail: "Project name, file names, and the notes and reasons you wrote" },
+  { id: "times", label: "Times", detail: "When the project was made, processed and resumed, and frame times" },
   { id: "place", label: "Place", detail: "Coordinate system, which shows the region" },
-  { id: "sensors", label: "Drone and camera", detail: "Altitude labels and camera models" },
+  { id: "sensors", label: "Drone, camera and computer", detail: "Altitude labels, camera models and the operating system" },
 ];
 
 type Preview = { removedPaths: string[]; kept: string[] };
