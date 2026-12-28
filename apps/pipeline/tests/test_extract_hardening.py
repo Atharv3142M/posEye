@@ -16,7 +16,7 @@ import pipeline.extract as extract
 from pipeline.errors import ExtractCanceledError, ExtractError, MaskingFailed
 from pipeline.exif import read_gps_exif, write_gps_exif
 from pipeline.extract import ExtractConfig, _run_ffmpeg, extract_frames
-from pipeline.ffmpeg import resolve_ffmpeg
+from pipeline.ffmpeg import generator_ffmpeg, resolve_ffmpeg
 
 _CHILD_TIMEOUT_S = 30.0
 
@@ -153,7 +153,7 @@ def short_video(tmp_path: Path) -> Path:
     video = tmp_path / "clip.mkv"
     subprocess.run(
         [
-            resolve_ffmpeg(), "-v", "error", "-y", "-f", "lavfi", "-i",
+            generator_ffmpeg(), "-v", "error", "-y", "-f", "lavfi", "-i",
             "testsrc=size=320x180:rate=10:duration=3", "-c:v", "ffv1", str(video),
         ],
         check=True,
