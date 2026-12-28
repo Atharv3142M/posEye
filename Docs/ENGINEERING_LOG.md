@@ -137,6 +137,14 @@ This is the single living log for engineering work. Add an entry for each milest
 - **Blockers for #13:** no clean Windows 11 machine. The Windows dev PC is not to be used for installs without Atharv's OK.
 - **Next:** the one-launch lifecycle still needs the mocked state-machine matrix from section 4.1 (stopped, absent, port busy, offline, restart) beyond what the existing tests cover.
 
+## 2026-12-28, one-launch lifecycle test matrix (P0 section 4.1, issue #13)
+
+- **Source SHA at start:** `45652fd` (main, includes PR #56 cancellation).
+- **Tests:** `apps/desktop/tests/engine_lifecycle_matrix.test.cjs`, 13 tests. Tests marked `[real daemon]` run against a local Docker engine (Docker 29.10.2, Linux). Tests marked `[mocked]` drive the state machine with fake Docker operations and do not prove Docker Desktop behaviour. Real-daemon checks: an absent image is pulled (alpine:3.20), and an unreachable registry (refused connection on 127.0.0.1:1) is classified as offline.
+- **Bugs fixed:** (1) Docker's transport errors ("failed to do request") were classified as a generic engine error, not "check your connection". (2) Image references with a registry port (`host:5000/name:tag`) were split at the first colon and failed as an invalid tag; the pull and the digest re-tag now split at the last colon after the last slash.
+- **Desktop suite:** 121 of 122 pass. The Draco failure is environmental (Electron refuses to run as root without `--no-sandbox`).
+- **Not verified:** port busy (covered by an existing main-process check only), Docker Desktop restart on Windows, and the packaged app on a clean Windows PC (#13). The exact steps for that run are in issue #13.
+
 ## Release matrix
 
 | Version | Tag | Pre-release | Platform and hardware | Test method | Artifact and evidence | Status |

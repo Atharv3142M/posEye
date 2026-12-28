@@ -36,6 +36,14 @@ function throwIfCancelled(signal) {
   if (signal?.aborted) throw cancelledError();
 }
 
+/** Split "host:port/name:tag" at the last colon after the last slash, so a registry port is not read as a tag. */
+function parseImageRef(image) {
+  const slash = image.lastIndexOf("/");
+  const colon = image.lastIndexOf(":");
+  if (colon > slash) return { name: image.slice(0, colon), tag: image.slice(colon + 1) };
+  return { name: image, tag: "latest" };
+}
+
 /** Fold one Docker pull event into `layers`. The percentage stays null until every layer has reported its size. */
 function trackPull(layers, event) {
   const { id, status = "", progressDetail } = event;
@@ -80,7 +88,7 @@ function pullImage({ endpoint, image, digest, onProgress = () => {}, stallMs = 3
       reject(new Error(`Docker endpoint ${url.protocol} is not supported; use Docker Desktop's local engine`));
       return;
     }
-    const [name, tag] = image.split(":");
+    const { name, tag } = parseImageRef(image);
     const layers = new Map();
     let failure = null;
     let stall;
@@ -134,7 +142,7 @@ function explainEngineError(err) {
       ? ["disk_full", "The disk that holds Docker's data is full. Free some space, then select Retry setup."]
     : /port is already allocated|ports are not available|address already in use/i.test(raw)
       ? ["port_conflict", "Port 3000 is used by another program. Close it, then select Retry setup."]
-    : /no such host|lookup |dial tcp|timeout|timed out|EOF|connection (reset|refused)|network is unreachable|TLS|received no data/i.test(raw)
+    : /no such host|lookup |dial tcp|failed to do request|timeout|timed out|EOF|connection (reset|refused)|network is unreachable|TLS|received no data/i.test(raw)
       ? ["nodeodm_offline", "The reconstruction engine could not be downloaded. Check the internet connection, then select Retry setup; finished parts are kept."]
       : ["nodeodm_error", "The reconstruction engine could not start. Select Retry setup; if it fails again, export diagnostics."];
   return Object.assign(new Error(`${advice} (${raw.slice(0, 300)})`), { phase });
@@ -189,4 +197,4 @@ function createEngineSetup({ provision, updateStatus, onError = () => {} }) {
   return start;
 }
 
-module.exports = { waitForDocker, createEngineSetup, withDockerOnPath, findDockerDesktop, trackPull, pullImage, explainEngineError, cancelledError, throwIfCancelled };
+module.exports = { waitForDocker, createEngineSetup, withDockerOnPath, findDockerDesktop, trackPull, pullImage, explainEngineError, cancelledError, throwIfCancelled, parseImageRef };
