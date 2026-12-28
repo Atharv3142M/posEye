@@ -217,7 +217,7 @@ export default function Compare() {
           : <span>Line-up: {result.alignment.offsetM.every((v) => v === 0) ? "checked, no shift" : "shifted"}, the surfaces differ by {result.alignment.residualM.toFixed(2)} m rms</span>)}
       </header>
 
-      {refusal && <p role="alert" style={{ color: "#8a1c1c", margin: 0 }}>These two flights cannot be compared: {refusal}</p>}
+      {refusal && <p role="alert" style={{ color: "#8a1c1c", margin: 0 }}>These two flights cannot be compared. {refusal}</p>}
       {failure && <p role="alert" style={{ color: "#8a1c1c", margin: 0 }}>{failure}</p>}
       {!others.length && !failure && <p style={{ margin: 0 }}>Finish a second project of the same site to compare with. To try it, see scripts/history/make_test_projects.py.</p>}
 
