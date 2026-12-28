@@ -1,0 +1,83 @@
+"""A portable, redacted copy of a project's record: the manifest and the offline check, nothing else.
+
+Four kinds of detail can identify a site or a person, and each is removed unless the person chooses to keep it:
+
+- `names`: project name and file names (the video and telemetry names, the exported file names).
+- `times`: when the project was made, started, finished and resumed, and the video's creation time.
+- `place`: the coordinate system (a UTM zone shows the region).
+- `sensors`: the drone's altitude labels and the camera models the engine estimated.
+
+No images, no point clouds, no coordinates, no folder paths and no secrets are ever in the bundle. Hashes are kept,
+so a reader can check files they already have without seeing the names.
+"""
+from __future__ import annotations
+
+import copy
+import json
+import zipfile
+from pathlib import Path
+from typing import Any
+
+from orchestrator.verify import verify
+
+CATEGORIES = ("names", "times", "place", "sensors")
+# Keys in the manifest that carry each kind of detail. Matched by name wherever they appear.
+_KEYS: dict[str, frozenset[str]] = {
+    "names": frozenset({"name", "fileName"}),
+    "times": frozenset({"creationTime", "createdAt", "startedAt", "endedAt", "at", "stages", "captureStart", "captureEnd"}),
+    "place": frozenset({"crsHeader", "horizontalCrs", "crsIdentified"}),
+    "sensors": frozenset({"altitudeReference", "altitudeReferences", "cameras", "models"}),
+}
+BUNDLE_NAME = "posEye-project-record.zip"
+
+
+def _strip(node: Any, keys: frozenset[str], path: str, removed: list[str]) -> Any:
+    if isinstance(node, dict):
+        out = {}
+        for key, value in node.items():
+            if key in keys:
+                removed.append(f"{path}.{key}" if path else key)
+                continue
+            out[key] = _strip(value, keys, f"{path}.{key}" if path else key, removed)
+        return out
+    if isinstance(node, list):
+        return [_strip(v, keys, f"{path}[{i}]", removed) for i, v in enumerate(node)]
+    return node
+
+
+def redact(manifest: dict[str, Any], remove: set[str]) -> tuple[dict[str, Any], list[str]]:
+    """The manifest without the chosen categories, and the paths that were removed. Unknown categories are refused."""
+    unknown = remove - set(CATEGORIES)
+    if unknown:
+        raise ValueError(f"Unknown detail to remove: {', '.join(sorted(unknown))}")
+    result = copy.deepcopy(manifest)
+    removed: list[str] = []
+    for category in sorted(remove):
+        result = _strip(result, _KEYS[category], "", removed)
+    return result, removed
+
+
+def preview(manifest: dict[str, Any], remove: set[str]) -> dict[str, Any]:
+    """What the bundle would hold for these choices, shown to the person before anything is written."""
+    _, removed = redact(manifest, remove)
+    return {"remove": sorted(remove), "removedPaths": removed, "kept": [c for c in CATEGORIES if c not in remove]}
+
+
+def write_bundle(work_dir: Path, out: Path, remove: set[str]) -> dict[str, Any]:
+    """Write the zip to `out`. Its contents are the redacted manifest and the offline check, both as JSON."""
+    manifest_path = work_dir / "project_manifest.json"
+    if not manifest_path.is_file():
+        raise FileNotFoundError("This project has no manifest to share.")
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    redacted, removed = redact(manifest, remove)
+    check = verify(work_dir)
+    check["folder"] = "project"  # the folder name can hold the user's name
+    info = {"removedPaths": removed, "remove": sorted(remove), "schema": "poseye.project-record-bundle", "schemaVersion": 1}
+    out.parent.mkdir(parents=True, exist_ok=True)
+    tmp = out.with_suffix(out.suffix + ".part")
+    with zipfile.ZipFile(tmp, "w", zipfile.ZIP_DEFLATED) as bundle:
+        bundle.writestr("manifest.json", json.dumps(redacted, indent=2))
+        bundle.writestr("verification.json", json.dumps(check, indent=2))
+        bundle.writestr("bundle.json", json.dumps(info, indent=2))
+    tmp.replace(out)
+    return info
