@@ -74,6 +74,10 @@ input[type="text"], input[type="number"], input[type="search"], textarea, select
 .nav-link { display: flex; align-items: center; gap: 10px; padding: 7px 10px; border-radius: var(--radius); color: var(--text-2); text-decoration: none; font-weight: 500; }
 .nav-link:hover { background: var(--raised); color: var(--text); }
 .nav-link.active { background: var(--raised); color: var(--text); box-shadow: inset 2px 0 var(--accent-fill); }
+.running-jobs { margin: 0 8px 4px; display: flex; flex-direction: column; gap: 2px; }
+.running-job { display: flex; flex-direction: column; gap: 1px; padding: 6px 10px; border-radius: var(--radius); color: var(--text-2); font-size: 12px; line-height: 1.35; text-decoration: none; min-width: 0; }
+.running-job:hover { background: var(--raised); }
+.running-job strong { font-weight: 500; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .engine-line { display: flex; gap: 8px; align-items: baseline; margin: 8px; padding: 8px 10px; border-radius: var(--radius); color: var(--text-2); font-size: 12px; line-height: 1.4; text-decoration: none; }
 .engine-line:hover { background: var(--raised); }
 

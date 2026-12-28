@@ -305,3 +305,13 @@ Supported hardware: Windows 11 x64 with Docker Desktop and WSL2. Windows 10 and 
 - **Checks:** `tsc --noEmit` exit 0, `vite build` exit 0. Desktop tests: 125 pass, 1 fail. The failure is the Draco test, which needs a non-root run here. New tests `eligibility_status.test.cjs`: 4 of 4 pass.
 - **Real app:** map view at 1280 px shows the status block (`ws-after-1280.png`). A keyboard check in Electron: width 288, two ArrowLeft presses gave 320, End gave 240. Before picture: `geo-map-crs.png`.
 - **Not done:** the job panel, keyboard shortcuts beyond the handle, and the measurement status on the 3D view. The Processing and Compare screens are only checked for failed and cancelled jobs (readable), not for running or Compare.
+
+---
+
+## 2026-12-28, section 5 pass 5 (running projects in the sidebar, shared Compare range helper)
+
+- **Sidebar:** running and queued projects appear in the sidebar on the main screens, with stage and percent, and link to their Processing page. The list checks `/jobs` every 4 seconds and shows nothing when no project is running. Finished, failed, cancelled and interrupted projects are not listed (`utils/active-jobs.ts`, tested).
+- **Limit found:** a project left running when posEye closes is reconciled to Interrupted on start (`fixture running run` in the Projects list), which is correct. So the live indicator could not be shown with a real running job in this container, which has no engine. Its logic is covered by tests; the live display is not verified.
+- **Shared colour range:** `utils/height-range.ts` returns one range for both surfaces by default, or each project's own range when the option is off. Compare's Compare-page wiring follows once PR #78 is on main, because both change the same file.
+- **Checks:** `tsc --noEmit` exit 0, `vite build` exit 0, `node --test tests/shared_ranges.test.cjs` 4 of 4 pass.
+- **Viewer and Compare screens:** they have no sidebar, so the indicator is not shown there. Adding it to their header is the next step.
