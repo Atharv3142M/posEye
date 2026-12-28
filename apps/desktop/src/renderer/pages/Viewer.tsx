@@ -200,6 +200,12 @@ function MeasurementStatus({ eligibility }: { eligibility: Eligibility | null | 
             <dd>{eligibility.heightReference ?? "unknown"}</dd>
           </dl>
           {eligibility.reasons.map((reason) => <p key={reason} className="muted small">{reason}</p>)}
+          {eligibility.checkpointError?.outliers?.length ? (
+            <dl className="facts">
+              <dt>Far off the rest</dt>
+              <dd>{eligibility.checkpointError.outliers.map((o) => `${o.id} (${o.error3DM.toFixed(2)} m)`).join(", ")}</dd>
+            </dl>
+          ) : null}
         </>
       )}
     </section>
