@@ -102,6 +102,11 @@ jobs:
         run: |
           pytest apps/pipeline apps/orchestrator -v --durations=10
 
+      - name: Benchmark unit tests (offline)
+        run: |
+          python scripts/benchmark/heights/test_score_heights.py
+          python scripts/benchmark/test_datasets.py
+
   desktop-build:
     name: Desktop TypeScript, Vite & Electron NSIS Package
     needs: changes
