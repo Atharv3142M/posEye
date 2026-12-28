@@ -380,6 +380,7 @@ jobs:
             ${{ steps.verify_installer.outputs.installer_path }}
             apps/desktop/release/build-manifest.json
             apps/desktop/release/SHA256SUMS.txt
+            ${{ runner.temp }}/poseye-viewer-3d.png
             apps/desktop/release/sbom-desktop.cdx.json
             apps/desktop/release/requirements-windows.lock
             sbom/sbom-python.cdx.json
