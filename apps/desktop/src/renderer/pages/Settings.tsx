@@ -102,8 +102,50 @@ export default function Settings() {
           <p className="muted">Your video, frames and models stay on this computer. posEye goes online only to download the reconstruction engine.</p>
         </section>
 
+        <Licences />
+
         {showDiagnostics && <DiagnosticsModal onClose={() => setShowDiagnostics(false)} />}
       </div>
     </main>
+  );
+}
+
+const LICENCE_FILES: [name: string, label: string][] = [
+  ["LICENSE.txt", "posEye licence (GPLv3)"],
+  ["THIRD_PARTY_NOTICES.md", "Third-party notices"],
+  ["ffmpeg-notices/README.txt", "FFmpeg build and source"],
+];
+
+// Read-only view of the licence files packaged with the app. Each file is loaded on first request.
+function Licences() {
+  const [open, setOpen] = useState<string | null>(null);
+  const [texts, setTexts] = useState<Record<string, string>>({});
+  const [error, setError] = useState<string | null>(null);
+
+  async function toggle(name: string) {
+    if (open === name) { setOpen(null); return; }
+    setOpen(name);
+    setError(null);
+    if (texts[name] !== undefined) return;
+    const res = await window.dt?.readLicence?.(name);
+    if (!res) setError("The licence files are only available in the desktop app.");
+    else if (res.ok) setTexts((t) => ({ ...t, [name]: res.text }));
+    else setError(res.error);
+  }
+
+  return (
+    <section className="section" aria-labelledby="licences-heading">
+      <h2 id="licences-heading">Licences</h2>
+      <p className="muted">posEye is free software under the GNU GPL version 3. These files are packaged with the app.</p>
+      <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
+        {LICENCE_FILES.map(([name, label]) => (
+          <Button key={name} aria-expanded={open === name} onClick={() => toggle(name)}>{label}</Button>
+        ))}
+      </div>
+      {error && <p className="muted">{error}</p>}
+      {open && texts[open] !== undefined && (
+        <pre style={{ maxHeight: 360, overflow: "auto", whiteSpace: "pre-wrap", marginTop: 14, fontSize: 12 }}>{texts[open]}</pre>
+      )}
+    </section>
   );
 }

@@ -153,6 +153,7 @@ declare global {
       saveAsset?:   (opts: { jobId: string; asset: string; defaultFilename?: string }) => Promise<{ ok: boolean; path?: string; canceled?: boolean; error?: string }>;
       pathForFile:  (file: File) => string;
       grantImports?: (paths: string[]) => Promise<{ ok: boolean; error?: string }>;
+      readLicence?: (name: string) => Promise<{ ok: true; text: string } | { ok: false; error: string }>;
       // Shell
       openExternal: (url: string) => Promise<void>;
       // Backend control
