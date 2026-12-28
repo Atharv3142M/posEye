@@ -1,32 +1,27 @@
 from __future__ import annotations
 
-import asyncio
 import json
 import logging
 import os
 import platform
-import re
 import shutil
 import threading
 import time
-import traceback
-import uuid
-from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
 import cv2
 import httpx
-from pipeline.errors import ExtractCanceledError, ExtractError, PipelineError
-from pipeline.extract import ExtractConfig, extract_frames
+from pipeline.errors import PipelineError
+from pipeline.extract import extract_frames
 from pipeline.filters import FILTER_VERSION
 from pipeline.srt import PARSER_VERSION
 
 from orchestrator import checkpoints
 from orchestrator.accuracy import GCP_GEOJSON_PATH, TimestampProvenance, parse_odm_accuracy
 from orchestrator.convert import ConvertError, convert_textured_model, extract_all_zip, validate_glb
-from orchestrator.gcp import CHECK_FILE_NAME, GCP_FILE_NAME, MANIFEST_NAME, MAX_GCP_BYTES, GcpValidation, read_manifest, validate_gcp_file, verify_frames, write_frame_manifest
+from orchestrator.gcp import CHECK_FILE_NAME, GCP_FILE_NAME, MANIFEST_NAME, GcpValidation, read_manifest, verify_frames, write_frame_manifest
 from orchestrator.geomap import TELEMETRY_FILE, flight_position
 from orchestrator.manifest import (
     MANIFEST_FILE,
@@ -41,219 +36,16 @@ from orchestrator.manifest import (
 )
 from orchestrator.engine import ProcessingEngine, engine_for_url
 from orchestrator.nodeodm import NodeODMError, TaskLost, nodeodm_url
-from orchestrator.presets import canonical_preset, detect_preset, preset_options
+from orchestrator.presets import preset_options
 from orchestrator.system import running_engine_image
+from orchestrator.job_cancellation import JobCancellation
+from orchestrator.job_events import JobEvents
+from orchestrator.job_records import JobRecords
+from orchestrator.job_worker import JobWorker
+from orchestrator.job_model import ACTIVE_STAGES, ALL_STAGES, CANCELLATION_STAGES, CHECKPOINT_VERSION, GcpSubmissionConflict, InvalidStateTransitionError, Job, JobEvent, LIFECYCLE_ORDER, ResumeConflict, Stage, TERMINAL_STAGES, VALID_TRANSITIONS  # noqa: F401 (re-exported)
+from orchestrator.job_outputs import _inspect_georeferencing, alignment_record, export_files, point_cloud_file  # noqa: F401 (re-exported)
 
 logger = logging.getLogger("orchestrator.jobs")
-
-Stage = str
-
-ACTIVE_STAGES = {
-    "queued",
-    "validating",
-    "extracting",
-    "filtering",
-    "geotagging",
-    "masking",
-    "awaiting_gcp",
-    "uploading",
-    "reconstructing",
-    "postprocessing",
-    "converting",
-}
-CANCELLATION_STAGES = {"cancellation_requested", "cancelling"}
-TERMINAL_STAGES = {"ready", "cancelled", "error", "interrupted"}
-ALL_STAGES = ACTIVE_STAGES | CANCELLATION_STAGES | TERMINAL_STAGES
-
-LIFECYCLE_ORDER = [
-    "queued",
-    "validating",
-    "extracting",
-    "filtering",
-    "geotagging",
-    "masking",
-    "awaiting_gcp",  # Opt-in pause after final frame preparation; automatic jobs skip straight past it.
-    "uploading",
-    "reconstructing",
-    "postprocessing",
-    "converting",
-    "ready",
-]
-
-# Build state transition model
-VALID_TRANSITIONS: dict[str, set[str]] = {}
-for idx, stage in enumerate(LIFECYCLE_ORDER[:-1]):
-    # Any active stage can transition forward in lifecycle or to cancellation/failure
-    VALID_TRANSITIONS[stage] = set(LIFECYCLE_ORDER[idx + 1:]) | {
-        "cancellation_requested",
-        "cancelling",
-        "cancelled",
-        "error",
-        "interrupted",
-    }
-
-VALID_TRANSITIONS["cancellation_requested"] = {"cancelling", "cancelled", "error", "interrupted"}
-VALID_TRANSITIONS["cancelling"] = {"cancelled", "error", "interrupted"}
-# Terminal states are strictly immutable
-VALID_TRANSITIONS["ready"] = set()
-VALID_TRANSITIONS["cancelled"] = set()
-VALID_TRANSITIONS["error"] = set()
-VALID_TRANSITIONS["interrupted"] = set()
-
-
-# Raise when a checkpoint of an earlier version can no longer be trusted; such projects then start again from the video.
-CHECKPOINT_VERSION = 1
-
-
-class InvalidStateTransitionError(RuntimeError):
-    pass
-
-
-class GcpSubmissionConflict(RuntimeError):
-    """The job is not (or no longer) waiting for a GCP file."""
-
-
-class ResumeConflict(RuntimeError):
-    """The project is running, finished, or has no finished step to continue from."""
-
-
-@dataclass
-class JobEvent:
-    stage: Stage
-    percent: float
-    message: str
-    ts: str = field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
-
-    def as_dict(self) -> dict[str, Any]:
-        return {"stage": self.stage, "percent": self.percent, "message": self.message, "ts": self.ts}
-
-
-@dataclass
-class Job:
-    id: str
-    video_path: Path
-    srt_path: Path | None
-    preset: str
-    generate_masks: bool
-    work_dir: Path
-    name: str = ""
-    description: str = ""
-    stage: Stage = "queued"
-    percent: float = 0
-    message: str = "Queued"
-    error: str | None = None
-    glb_path: Path | None = None
-    frames_dir: Path | None = None
-    geotagged: int = 0
-    frame_count: int = 0
-    nodeodm_uuid: str | None = None
-    nodeodm_url: str = field(default_factory=nodeodm_url)  # the engine that has, or will get, this project's task
-    canceled: bool = False
-    error_code: str | None = None
-    extract_stats: dict[str, Any] = field(default_factory=dict)
-    fps: float = 3.0
-    blur_threshold: float = 40.0
-    duration_s: float = 0.0
-    duration_seconds: float = 0.0
-    started_at: str | None = None
-    completed_at: str | None = None
-    failed_at: str | None = None
-    cancelled_at: str | None = None
-    is_georeferenced: bool = False
-    georeferencing: dict[str, Any] = field(default_factory=dict)
-    model_stats: dict[str, Any] = field(default_factory=dict)
-    capture_start: str | None = None
-    capture_end: str | None = None
-    accuracy: dict[str, Any] = field(default_factory=dict)
-    provenance: dict[str, Any] = field(default_factory=dict)
-    pause_for_gcp: bool = False
-    gcp: dict[str, Any] = field(default_factory=dict)
-    reproduces: dict[str, Any] = field(default_factory=dict)  # the project this one repeats, and the inputs it must have
-    # What finished steps left behind, with what is needed to prove it is still the same (see resume_point).
-    checkpoint: dict[str, Any] = field(default_factory=dict)
-    resumes: list[dict[str, Any]] = field(default_factory=list)
-    stage_history: list[dict[str, str]] = field(default_factory=list)
-    created_at: str = field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
-    updated_at: str = field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
-    events: list[JobEvent] = field(default_factory=list)
-    subscribers: list[asyncio.Queue] = field(default_factory=list)
-    loop: asyncio.AbstractEventLoop | None = None
-
-
-def point_cloud_file(odm: Path) -> Path | None:
-    """The full point cloud. ODM also writes many small preview tiles (entwine_pointcloud) that are LAZ files too."""
-    return next((p for p in sorted(odm.rglob("*.laz")) if "entwine_pointcloud" not in p.relative_to(odm).parts), None)
-
-
-def alignment_record(work_dir: Path, accuracy: dict[str, Any]) -> dict[str, Any]:
-    """How well the solved cameras agree with each other and with GPS, and the engine's own control-point errors.
-
-    Nothing is recomputed from images. A camera check that cannot be read is recorded as unknown, never as ok.
-    """
-    import json
-
-    from orchestrator.cameras import height_agreement
-
-    shots = next(iter(sorted((work_dir / "odm").rglob("shots.geojson"))), None)
-    try:
-        if shots is not None:
-            json.loads(shots.read_text(encoding="utf-8"))["features"]  # a file that is there but unreadable is not "no cameras"
-        heights = height_agreement(work_dir)
-    except (OSError, ValueError, KeyError, TypeError, AttributeError) as exc:  # a damaged file must not stop the record
-        heights = {"status": "unknown", "reason": f"The camera heights could not be checked: {type(exc).__name__}."}
-    return {
-        "heightAgreement": heights,
-        "controlPoints": accuracy.get("controlPoints"),
-        "checkpoints": accuracy.get("checkpoints"),
-    }
-
-
-def export_files(work_dir: Path) -> dict[str, Path]:
-    """Every file the app can export from a finished project, by its export name."""
-    odm = work_dir / "odm"
-    found = {
-        "model.glb": work_dir / "model.glb",
-        "all.zip": work_dir / "all.zip",
-        "model.laz": point_cloud_file(odm),
-        **{name: next(iter(sorted(odm.rglob(pattern))), None) for name, pattern in (
-            ("orthophoto.tif", "*orthophoto*.tif"), ("dsm.tif", "*dsm*.tif"), ("dtm.tif", "*dtm*.tif"), ("report.pdf", "*report*.pdf"))},
-    }
-    return {name: path for name, path in found.items() if path and path.is_file()}
-
-
-def _inspect_georeferencing(unpacked: Path, geotagged_frames: int) -> tuple[bool, dict[str, Any]]:
-    """Determine structured geospatial metadata from actual reconstruction outputs."""
-    coords_txt = unpacked / "odm_georeferencing" / "coords.txt"
-    proj_txt = unpacked / "odm_georeferencing" / "proj.txt"
-    geo_model = (unpacked / "odm_texturing" / "odm_textured_model_geo.obj").is_file() or any(unpacked.rglob("*_geo.obj"))
-
-    crs = None
-    if proj_txt.is_file():
-        try:
-            crs = proj_txt.read_text(encoding="utf-8", errors="replace").strip()
-        except Exception:
-            pass
-
-    has_transform = coords_txt.is_file()
-    has_geo_output = bool(geo_model or has_transform)
-    is_georef = bool(has_geo_output and (crs is not None or has_transform))
-
-    # Only what the output states: an EPSG code alone does not tell us its unit, and ODM never reports a vertical datum.
-    proj = (crs or "").lower()
-    horiz_units = "meters" if ("+units=m " in proj + " " or "utm" in proj) else ("degrees" if "+proj=longlat" in proj else None)
-    metric_scale = "approximate_consumer_gps" if (is_georef and geotagged_frames > 0) else "unreferenced"
-
-    meta = {
-        "gpsMetadataAvailable": geotagged_frames > 0,
-        "odmGeoreferencingOutputAvailable": has_geo_output,
-        "crsIdentified": crs,
-        "horizontalUnits": horiz_units,
-        "verticalDatum": None,
-        "metricScaleStatus": metric_scale,
-        "coordinateTransformAvailable": has_transform,
-        "checkpointValidationStatus": "unvalidated",
-    }
-    return is_georef, meta
 
 
 def _paused_job_problem(work_dir: Path) -> str | None:
@@ -272,7 +64,7 @@ def _paused_job_problem(work_dir: Path) -> str | None:
     return None
 
 
-class JobStore:
+class JobStore(JobRecords, JobCancellation, JobEvents, JobWorker):
     def __init__(self, root: Path, app_version: str | None = None, *, readonly: bool = False):
         self.root = root
         self.app_version = app_version
@@ -398,94 +190,6 @@ class JobStore:
                 self.persist(job)
             self.jobs[job_id] = job
 
-    def is_worker_running(self, job_id: str) -> bool:
-        with self.lock:
-            worker = self._workers.get(job_id)
-            return bool(worker and worker.is_alive())
-
-    def create(
-        self,
-        video_path: Path,
-        srt_path: Path | None = None,
-        preset: str | None = None,
-        generate_masks: bool = False,
-        loop: asyncio.AbstractEventLoop | None = None,
-        *,
-        name: str = "",
-        description: str = "",
-        fps: float = 3.0,
-        blur_threshold: float = 40.0,
-        capture_start: str | None = None,
-        capture_end: str | None = None,
-        pause_for_gcp: bool = False,
-        reproduces: dict[str, Any] | None = None,
-        capture_check: dict[str, Any] | None = None,
-    ) -> Job:
-        job_id = uuid.uuid4().hex[:12]
-        job = Job(
-            id=job_id,
-            video_path=video_path,
-            srt_path=srt_path,
-            preset=canonical_preset(preset or detect_preset()),
-            generate_masks=generate_masks,
-            work_dir=self.root / job_id,
-            name=name or video_path.stem,
-            description=description,
-            loop=loop,
-            fps=fps,
-            blur_threshold=blur_threshold,
-            capture_start=capture_start,
-            capture_end=capture_end,
-            pause_for_gcp=pause_for_gcp,
-            reproduces=reproduces or {},
-        )
-        job.work_dir.mkdir(parents=True, exist_ok=True)
-        with self.lock:
-            self.jobs[job_id] = job
-        job.stage_history.append({"stage": "queued", "at": job.created_at})
-        self._emit(job, "queued", 0, "Queued")
-        self._record(job, recordedBy="run", settings=self._settings(job), software=self._software(),
-                     **({"captureCheck": capture_check} if capture_check else {}))
-        return job
-
-    def _software(self) -> dict[str, Any]:
-        return {
-            "poseye": self.app_version, "python": platform.python_version(), "opencv": cv2.__version__, "ffmpeg": None,
-            "platform": platform.platform(), "telemetryParser": PARSER_VERSION, "frameFilter": FILTER_VERSION,
-        }
-
-    @staticmethod
-    def _extract_config(job: Job) -> ExtractConfig:
-        return ExtractConfig(
-            video_path=job.video_path,
-            output_dir=job.work_dir / "extract",
-            srt_path=job.srt_path,
-            generate_masks=job.generate_masks,
-            fps=job.fps,
-            blur_threshold=job.blur_threshold,
-        )
-
-    def _settings(self, job: Job) -> dict[str, Any]:
-        config = self._extract_config(job)
-        return {
-            "preset": job.preset, "fps": config.fps, "blurThreshold": config.blur_threshold, "masks": config.generate_masks,
-            "minMovement": config.min_movement, "minRetainedFrames": config.min_retained_frames, "jpegQuality": config.jpeg_quality,
-            "pauseForGcp": job.pause_for_gcp,
-        }
-
-    def _manifest_of_older_project(self, job: Job) -> dict[str, Any]:
-        """Only what job.json holds. Hashing the inputs now would not prove they are the files used then."""
-        unknown = {"bytes": None, "sha256": None}
-        return {
-            "recordedBy": "earlier version",
-            "inputs": {
-                "video": {"fileName": job.video_path.name, **unknown},
-                "telemetry": {"fileName": job.srt_path.name, **unknown} if job.srt_path else None,
-            },
-            "settings": {**self._settings(job), "minMovement": None, "minRetainedFrames": None, "jpegQuality": None},
-            "software": {"poseye": None},
-        }
-
     def save_manifest(self, job: Job, **sections: Any) -> dict[str, Any]:
         """Bring the project's manifest up to date and return it. Raises ManifestError or OSError and then changes nothing."""
         path = job.work_dir / MANIFEST_FILE
@@ -523,21 +227,6 @@ class JobStore:
                 write_project_manifest(path, manifest)
             return manifest
 
-    def _record(self, job: Job, **sections: Any) -> None:
-        """save_manifest for a running job: a manifest problem must not cost the user hours of processing."""
-        try:
-            self.save_manifest(job, **sections)
-        except Exception as exc:
-            logger.error("Could not update the manifest of job %s: %s", job.id, exc)
-
-    def get(self, job_id: str) -> Job | None:
-        with self.lock:
-            return self.jobs.get(job_id)
-
-    def list(self) -> list[Job]:
-        with self.lock:
-            return sorted(self.jobs.values(), key=lambda j: j.created_at, reverse=True)
-
     def cancel(self, job: Job) -> None:
         with self.lock:
             if job.stage in TERMINAL_STAGES:
@@ -558,49 +247,6 @@ class JobStore:
         else:
             self._emit(job, "cancelled", job.percent, "Canceled by operator")
 
-    def delete(self, job: Job) -> bool:
-        """Remove a finished project. True when the engine is still stopping its task (it will be retried)."""
-        with self._deletion_lock:
-            if job.stage not in TERMINAL_STAGES or self.is_worker_running(job.id):
-                raise RuntimeError(
-                    f"Cannot delete active job '{job.id}' in stage '{job.stage}'. Cancel it first and wait for worker termination."
-                )
-
-            with self.lock:
-                self.jobs.pop(job.id, None)
-
-            engine_stopping = False
-            if job.nodeodm_uuid and job.stage != "ready":
-                # Otherwise the engine keeps computing for it, and the next project waits behind that.
-                # Recorded first, so a cancel that fails (engine offline) is retried after the folder is gone.
-                self._remember_cancel(job.nodeodm_url, job.nodeodm_uuid)
-                engine_stopping = not self._try_cancel(job.nodeodm_url, job.nodeodm_uuid)
-                if engine_stopping:
-                    self._start_cancel_retry()
-
-            # Safe cleanup of workspace
-            shutil.rmtree(job.work_dir, ignore_errors=True)
-            return engine_stopping
-
-    # Engine tasks of deleted projects whose cancel did not reach the engine. Kept on disk so a restart retries them.
-    def _pending_cancels(self) -> list[dict[str, str]]:
-        try:
-            return json.loads(self._pending_cancel_path.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            return []
-
-    def _save_pending_cancels(self, items: list[dict[str, str]]) -> None:
-        tmp = self._pending_cancel_path.with_suffix(".json.tmp")
-        tmp.write_text(json.dumps(items), encoding="utf-8")
-        os.replace(tmp, self._pending_cancel_path)
-
-    def _remember_cancel(self, url: str, uuid_task: str) -> None:
-        with self._cancel_lock:
-            items = self._pending_cancels()
-            if not any(i["uuid"] == uuid_task for i in items):
-                items.append({"url": url, "uuid": uuid_task})
-                self._save_pending_cancels(items)
-
     @staticmethod
     def _try_cancel(url: str, uuid_task: str) -> bool:
         """True when the engine no longer runs this task. A short timeout: the operator is waiting on the delete."""
@@ -615,184 +261,22 @@ class JobStore:
             return True
         return client.cancel(uuid_task)
 
-    def retry_pending_cancels(self) -> int:
-        """Retry the engine cancels that were left behind. Returns how many are still pending."""
-        items = self._pending_cancels()
-        done = [i for i in items if self._try_cancel(i["url"], i["uuid"])]
-        with self._cancel_lock:
-            current = self._pending_cancels()
-            left = [i for i in current if i not in done]
-            if len(left) != len(current):
-                self._save_pending_cancels(left)
-        return len(left)
-
-    def _start_cancel_retry(self) -> None:
-        """Retry in the background with growing pauses, until every pending cancel has reached the engine."""
-        with self.lock:
-            if self._cancel_retry_running or not self._pending_cancels():
-                return
-            self._cancel_retry_running = True
-
-        def run() -> None:
-            delay = 30.0
-            try:
-                while self.retry_pending_cancels():
-                    time.sleep(delay)
-                    delay = min(delay * 2, 600.0)
-            finally:
-                with self.lock:
-                    self._cancel_retry_running = False
-
-        threading.Thread(target=run, name="engine-cancel-retry", daemon=True).start()
-
-    def subscribe(self, job: Job) -> asyncio.Queue:
-        q: asyncio.Queue = asyncio.Queue()
-        with self.lock:
-            job.subscribers.append(q)
-            recent_events = list(job.events[-40:])
-        for event in recent_events:
-            q.put_nowait(event)
-        return q
-
-    def unsubscribe(self, job: Job, q: asyncio.Queue) -> None:
-        with self.lock:
-            if q in job.subscribers:
-                job.subscribers.remove(q)
-
-    def persist(self, job: Job) -> None:
-        """Atomic metadata persistence protecting against incomplete writes."""
-        odm_dir = job.work_dir / "odm"
-        payload = {
-            "id": job.id,
-            "name": job.name,
-            "description": job.description,
-            "videoPath": str(job.video_path),
-            "srtPath": str(job.srt_path) if job.srt_path else None,
-            "preset": job.preset,
-            "generateMasks": job.generate_masks,
-            "stage": job.stage,
-            "percent": job.percent,
-            "message": job.message,
-            "error": job.error,
-            "errorCode": job.error_code,
-            "geotagged": job.geotagged,
-            "frameCount": job.frame_count,
-            "isGeoreferenced": job.is_georeferenced,
-            "georeferencing": job.georeferencing,
-            "modelStats": job.model_stats,
-            "captureStart": job.capture_start,
-            "captureEnd": job.capture_end,
-            "accuracy": job.accuracy,
-            "provenance": job.provenance,
-            "pauseForGcp": job.pause_for_gcp,
-            "gcp": job.gcp,
-            "reproduces": job.reproduces,
-            "checkpoint": job.checkpoint,
-            "resumes": job.resumes,
-            "stageHistory": job.stage_history,
-            "nodeodmUuid": job.nodeodm_uuid,
-            "nodeodmUrl": job.nodeodm_url,
-            "createdAt": job.created_at,
-            "updatedAt": job.updated_at,
-            "extract": job.extract_stats,
-            "fps": job.fps,
-            "blurThreshold": job.blur_threshold,
-            "durationS": job.duration_s,
-            "durationSeconds": job.duration_seconds,
-            "startedAt": job.started_at,
-            "completedAt": job.completed_at,
-            "failedAt": job.failed_at,
-            "cancelledAt": job.cancelled_at,
-            "hasModel": bool(job.glb_path and job.glb_path.is_file()),
-            "assets": {
-                "glb": (job.work_dir / "model.glb").is_file(),
-                "laz": point_cloud_file(odm_dir) is not None,
-                "orthophoto": odm_dir.exists() and any(odm_dir.rglob("*orthophoto*.tif")),
-                "dsm": odm_dir.exists() and any(odm_dir.rglob("*dsm*.tif")),
-                "dtm": odm_dir.exists() and any(odm_dir.rglob("*dtm*.tif")),
-                "report": odm_dir.exists() and any(odm_dir.rglob("*report*.pdf")),
-            },
+    def _software(self) -> dict[str, Any]:
+        return {
+            "poseye": self.app_version, "python": platform.python_version(), "opencv": cv2.__version__, "ffmpeg": None,
+            "platform": platform.platform(), "telemetryParser": PARSER_VERSION, "frameFilter": FILTER_VERSION,
         }
 
-        tmp_file = job.work_dir / "job.json.tmp"
-        final_file = job.work_dir / "job.json"
-        try:
-            with open(tmp_file, "w", encoding="utf-8") as f:
-                json.dump(payload, f, indent=2)
-                f.flush()
-                os.fsync(f.fileno())
-            os.replace(tmp_file, final_file)
-        except Exception as exc:
-            logger.error("Failed to persist job %s metadata: %s", job.id, exc)
-
-    def _emit(self, job: Job, stage: Stage, percent: float, message: str) -> None:
-        with self.lock:
-            current_stage = job.stage
-
-            # Rule 1: Terminal stages are immutable. Reject any transition out of a terminal stage.
-            if current_stage in TERMINAL_STAGES:
-                logger.warning(
-                    "Rejected invalid state transition for job %s: cannot transition from terminal stage '%s' to '%s'",
-                    job.id,
-                    current_stage,
-                    stage,
-                )
-                return
-
-            # Rule 2: Validate state transitions
-            if stage != current_stage:
-                allowed = VALID_TRANSITIONS.get(current_stage, set())
-                if stage not in allowed:
-                    logger.warning(
-                        "Rejected invalid state transition for job %s: '%s' -> '%s'",
-                        job.id,
-                        current_stage,
-                        stage,
-                    )
-                    return
-
-            # Rule 3: Enforce monotonic progress (percent never regresses)
-            if stage not in TERMINAL_STAGES and stage not in CANCELLATION_STAGES:
-                percent = max(job.percent, percent)
-
-            # Rule 4: Duplicate suppression
-            if job.events:
-                last = job.events[-1]
-                if last.stage == stage and abs(last.percent - percent) < 0.1 and last.message == message:
-                    return
-
-            event = JobEvent(stage, percent, message)
-            if stage != current_stage:
-                job.stage_history.append({"stage": stage, "at": event.ts})
-            job.stage = stage
-            job.percent = percent
-            job.message = message
-            job.updated_at = event.ts
-            job.events.append(event)
-            self.persist(job)
-
-            subscribers = list(job.subscribers)
-            loop = job.loop
-
-        if loop and subscribers:
-            for q in subscribers:
-                loop.call_soon_threadsafe(q.put_nowait, event)
+    def _made_with(self, job: Job) -> dict[str, Any]:
+        """Everything besides the input files that decides what the prepared frames look like."""
+        return {"settings": self._settings(job), "telemetryParser": PARSER_VERSION, "frameFilter": FILTER_VERSION}
 
     @staticmethod
-    def _enrich_error(exc: Exception, error_code: str | None) -> str:
-        msg = str(exc)
-        if error_code == "NOT_ENOUGH_FRAMES":
-            msg += " Try lowering the blur threshold in Settings or use a longer video clip."
-        elif isinstance(exc, NodeODMError):
-            lower = msg.lower()
-            if re.search(r"\b(memory|ram|oom|exit code 137)\b", lower):
-                msg += " NodeODM ran out of memory. Try a lower quality preset."
-            elif re.search(r"connection (refused|failed)|did not respond", lower):
-                msg += " Check that Docker is running, then try again."
-        return msg
-
-    def run_job(self, job: Job) -> None:
-        self._run_worker(job, self._extract_and_continue)
+    def _engine_options(job: Job) -> list[dict[str, str]]:
+        # ODM works out how well the model fits the control points, and lists the cameras that checkpoints are measured with,
+        # only when it also makes its report.
+        with_points = job.gcp.get("status") == "submitted"
+        return [o for o in preset_options(job.preset) if not (with_points and o["name"] == "skip-report")]
 
     def resume_point(self, job: Job) -> str | None:
         """The step a stopped project can continue from, judged without reading large files; the worker verifies it."""
@@ -811,42 +295,6 @@ class JobStore:
         if job.nodeodm_uuid and job.stage != "cancelled" and saved.get("engineOptions") == self._engine_options(job):
             return "engine"
         return "frames"
-
-    @staticmethod
-    def _engine_options(job: Job) -> list[dict[str, str]]:
-        # ODM works out how well the model fits the control points, and lists the cameras that checkpoints are measured with,
-        # only when it also makes its report.
-        with_points = job.gcp.get("status") == "submitted"
-        return [o for o in preset_options(job.preset) if not (with_points and o["name"] == "skip-report")]
-
-    def _made_with(self, job: Job) -> dict[str, Any]:
-        """Everything besides the input files that decides what the prepared frames look like."""
-        return {"settings": self._settings(job), "telemetryParser": PARSER_VERSION, "frameFilter": FILTER_VERSION}
-
-    def claim_resume(self, job: Job) -> None:
-        """Put a stopped project back in the line, exactly once. The caller must start run_resumed in a worker."""
-        with self.lock:
-            worker = self._workers.get(job.id)
-        if worker and job.stage in TERMINAL_STAGES:
-            worker.join(5)  # it reports the end before it has written the last records
-        with self._deletion_lock:
-            point = self.resume_point(job)
-            if self.get(job.id) is not job or self.is_worker_running(job.id) or point is None:
-                raise ResumeConflict("This project cannot be resumed. Start it again from the video.")
-            now = datetime.now(timezone.utc).isoformat()
-            job.resumes.append({"at": now, "from": point, "poseye": self.app_version})
-            job.canceled = False
-            job.error = job.error_code = None
-            job.started_at = job.failed_at = job.cancelled_at = job.completed_at = None
-            job.duration_s = job.duration_seconds = 0.0
-            with self.lock:
-                # The only way out of a terminal stage: a deliberate request, never a late worker event.
-                job.stage, job.percent = "queued", 0
-                job.stage_history.append({"stage": "queued", "at": now})
-            self._emit(job, "queued", 0, "Resuming")
-
-    def run_resumed(self, job: Job) -> None:
-        self._run_worker(job, self._extract_and_continue if job.resumes[-1]["from"] == "queue" else self._continue_from_checkpoint)
 
     def _continue_from_checkpoint(self, job: Job, _start: float) -> None:
         """Continue from the latest step whose result is proven unchanged. Never falls back to the video by itself."""
@@ -911,21 +359,6 @@ class JobStore:
             self._pause_for_gcp(job, _start)
             return
         self._reconstruct(job, _start, extra)
-
-    @staticmethod
-    def _engine_files(job: Job) -> list[Path]:
-        """What the engine gets besides the frames: the control points, if any. Never the checkpoints."""
-        return [job.work_dir / GCP_FILE_NAME] if job.gcp.get("status") == "submitted" and job.gcp.get("pointCount") else []
-
-    def resume_with_gcp(self, job: Job) -> None:
-        """Submit the staged frames plus the accepted gcp_list.txt. Never re-extracts."""
-        self._run_worker(job, self._submit_staged_with_gcp)
-
-    def _finish_cancel(self, job: Job, start: float, message: str) -> None:
-        job.duration_s = round(time.monotonic() - start, 2)
-        job.duration_seconds = job.duration_s
-        job.cancelled_at = datetime.now(timezone.utc).isoformat()
-        self._emit(job, "cancelled", job.percent, message)
 
     def _extract_and_continue(self, job: Job, _start: float) -> None:
         if job.canceled:
@@ -1004,42 +437,6 @@ class JobStore:
             return
 
         self._reconstruct(job, _start, [])
-
-    def _pause_for_gcp(self, job: Job, _start: float) -> None:
-        job.gcp = {"status": "awaiting", "framesDir": str(job.frames_dir), "frameCount": job.frame_count}
-        if job.canceled:
-            self._finish_cancel(job, _start, "Canceled while staging frames for GCPs")
-            return
-        self._emit(
-            job,
-            "awaiting_gcp",
-            36.0,
-            f"Paused: {job.frame_count} frames ready. Mark the surveyed points on them, then submit the points to continue.",
-        )
-
-    def _submit_staged_with_gcp(self, job: Job, _start: float) -> None:
-        if job.canceled:
-            self._finish_cancel(job, _start, "Canceled before GCP submission")
-            return
-        job.frames_dir = job.work_dir / "extract" / "frames"
-        self._reconstruct(job, _start, self._engine_files(job))
-
-    @staticmethod
-    def _take_points(job: Job, path: Path, manifest: dict[str, Any], role: str) -> tuple[GcpValidation, Path | None]:
-        """Copy an operator's file into the project and validate the copy, so the bytes checked are the bytes used."""
-        what = "GCP file" if role == "control" else "Checkpoint file"
-        if path.suffix.lower() != ".txt":
-            return GcpValidation(errors=[f"{what} must be a .txt file."]), None
-        if not path.is_file():
-            return GcpValidation(errors=[f"{what} not found: {path}"]), None
-        if path.stat().st_size > MAX_GCP_BYTES:
-            return GcpValidation(errors=[f"{what} is larger than {MAX_GCP_BYTES // 1024} KiB."]), None
-        candidate = job.work_dir / f"{role}_candidate.txt"
-        try:
-            shutil.copyfile(path, candidate)
-        except OSError as exc:
-            return GcpValidation(errors=[f"Cannot read {what}: {exc}"]), None
-        return validate_gcp_file(candidate, manifest, role), candidate
 
     def submit_gcp(self, job: Job, gcp_path: Path | None, check_path: Path | None = None) -> GcpValidation:
         """Validate an operator's control points and checkpoints for a paused job and claim it for submission exactly once.
@@ -1180,30 +577,6 @@ class JobStore:
             self.persist(job)
         self._finish_model(job, _start)
 
-    @staticmethod
-    def _check_accuracy(job: Job, unpacked: Path) -> dict[str, Any]:
-        """Compare the finished reconstruction with the checkpoints. A failure is reported and never costs the user the model."""
-        try:
-            manifest, problem = read_manifest(job.work_dir / "extract" / MANIFEST_NAME)
-            if manifest is None:
-                raise checkpoints.CheckpointError(f"The marks cannot be used: {problem}.")
-            points = {}
-            for role, name, record in (("checkpoint", CHECK_FILE_NAME, job.gcp["check"]), ("control", GCP_FILE_NAME, job.gcp)):
-                if role == "control" and not record.get("pointCount"):
-                    continue
-                found = validate_gcp_file(job.work_dir / name, manifest, role)
-                if not found.ok or found.summary["sha256"] != record["sha256"]:
-                    raise checkpoints.CheckpointError(f"{name} is missing or has changed since it was submitted.")
-                points[role] = (record["crsHeader"], found.points)
-            sizes = {f["name"]: (f["width"], f["height"]) for f in manifest["files"]}
-            return checkpoints.compare(unpacked, sizes, *points["checkpoint"], *points.get("control", ()))
-        except Exception as exc:
-            if not isinstance(exc, checkpoints.CheckpointError):
-                logger.exception("The checkpoints of job %s could not be compared", job.id)
-            reason = str(exc) if isinstance(exc, checkpoints.CheckpointError) else "The comparison failed. The log has the details."
-            return {"checkpoints": None, "checkpointValidation": "failed", "checkpointReport": {
-                "submitted": job.gcp["check"]["pointCount"], "points": [], "warnings": [], "problem": reason}}
-
     def _finish_model(self, job: Job, _start: float) -> None:
         self._emit(job, "postprocessing", 88.0, "Unpacking NodeODM outputs safely")
         shutil.rmtree(job.work_dir / "odm", ignore_errors=True)  # files of an earlier attempt must not mix with these
@@ -1284,69 +657,3 @@ class JobStore:
             "name": info.get("engine"), "engineVersion": info.get("engineVersion"), "nodeVersion": info.get("version"),
             "image": running_engine_image(job.nodeodm_url), "requestedOptions": options, "acceptedOptions": accepted,
         })
-
-    def _run_worker(self, job: Job, body) -> None:
-        with self.lock:
-            if job.id in self._workers and self._workers[job.id].is_alive():
-                raise RuntimeError(f"A worker is already running for job {job.id}")
-            self._workers[job.id] = threading.current_thread()
-
-        _start = time.monotonic()
-        try:
-            with self.lock:
-                self._line.append(job.id)
-            try:
-                while ahead := self._line.index(job.id):
-                    self._emit(job, job.stage, job.percent, f"Waiting for {ahead} other project{'s' if ahead > 1 else ''} to finish")
-                    if job.canceled:
-                        self._finish_cancel(job, _start, "Canceled before processing began")
-                        return
-                    time.sleep(0.25)
-                _start = time.monotonic()
-                if not job.started_at:
-                    job.started_at = datetime.now(timezone.utc).isoformat()
-                    self.persist(job)
-                body(job, _start)
-            finally:
-                with self.lock:
-                    self._line.remove(job.id)
-        except (ExtractCanceledError, ) as exc:
-            job.duration_s = round(time.monotonic() - _start, 2)
-            job.duration_seconds = job.duration_s
-            job.cancelled_at = datetime.now(timezone.utc).isoformat()
-            self._emit(job, "cancelled", job.percent, "Job canceled by operator")
-        except (ExtractError, PipelineError, NodeODMError, ConvertError) as exc:
-            job.duration_s = round(time.monotonic() - _start, 2)
-            job.duration_seconds = job.duration_s
-            if job.canceled:
-                job.cancelled_at = datetime.now(timezone.utc).isoformat()
-                self._emit(job, "cancelled", job.percent, "Job canceled by operator")
-                return
-            error_code = getattr(exc, "code", None) or "NODEODM_FAILED"
-            job.error = self._enrich_error(exc, error_code)
-            job.error_code = error_code
-            job.failed_at = datetime.now(timezone.utc).isoformat()
-            self._emit(job, "error", job.percent, job.error)
-        except Exception as exc:
-            job.duration_s = round(time.monotonic() - _start, 2)
-            job.duration_seconds = job.duration_s
-            if job.canceled:
-                job.cancelled_at = datetime.now(timezone.utc).isoformat()
-                self._emit(job, "cancelled", job.percent, "Job canceled by operator")
-                return
-            job.error = str(exc)
-            job.error_code = "UNKNOWN"
-            job.failed_at = datetime.now(timezone.utc).isoformat()
-            (job.work_dir / "error.txt").write_text(traceback.format_exc(), encoding="utf-8")
-            self._emit(job, "error", job.percent, str(exc))
-        finally:
-            with self.lock:
-                self._workers.pop(job.id, None)
-                if job.canceled and job.stage not in TERMINAL_STAGES:
-                    job.stage = "cancelled"
-                    job.message = "Job canceled"
-                    job.stage_history.append({"stage": "cancelled", "at": datetime.now(timezone.utc).isoformat()})
-                    if not job.cancelled_at:
-                        job.cancelled_at = datetime.now(timezone.utc).isoformat()
-                    self.persist(job)
-            self._record(job)
