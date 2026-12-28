@@ -192,8 +192,9 @@ async function checkResume({ launch, ffmpeg, folder, until, enginePort = 3000 })
       `(() => { const l = [...document.querySelectorAll(".inspector label")].find((x) => x.innerText.startsWith("Surface heights")); l?.click(); return Boolean(l); })()`));
     await until("heights on the map", 30000, () => app.evaluate(
       `[...document.querySelectorAll(".leaflet-tile-loaded")].some((t) => t.src.includes("/map/heights/dsm") && t.naturalWidth === 256) && Boolean(document.querySelector(".legend"))`));
-    const { profile } = await api("POST", `/jobs/${a.id}/map/measure`, { type: "line", points: [[649186.05, 5318237.05], [649188.05, 5318237.05]] });
-    assert.ok(profile.dsm.length === 21 && profile.dsm.every((z) => z === 512.5), JSON.stringify(profile));
+    // The stand-in's cameras do not agree with their GPS altitude, so the project withholds every metric value.
+    const refusedLine = await api("POST", `/jobs/${a.id}/map/measure`, { type: "line", points: [[649186.05, 5318237.05], [649188.05, 5318237.05]] }).then(() => "", (e) => String(e));
+    assert.match(refusedLine, /409.*withheld/, `a distance the project cannot back up must be withheld, got: ${refusedLine}`);
     console.log("the map shows the heights, and none where the file is empty");
     const press = (label) => app.evaluate(
       `(() => { const b = [...document.querySelectorAll("button")].find((x) => x.innerText === ${JSON.stringify(label)} && !x.disabled); b?.click(); return Boolean(b); })()`);
@@ -203,14 +204,14 @@ async function checkResume({ launch, ffmpeg, folder, until, enginePort = 3000 })
     for (const [x, y] of [[-40, -40], [40, -40], [40, 40], [-40, 40]]) await click(x, y);
     await until("the area kept with the project", 20000, async () => (await press("Done"), (await api("GET", `/jobs/${a.id}/map/annotations`)).length === 1));
     const [area] = await api("GET", `/jobs/${a.id}/map/annotations`);
-    assert.ok(area.points.length === 4 && area.measured.areaM2 > 0, JSON.stringify(area));
-    const { measured } = await api("POST", `/jobs/${a.id}/map/measure`, { type: "area", points: [[649186, 5318235], [649190, 5318235], [649190, 5318238], [649186, 5318238]] });
-    assert.ok(measured.areaM2 === 12 && Math.abs(measured.dsm.areaM2 - 12) < 1e-9, JSON.stringify(measured));
+    assert.ok(area.points.length === 4 && area.withheld?.includes("area") && Object.keys(area.measured).length === 0, JSON.stringify(area));
+    const refusedArea = await api("POST", `/jobs/${a.id}/map/measure`, { type: "area", points: [[649186, 5318235], [649190, 5318235], [649190, 5318238], [649186, 5318238]] }).then(() => "", (e) => String(e));
+    assert.match(refusedArea, /409.*withheld/, `an area the project cannot back up must be withheld, got: ${refusedArea}`);
     await until("the area in the list", 20000, () => app.evaluate(`document.querySelector(".drawings")?.innerText.includes("Area 1")`));
     const head = await app.evaluate(`(async () => { const { apiBase, apiToken } = await window.dt.env();
       const r = await fetch(apiBase + "/jobs/${a.id}/assets/measurements.gpkg", { headers: { Authorization: "Bearer " + apiToken } }); return (await r.text()).slice(0, 15); })()`);
     assert.equal(head, "SQLite format 3", "the packaged service can write a GeoPackage");
-    console.log("an area drawn on the map was measured, kept and exported");
+    console.log("an area drawn on the map was kept without its numbers, which this project withholds, and exported");
     assert.ok(await press("Next"), "a frame can be selected on the map");
     assert.ok(await press("3D"));
     await until("the selected frame beside the 3D model", 60000, () => app.evaluate(
