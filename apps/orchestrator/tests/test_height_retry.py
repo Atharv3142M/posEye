@@ -93,3 +93,20 @@ def test_job_offers_retry_only_when_heights_warn(tmp_path: Path, monkeypatch):
     job.stage = "reconstructing"
     monkeypatch.setattr(main_module, "height_agreement", lambda work_dir: {"status": "warn", "spreadM": 1.8})
     assert client.get(f"/jobs/{job.id}").json()["heightRetryAvailable"] is False
+
+
+def test_second_retry_refused_while_one_is_active(tmp_path: Path, monkeypatch):
+    client = TestClient(app)
+    parent = store.create(_video(tmp_path))
+    parent.stage = "ready"
+    monkeypatch.setattr(main_module, "height_agreement", lambda work_dir: {"status": "warn", "spreadM": 1.8})
+    monkeypatch.setattr(store, "run_job", lambda job: None)
+    first = client.post(f"/jobs/{parent.id}/retry-heights")
+    assert first.status_code == 200
+    second = client.post(f"/jobs/{parent.id}/retry-heights")
+    assert second.status_code == 409
+    assert "already exists" in second.json()["detail"]
+    child = store.get(first.json()["id"])
+    child.stage = "cancelled"
+    third = client.post(f"/jobs/{parent.id}/retry-heights")
+    assert third.status_code == 200  # a cancelled retry does not block a new one

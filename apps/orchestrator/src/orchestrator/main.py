@@ -932,6 +932,9 @@ async def retry_heights(job_id: str) -> JobOut:
         heights = None
     if not heights or heights.get("status") != "warn":
         raise HTTPException(409, "The camera heights agree with GPS, so there is nothing to retry.")
+    # One retry at a time: a second click or request must not start a second linked project.
+    if any(j.height_retry_of == job.id and j.stage not in ("error", "cancelled", "interrupted") for j in store.jobs.values()):
+        raise HTTPException(409, "A GPS-accuracy retry of this project already exists.")
     return _start_job(
         CreateJob(
             videoPath=str(job.video_path), srtPath=str(job.srt_path) if job.srt_path else None, preset=job.preset,
