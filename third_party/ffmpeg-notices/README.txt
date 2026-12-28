@@ -17,12 +17,13 @@ Configuration  ffmpeg-buildconf.txt in this folder. The release build writes it 
 
 Source
 ------
-The FFmpeg source for this build is FFmpeg at commit 74e4393595:
+The FFmpeg source for this build is FFmpeg at commit 74e4393595, the commit linked from
+THIRD_PARTY_NOTICES.md:
 https://github.com/FFmpeg/FFmpeg/commit/74e4393595
 
-The corresponding source for each release is attached to that release, beside the installer,
-as the FFmpeg source archive named in the release notes. Its SHA-256 is listed in the release's
-SHA256SUMS.txt. You can also ask for the source by writing to the posEye project.
+The FFmpeg project publishes its release source at https://ffmpeg.org/releases/ and the gyan.dev
+build pages at https://www.gyan.dev/ffmpeg/builds/. The build's own configuration is in
+ffmpeg-buildconf.txt in this folder.
 
 Libraries enabled in this build
 -------------------------------

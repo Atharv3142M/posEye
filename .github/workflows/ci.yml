@@ -214,6 +214,8 @@ jobs:
           $first = Join-Path $env:RUNNER_TEMP ("first-" + $env:INSTALLER_NAME)
           Copy-Item "release\$env:INSTALLER_NAME" $first
           $h1 = (Get-FileHash -Path $first -Algorithm SHA256).Hash
+          $firstApp = Join-Path $env:RUNNER_TEMP "first-win-unpacked"
+          Copy-Item "release\win-unpacked" $firstApp -Recurse
           npm run dist
           if ($LASTEXITCODE -ne 0) { throw "Second installer build failed" }
           $h2 = (Get-FileHash -Path "release\$env:INSTALLER_NAME" -Algorithm SHA256).Hash
@@ -222,6 +224,40 @@ jobs:
           Write-Host $line
           New-Item -ItemType Directory -Force -Path (Join-Path $root "sbom") | Out-Null
           $line | Set-Content -Path (Join-Path $root "sbom\repeat-build.txt") -Encoding utf8
+
+          # Compare the unpacked app files of the two builds, so the differing files are named in the log.
+          $secondApp = "release\win-unpacked"
+          $a = @{}; Get-ChildItem -Path $firstApp -Recurse -File | ForEach-Object { $a[$_.FullName.Substring($firstApp.Length)] = (Get-FileHash $_.FullName -Algorithm SHA256).Hash }
+          $b = @{}; Get-ChildItem -Path $secondApp -Recurse -File | ForEach-Object { $b[$_.FullName.Substring((Resolve-Path $secondApp).Path.Length)] = (Get-FileHash $_.FullName -Algorithm SHA256).Hash }
+          $diff = @()
+          foreach ($k in ($a.Keys + $b.Keys | Sort-Object -Unique)) {
+            if (-not $a.ContainsKey($k)) { $diff += "only in second build: $k" }
+            elseif (-not $b.ContainsKey($k)) { $diff += "only in first build: $k" }
+            elseif ($a[$k] -ne $b[$k]) { $diff += "differs: $k" }
+          }
+          $diff | Set-Content -Path (Join-Path $root "sbom\repeat-build-diff.txt") -Encoding utf8
+          Write-Host ("Differing unpacked files: " + $diff.Count)
+          $diff | Select-Object -First 40 | ForEach-Object { Write-Host $_ }
+
+      - name: Log FFmpeg source availability (report only)
+        # Records whether the official FFmpeg 9.1 archive and its signature can be fetched from CI,
+        # and the archive's SHA-256. Nothing is pinned or verified here: the release key fingerprint
+        # must come from a trusted source first.
+        run: |
+          New-Item -ItemType Directory -Force -Path sbom | Out-Null
+          $out = "sbom\ffmpeg-source-probe.txt"
+          foreach ($u in @("https://ffmpeg.org/releases/ffmpeg-9.1.tar.xz", "https://ffmpeg.org/releases/ffmpeg-9.1.tar.xz.asc")) {
+            try {
+              $f = Join-Path $env:RUNNER_TEMP ([System.IO.Path]::GetFileName($u))
+              Invoke-WebRequest -Uri $u -OutFile $f -UseBasicParsing
+              $sha = (Get-FileHash -Path $f -Algorithm SHA256).Hash
+              "OK $u sha256=$sha bytes=$((Get-Item $f).Length)" | Add-Content -Path $out -Encoding utf8
+            } catch {
+              "FAILED $u : $($_.Exception.Message)" | Add-Content -Path $out -Encoding utf8
+            }
+          }
+          if (-not (Test-Path $out)) { "no output" | Set-Content -Path $out -Encoding utf8 }
+          Get-Content $out
 
       - name: Verify FFmpeg notices and source offer are packaged
         working-directory: apps/desktop
@@ -261,4 +297,6 @@ jobs:
             sbom/sbom-python.cdx.json
             sbom/ffmpeg-buildconf.txt
             sbom/repeat-build.txt
+            sbom/repeat-build-diff.txt
+            sbom/ffmpeg-source-probe.txt
           if-no-files-found: error
