@@ -59,20 +59,44 @@ function isGpuLaunchError(err) {
   return /gpu|nvidia|runtime|could not select device|device driver/i.test(msg);
 }
 
+/**
+ * RepoDigests entries look like "opendronemap/nodeodm@sha256:...". True only when one of them
+ * names the pinned digest for this image. An image without a registry digest (built locally,
+ * or loaded from a tar) does not match, and neither does one whose tag was moved to other content.
+ */
+function repoDigestsMatch(repoDigests, image) {
+  const digest = IMAGE_DIGESTS[image];
+  if (!digest || !Array.isArray(repoDigests)) return false;
+  const repo = image.slice(0, image.lastIndexOf(":"));
+  return repoDigests.some((d) => typeof d === "string" && (d === `${repo}@${digest}` || d.endsWith(`/${repo}@${digest}`)));
+}
+
 function containerMatchesTarget(container, { targetImage, gpu }) {
   if (!container || container.status !== "running") return false;
   const img = container.image || container.configImage || "";
   if (img !== targetImage || container.publicPort) return false;
+  // Production inspection always sets repoDigests; when a caller did not inspect digests, the check is skipped.
+  if (container.repoDigests !== undefined && !repoDigestsMatch(container.repoDigests, targetImage)) return false;
   return gpu ? Boolean(container.hasGpu) : !container.hasGpu;
 }
 
+/** True when the image is present and its registry digest is the pinned one (or, for ops without digests, present). */
+async function imageReady(ops, image) {
+  if (typeof ops.imageVerified === "function") return ops.imageVerified(image);
+  return ops.imageLocal(image);
+}
+
 async function ensureImageAvailable(ops, image) {
-  if (await ops.imageLocal(image)) return;
+  if (await imageReady(ops, image)) return;
+  // A local tag that does not carry the pinned digest is treated as absent: the pull below replaces it.
   if (ops.loadOfflineTar) {
     const loaded = await ops.loadOfflineTar(image);
     if (loaded && (await ops.imageLocal(image))) return;
   }
   await ops.pullImage(image);
+  if (typeof ops.imageVerified === "function" && !(await ops.imageVerified(image))) {
+    throw Object.assign(new Error(`Downloaded ${image} does not match the pinned digest ${IMAGE_DIGESTS[image] || "(none)"}`), { phase: "nodeodm_error" });
+  }
 }
 
 async function planNodeOdm(ops, opts = {}) {
@@ -184,6 +208,7 @@ module.exports = {
   DEFAULT_GPU_IMAGE,
   IMAGE_DIGESTS,
   MANAGED_LABEL_KEY,
+  repoDigestsMatch,
   MANAGED_LABEL_VALUE,
   isPosEyeManaged,
   buildDockerRunArgs,
