@@ -8,6 +8,7 @@ and the change GeoTIFF are withheld while a check fails. The files are only read
 """
 from __future__ import annotations
 
+import json
 import hashlib
 import io
 import math
@@ -240,6 +241,18 @@ def _classes(change: np.ndarray, known: np.ndarray, measured: np.ndarray, thresh
     return cls
 
 
+def _height_check(work_dir: Path) -> dict[str, Any] | None:
+    """The camera-height check from the solved cameras, else from the project's own record. None when neither can be read."""
+    found = height_agreement(work_dir)
+    if found is not None:
+        return found
+    try:
+        record = json.loads((work_dir / "project_manifest.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    return (record.get("alignment") or {}).get("heightAgreement")
+
+
 def _verdict(before: Path, after: Path, alignment: dict[str, Any], missing: float, unmeasured: float, show_unchecked: bool) -> dict[str, Any]:
     """Whether volumes, cut and fill and the change GeoTIFF may be shown; why not; and the caution that stays with them."""
     notes = []
@@ -249,8 +262,11 @@ def _verdict(before: Path, after: Path, alignment: dict[str, Any], missing: floa
             f"{math.hypot(*alignment['tiltMPerM']) * 1000:.0f} mm per m of slope over ground that looks unchanged. "
             "Check the two projects before trusting a volume or a change map. Real change on a site can also move the average.")
     # A camera path that disagrees with GPS in height is a fault of its project, so either project's warning counts.
-    agreement = {name: height_agreement(work) for name, work in (("before", before), ("after", after))}
+    agreement = {name: _height_check(work) for name, work in (("before", before), ("after", after))}
     notes.extend(a["message"] for a in agreement.values() if a and a["status"] == "warn")
+    # A height check that cannot be read is not a pass: volumes wait for it, as they do for a warning.
+    notes.extend(f"The camera heights of the {name} project could not be checked, so its heights are not confirmed."
+                 for name, a in agreement.items() if a is None)
     heights_agree = not notes
     counted = missing <= MISSING_MAX and unmeasured <= NOT_MEASURED_MAX
     shown = counted and (heights_agree or show_unchecked)

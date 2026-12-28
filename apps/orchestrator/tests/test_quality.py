@@ -138,3 +138,9 @@ def test_the_evidence_page_carries_the_record_and_escapes_user_text(odm, tmp_pat
     assert "Measurement status" in page and "Heights agree." in page
     assert "ab" * 32 in page and "/home/someone" not in page and "secret" not in page
     assert report["inputs"] == {"video": {"sha256": "ab" * 32, "bytes": 1234}}
+
+
+def test_the_page_names_the_height_reference_and_the_checkpoints_far_off(odm, tmp_path):
+    job = _job(tmp_path, accuracy={"checkpoints": {"count": 30, "rmsZ": 0.1, "rms3D": 0.2}, "checkpointReport": {"surveyCrs": "EPSG:32632"}})
+    page = quality.render_html(quality.build(job, {"frames": None, "outputs": []}, None))
+    assert "Height reference" in page and "unknown: the survey" in page

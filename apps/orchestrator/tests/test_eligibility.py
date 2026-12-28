@@ -81,3 +81,37 @@ def test_checkpoints_without_a_vertical_error_do_not_validate_volumes():
     result = _assess(checkpoints={k: v for k, v in GOOD_CHECKS.items() if k != "rmsZ"})
     assert result["measurements"]["distance"] == UNVERIFIED
     assert result["measurements"]["volume"] == UNVERIFIED
+
+
+CORNERS = [{"id": f"CP{i}", "x": x, "y": y, "error3D": 0.1} for i, (x, y) in enumerate([(0, 0), (100, 0), (0, 100), (100, 100), (50, 50), (20, 80)])]
+
+
+def test_checkpoints_bunched_in_one_corner_do_not_validate_the_site():
+    bunched = [{"id": f"B{i}", "x": 1 + i * 0.1, "y": 1 + i * 0.1, "error3D": 0.1} for i in range(6)]
+    result = _assess(checkpoint_points=bunched)
+    assert result["measurements"]["distance"] == UNVERIFIED
+    assert any("bunched" in r for r in result["reasons"])
+
+
+def test_spread_checkpoints_validate_and_far_off_ones_are_named():
+    points = [dict(p) for p in CORNERS]
+    points[2]["error3D"] = 0.9  # far off the rest
+    result = _assess(checkpoint_points=points)
+    assert result["measurements"]["distance"] == VALIDATED
+    assert [o["id"] for o in result["checkpointError"]["outliers"]] == ["CP2"]
+    assert any("CP2" in r for r in result["reasons"])
+
+
+def test_no_camera_height_check_means_checkpoints_do_not_validate():
+    result = _assess(heights=None)
+    assert result["measurements"] == {"distance": UNVERIFIED, "area": UNVERIFIED, "volume": UNVERIFIED}
+    assert any("could not be checked" in r for r in result["reasons"])
+
+
+def test_the_height_reference_is_stated_only_when_the_survey_names_one():
+    from orchestrator.eligibility import vertical_reference
+
+    assert vertical_reference("EPSG:32632").startswith("unknown")
+    assert vertical_reference("EPSG:32632+5773").startswith("stated")
+    assert vertical_reference(None).startswith("unknown")
+    assert _assess(survey_crs="EPSG:32632")["heightReference"].startswith("unknown")
