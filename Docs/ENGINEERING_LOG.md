@@ -407,3 +407,12 @@ Checked in the real app (Electron, 1280 px, fixture projects). Records are in `/
 - **Tests:** `tests/test_engine_contract.py` runs the same contract checks against `NodeODMEngine` (mocked NodeODM HTTP, including an unknown task answered with HTTP 200 and an error body) and against an in-memory fake engine. 24 passed.
 - **Not verified:** a real NodeODM container run through the adapter. The mock covers the routes used; the real engine was not started in this step.
 - **Next:** the command line (`dt-nodeodm`, currently a single-folder upload helper), then scaling.
+
+## 2026-12-28, section 8 step 2: command line (`posEye-cli`)
+
+- **Change:** `apps/orchestrator/src/orchestrator/cli.py` with `run` and `status` subcommands. It uses `JobStore` directly, the same pipeline as the API and the app. Exit codes and JSON status are in `Docs/COMMAND_LINE.md`. The CLI reads the version from package metadata instead of importing `orchestrator.main`, because importing main creates the app's job store as a side effect.
+- **Preflight:** same disk (5 GB) and memory (2 GB) thresholds as the app. A test checks they match `orchestrator.main`.
+- **Tests:** `tests/test_cli.py` (7). Argument errors, not-found, refusal, preflight match, and two end-to-end runs with real ffmpeg and a stubbed engine: one reaches `ready` with JSON that `status` agrees with; one engine failure exits 1 with `stage: error`.
+- **Checks:** `pytest apps/orchestrator` 547 passed, 1 skipped. `posEye-cli --help` and a missing-video run exit 2.
+- **Known risk:** a JobStore marks unfinished projects in its folder as interrupted on start. The CLI's help and `Docs/COMMAND_LINE.md` warn against sharing the app's folder. No lock prevents it yet.
+- **Not verified:** a real NodeODM run from the CLI; packaged Windows build of the CLI.
