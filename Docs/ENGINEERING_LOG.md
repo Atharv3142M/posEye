@@ -444,3 +444,28 @@ Engine memory in run A peaked near 0.8 GiB of 15.7 GiB, with the container CPU n
 **Decision: no scaling change.** The numbers do not justify one. Our stages are a few percent of a real run, and memory is far below the 2 GB preflight limit, so bounded decoding, thumbnails or an intermediate cache would add complexity without a measured gain. If a user needs it, the next measurement is a 30 to 60 minute clip on this box, to see whether extraction and filtering stay linear and whether the engine's memory grows.
 
 **Not measured:** GLB size and conversion time on large meshes (the stub makes a one-triangle mesh); the packaged Windows build; the queue with two jobs.
+
+## 2026-12-28, section 8: real Electron app with the lock, and a 4K profile
+
+**Electron (Linux, xvfb, the real app from `apps/desktop`):**
+
+| Scenario | Result |
+|---|---|
+| Normal start, clean close | Backend healthy in about 1 s; the lock is released after close. |
+| Backend SIGKILLed, then app SIGKILLed, then restart | New backend starts; health 200. |
+| App window SIGKILLed, backend orphaned, relaunch | On Linux the port reclaim does nothing (`killProcessOnPort` is Windows-only). The app shows "Port 8765 remains occupied … close the process using port 8765". On Windows the existing reclaim stops a verified posEye backend. |
+| Second app instance while the first runs | The second instance quits (single-instance lock). One backend remains; the first app is unaffected. |
+| App started while `posEye-cli run` holds the folder | The backend prints "posEye cannot start: The projects folder … is in use by posEye-cli run <pid> … Close that program and try again." The app shows it as the startup error. |
+
+Fixes from these runs: the backend's refusal line is passed to the startup error, and a restart waits up to 5 s for a previous backend that is still exiting.
+
+**4K profile, the full Path5 clip** (Zenodo 17990832, `Path5.mp4` 827 MB, 3840x2160 H.264, 30000/1001 fps, 64 s, 1919 frames; telemetry `Path5.srt`). Stand-in engine, this container (4 vCPU, 15 GB):
+
+| fps | Frames kept | Wall | Extract | Filter | Peak RSS | Project folder |
+|---|---|---|---|---|---|---|
+| 3 | 166 | 64.3 s | 43.7 s | 19.1 s | 318 MB | 287 MB |
+| 10 | 187 | 110.6 s | 51.1 s | 57.7 s | 320 MB | 323 MB |
+
+Memory stayed flat, so the frame count does not raise memory here. Disk is the concern: kept frames take about 1.7 MB each in the project folder, and the preflight only requires 5 GB free. A 30-minute 4K clip at 3 fps would keep about 4,700 frames, roughly 8 GB, before the engine's own copy. The preflight does not estimate this. **Not changed:** a fix needs a size estimate from duration and fps, which is a product decision. Recommended as the next step.
+
+**Not measured:** a real engine run on 4K (the stand-in was used); clips longer than 64 s; the packaged Windows build.
