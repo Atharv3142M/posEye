@@ -372,6 +372,7 @@ def _summary(earlier: Path, later: Path, threshold: float, show_unchecked: bool)
         return {"refused": str(exc)}
     change = found["change"]
     return {"refused": None, "overlapM2": found["overlapM2"], "cells": found["cells"], "missing": found["missing"],
+            "provisional": found["provisional"],
             "fillM3": change["fillM3"], "cutM3": change["cutM3"], "netM3": change["netM3"],
             "volumes": change["volumes"], "withheldReason": change["withheldReason"]}
 

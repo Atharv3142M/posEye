@@ -414,3 +414,10 @@ def test_without_enough_level_ground_the_stable_check_cannot_pass(tmp_path):
     found = history.compare(before, after)
     assert found["provisional"] is True
     assert {c["name"]: c["status"] for c in found["validation"]}["stableGround"] == "check"
+
+
+def test_each_series_step_says_whether_it_is_provisional(tmp_path):
+    level = np.full((ROWS, COLUMNS), 100.0)
+    works = [_project(tmp_path / f"p{i}", level) for i in range(3)]
+    found = history.series(works)
+    assert all(step["provisional"] is False for step in found["steps"])
