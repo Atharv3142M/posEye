@@ -233,6 +233,9 @@ def validate_gcp_file(path: Path, manifest: dict[str, Any], role: str = "control
             continue
         key = (x, y, z)
         name = parts[6] if len(parts) > 6 else None
+        if name and len(name) > 64:  # the in-app tagger's limit; a longer name is not a usable label
+            v.errors.append(f"Line {lineno}: point name is longer than 64 characters.")
+            continue
         point = points.setdefault(key, {"name": name, "xyz": key, "images": set(), "marks": []})
         if name and point["name"] and name != point["name"]:
             v.errors.append(f"Line {lineno}: point named '{name}' has the same coordinates as '{point['name']}'.")

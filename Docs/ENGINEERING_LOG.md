@@ -4,6 +4,37 @@ This is the single living log for engineering work. Add an entry for each milest
 
 ---
 
+## 2026-12-28, section 4.3 closed: hostile control points, footage gap
+
+- **Base:** main at `41a0b99`, after PR #65.
+- **Objective:** finish the hostile-input pass over control-point and checkpoint files, and look for openly licensed variable-frame-rate drone footage.
+
+### Done
+
+- **Control-point file:** a point name longer than 64 characters (the in-app tagger's limit) was accepted. It is refused now with a message. Tests: `test_gcp_hostile_input.py`, 16 cases (empty, undecodable, NaN, overflow, mask as frame, path-like and full-width names, header injection, oversize, comment-only, BOM and CRLF accepted).
+- **Checkpoint file:** same validator and same tests (role `checkpoint`). The desktop CSV importer (`utils/gcpTagger.ts`) is more permissive than the server: it accepts hex numbers such as `0x1F` and empty ids. The server re-validates every file before use, so nothing unvalidated reaches the engine. Not changed.
+- **Checks:** 475 passed, 1 skipped on the rebased tree.
+
+### Open, not changed
+
+- **Pixel bound is inclusive.** `validate_gcp_file` accepts a pixel at exactly the image width or height, which is one past the last pixel. Changing it needs the origin convention of the engine's GCP file checked first (top-left or centre). Not changed without evidence.
+- **Empty point id in the CSV import** is accepted and becomes an unnamed point.
+
+### Variable-frame-rate footage: not found
+
+- The telemetry note lists zenodo 17990832 (Path1, 3, 4, 5) with 30 Hz SRTs, but no video with them.
+- A quick search found an openly licensed (CC BY 4.0) Finnish rescue-service drone set on Zenodo. Its SRT files and frame rate were not confirmed, and it is 8.3 GB.
+- The DroneZaic set on Dryad has SRTs with DJI clips, but its licence was not shown.
+- No footage was confirmed to be variable-rate, SRT-tagged and openly licensed. Real VFR coverage stays an open gap. The timing behaviour is tested with synthetic VFR clips (`test_timing_truth.py`).
+
+### Section 4.3 status
+
+Closed for this milestone, with the gap above stated. Covered: download integrity, engine-cancel retry on delete, progress order, telemetry exponent misread, telemetry holes and duplicates, malformed metadata, CRS and axis order on the UTM track path, crash recovery (existing tests), memory preflight, GCP and checkpoint hostile input, and engine options reaching the engine.
+
+Not covered by real footage or a packaged run: real VFR drone video, the packaged Windows app, a real engine run.
+
+---
+
 ## 2026-12-28, section 4.3 second slice: timing, telemetry, CRS, memory
 
 - **Base:** main at `edf50b1` (PR #62). Everything here is on top of it.
