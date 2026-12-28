@@ -10,6 +10,8 @@
 # Inputs (pinned here): FFmpeg 9.1 archive and signature (scripts/fetch-ffmpeg-source.ps1 checks the same
 # values on Windows), zlib 1.3.1 from its tag. Every download is checked against its SHA-256 before use.
 set -euo pipefail
+# Fixed timestamps: the PE link time and any __DATE__ use this epoch.
+export SOURCE_DATE_EPOCH=1767225600
 
 work="${1:?usage: build-ffmpeg-windows.sh <work-dir> <output-dir>}"
 out="${2:?usage: build-ffmpeg-windows.sh <work-dir> <output-dir>}"
@@ -24,6 +26,8 @@ command -v "${CROSS}gcc" >/dev/null || { echo "Install mingw-w64 (${CROSS}gcc)."
 
 mkdir -p "$work" "$out"
 work=$(cd "$work" && pwd)
+# Map the work folder to a fixed path in compiled output (kept out of the configure line).
+export CFLAGS="-ffile-prefix-map=$work=/build -fdebug-prefix-map=$work=/build"
 out=$(cd "$out" && pwd)
 
 fetch() { # url sha256 dest
@@ -50,7 +54,7 @@ CONFIGURE_ARGS=(
   --target-os=mingw32
   --arch=x86_64
   --cross-prefix="$CROSS"
-  --prefix="$work/install"
+  --prefix=/build/install
   --disable-everything
   --disable-programs
   --enable-ffmpeg
@@ -62,8 +66,8 @@ CONFIGURE_ARGS=(
   --disable-ffplay
   --disable-w32threads
   --enable-zlib
-  "--extra-cflags=-I$work/zlib"
-  "--extra-ldflags=-L$work/zlib"
+  "--extra-cflags=-I../zlib"
+  "--extra-ldflags=-L../zlib -Wl,--no-insert-timestamp"
   --enable-decoder=h264,hevc,mjpeg,mpeg4,mpeg2video,vp8,vp9,prores,dnxhd,png,aac,mp3,pcm_s16le
   --enable-demuxer=mov,matroska,avi,mpegts
   --enable-muxer=image2,image2pipe,framecrc,null
@@ -74,9 +78,9 @@ CONFIGURE_ARGS=(
 )
 ./configure "${CONFIGURE_ARGS[@]}" > "$work/configure.log" 2>&1 || { tail -30 "$work/configure.log" >&2; exit 1; }
 make -j"$(nproc)" > "$work/make.log" 2>&1
-make install > "$work/install.log" 2>&1
+make install DESTDIR="$work/root" > "$work/install.log" 2>&1
 
-cp "$work/install/bin/ffmpeg.exe" "$work/install/bin/ffprobe.exe" "$out/"
+cp "$work/root/build/install/bin/ffmpeg.exe" "$work/root/build/install/bin/ffprobe.exe" "$out/"
 
 # 3. Record exactly what was built, so the build can be repeated and the notices can name it.
 {
