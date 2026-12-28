@@ -292,3 +292,26 @@ Supported hardware: Windows 11 x64 with Docker Desktop and WSL2. Windows 10 and 
 - **Change:** the map header adds the project's coordinate system and unit under the scale note (`EPSG:32652, m`). `crsLabel` is a pure helper with tests for an EPSG code, a named system without one, and an unnamed system.
 - **Checks:** `tsc --noEmit` exit 0, `vite build` exit 0, `node --test tests/crs_label.test.cjs` 2 of 2 pass. Screenshots at 1280 and 960 px, before (`geo-map`) and after (`geo-map-crs`).
 - **Not done:** the status bar still shows the coordinate readout without the CRS while hovering, and measurement validity is still described in the inspector only.
+
+---
+
+## 2026-12-28, FlightProof slices C, D and A (part 1)
+
+- **Source SHA at start:** `593c340` (main after PR #67). Branch `claude/project-thread-xfz0nm` and two short-lived branches, all merged.
+- **Merged:**
+  - **#66, slice D (measurement eligibility):** `orchestrator/eligibility.py` gives distances, areas and volumes one status each (`relative`, `invalid`, `georeferenced-unverified`, `checkpoint-validated`) with reasons. Added to the quality report as `measurementEligibility`. Rules in `Docs/QUALITY_REPORT.md`.
+  - **#69, slice C part 1 (offline check):** `python -m orchestrator.verify <folder>` compares each recorded export with the manifest by size and SHA-256. Exit codes 0 (ok), 1 (changed), 2 (unknown). Tests: `test_verify.py`.
+  - **#70, slice C part 2 (redacted bundle):** `orchestrator/bundle.py` writes the manifest and the offline check with names, times, coordinate system and sensor labels removed unless kept. `preview()` lists what will go. Tests: `test_bundle.py`.
+  - **#71, slice A part 1 (capture warnings):** `pipeline/capture_check.py` gives warnings from measured numbers (short flight, variable frame rate, GPS gap, sharpness share, movement share), each with its threshold. Too few samples gives `unknown`. Tests: `test_capture_check.py`.
+- **What the manifest already had (checked, not added):** hashes of video, telemetry, GCP and checkpoint files and of every frame and export; software versions; engine image and the options the engine accepted; frame outcomes and counts; checkpoints kept apart from control points; stage times and resumes.
+- **Not done in slice C:** camera alignment residuals are not in the manifest (only the quality report's GPS and height agreement); no readable PDF or HTML evidence report beyond the existing quality report; no app or API endpoint and no consent screen for the bundle.
+- **Not done in slice A:** the sample is not yet taken from a real video; no endpoint or app screen; no override with a recorded reason; orientation and flight-discontinuity checks are missing.
+- **Not started:** slice E (regression fixtures).
+- **Checks:** `python -m pytest apps/orchestrator/tests apps/pipeline/tests`: 505 passed, 1 skipped, exit 0 on the last branch (Linux, CPU only). CI on each PR: Windows Python job and desktop package job green.
+- **Regression risks:** the eligibility labels are only shown in the report, so the volume endpoint still accepts volumes that the status withholds. The bundle's redaction works on key names, so a new manifest field with a personal name would not be removed until it is added to the lists in `bundle.py`.
+
+### Next 3 tasks
+
+1. Slice A part 2: take a capped frame sample from a real video, call `capture_check.assess`, and expose it at an endpoint.
+2. Slice E: synthetic fixtures with known geometry and telemetry, a no-GPS case, an invalid-altitude case and a repeat-run case, checked against the eligibility and verify rules.
+3. Slice C: add camera alignment residuals to the manifest, then decide on the consent screen for the bundle with the desktop thread.
