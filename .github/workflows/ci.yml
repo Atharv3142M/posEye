@@ -19,7 +19,28 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  # Pull requests that change only Markdown or docs/ skip the two Windows jobs below. A skipped job
+  # A broken workflow file makes GitHub skip every job in it, so lint the workflows on every change.
+  # The release is pinned and its checksum verified before it runs.
+  workflow-lint:
+    name: Lint workflow files
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: Install pinned actionlint
+        env:
+          ACTIONLINT_VERSION: '1.7.12'
+          ACTIONLINT_SHA256: '8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8'
+        run: |
+          curl -fsSL -o actionlint.tar.gz "https://github.com/rhysd/actionlint/releases/download/v${ACTIONLINT_VERSION}/actionlint_${ACTIONLINT_VERSION}_linux_amd64.tar.gz"
+          echo "${ACTIONLINT_SHA256}  actionlint.tar.gz" | sha256sum -c -
+          tar -xzf actionlint.tar.gz actionlint
+
+      - name: Lint workflows
+        run: ./actionlint -color
+
+  # Pull requests that change only Markdown or Docs/ skip the two Windows jobs below. A skipped job
   # counts as passed for merging. Pushes to main and tags always run everything.
   changes:
     name: Detect code changes
@@ -47,7 +68,7 @@ jobs:
             echo "code=true" >> "$GITHUB_OUTPUT"; echo "Could not read the diff: running every job."; exit 0
           fi
           echo "Changed files:"; echo "$files"
-          if [ -z "$files" ] || echo "$files" | grep -vqE '(\.md$|^docs/)'; then
+          if [ -z "$files" ] || echo "$files" | grep -vqE '(\.md$|^(docs|Docs)/)'; then
             echo "code=true" >> "$GITHUB_OUTPUT"; echo "Code or build files changed: running every job."
           else
             echo "code=false" >> "$GITHUB_OUTPUT"; echo "Only Markdown or docs changed: skipping the Windows jobs."
@@ -123,6 +144,8 @@ jobs:
             scripts/requirements-windows.lock
 
       - name: Install Python dependencies
+        # bash, not PowerShell: PowerShell reports only the last command's exit code, so a failed pip install was ignored.
+        shell: bash
         run: |
           python -m pip install --require-hashes -r scripts/requirements-windows.lock
           pip install --no-deps --no-build-isolation -e apps/pipeline -e apps/orchestrator
@@ -162,13 +185,21 @@ jobs:
           if ((Get-FileHash third_party\ffmpeg.exe).Hash -ne $built) { throw "ffmpeg.exe does not match the hash its build recorded" }
 
       - name: Run Pytest Suite
+        # -rs lists every skip with its reason, so a skipped test is visible in the log.
         run: |
-          pytest apps/pipeline apps/orchestrator -v --durations=10
+          pytest apps/pipeline apps/orchestrator -v -rs --durations=10
 
       - name: Benchmark unit tests (offline)
+        # bash, not PowerShell: each script's failure must fail the step, not only the last one.
+        shell: bash
         run: |
           python scripts/benchmark/heights/test_score_heights.py
           python scripts/benchmark/test_datasets.py
+          python scripts/benchmark/fixtures/test_fixture.py
+          python scripts/benchmark/test_result_schema.py
+          python scripts/benchmark/test_validate_gis.py
+          python scripts/benchmark/test_report.py
+          python scripts/benchmark/test_reconstruct.py
 
   desktop-build:
     name: Desktop TypeScript, Vite & Electron NSIS Package
@@ -187,6 +218,8 @@ jobs:
           cache-dependency-path: scripts/requirements-windows.lock
 
       - name: Install Backend Build Dependencies
+        # bash, not PowerShell: a failed pip install must fail the step.
+        shell: bash
         run: |
           python -m pip install --require-hashes -r scripts/requirements-windows.lock
           pip install --no-deps --no-build-isolation -e apps/pipeline -e apps/orchestrator
@@ -278,17 +311,20 @@ jobs:
         env:
           HAS_SIGNING_CERT: ${{ secrets.WIN_CSC_LINK != '' }}
         run: |
+          $ErrorActionPreference = 'Stop'
           $files = @(Get-ChildItem -Path "release" -Filter "*.exe" -Recurse)
           if ($files.Count -eq 0) { throw "No executables found to verify" }
           if ($env:HAS_SIGNING_CERT -ne 'true') {
+            # Unsigned is the current decision: report it and pass. A signature that is present must still verify below.
             Write-Warning "UNSIGNED BUILD: WIN_CSC_LINK is not set. Do not describe this build as signed."
-            exit 0
-          }
-          foreach ($f in $files) {
-            $sig = Get-AuthenticodeSignature -FilePath $f.FullName
-            Write-Host "$($f.Name): $($sig.Status)"
-            if ($sig.Status -ne 'Valid') { throw "Authenticode signature is $($sig.Status) for $($f.Name)" }
-            if (-not $sig.TimeStamperCertificate) { throw "No timestamp on $($f.Name)" }
+            Write-Host "Unsigned files: $($files.Name -join ', ')"
+          } else {
+            foreach ($f in $files) {
+              $sig = Get-AuthenticodeSignature -FilePath $f.FullName
+              Write-Host "$($f.Name): $($sig.Status)"
+              if ($sig.Status -ne 'Valid') { throw "Authenticode signature is $($sig.Status) for $($f.Name)" }
+              if (-not $sig.TimeStamperCertificate) { throw "No timestamp on $($f.Name)" }
+            }
           }
 
       - name: Verify Installer Artifact
@@ -457,6 +493,7 @@ jobs:
             ${{ steps.verify_installer.outputs.installer_path }}
             apps/desktop/release/build-manifest.json
             apps/desktop/release/SHA256SUMS.txt
+            ${{ runner.temp }}/poseye-viewer-3d.png
             apps/desktop/release/sbom-desktop.cdx.json
             apps/desktop/release/requirements-windows.lock
             sbom/sbom-python.cdx.json

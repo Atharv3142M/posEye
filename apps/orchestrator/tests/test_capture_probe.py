@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import json
-import shutil
 import subprocess
 from pathlib import Path
 
@@ -10,9 +9,9 @@ import pytest
 from fastapi.testclient import TestClient
 
 from orchestrator.main import app
-from pipeline.ffmpeg import generator_ffmpeg
+from pipeline.ffmpeg import generator_ffmpeg, ffmpeg_for_tests, resolve_ffmpeg
 
-pytestmark = pytest.mark.skipif(shutil.which("ffmpeg") is None, reason="needs ffmpeg")
+pytestmark = pytest.mark.skipif(ffmpeg_for_tests() is None, reason="needs ffmpeg (FFMPEG_PATH or PATH)")
 
 
 @pytest.fixture

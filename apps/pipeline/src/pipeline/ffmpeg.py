@@ -53,6 +53,19 @@ def resolve_ffmpeg() -> str:
     )
 
 
+def ffmpeg_for_tests() -> str | None:
+    """Path the test suite uses, or None to skip locally when ffmpeg is genuinely absent.
+
+    In CI (CI or FFMPEG_PATH set) a missing ffmpeg raises, so the tests fail loudly instead of skipping.
+    """
+    try:
+        return resolve_ffmpeg()
+    except FileNotFoundError:
+        if os.environ.get("CI") or os.environ.get("FFMPEG_PATH"):
+            raise
+        return None
+
+
 def generator_ffmpeg() -> str:
     """The FFmpeg that builds test clips: a full build from POSEYE_TEST_FFMPEG, else the app's own.
 

@@ -1,7 +1,6 @@
 """Frame times on a variable-frame-rate clip, and orientation of a rotated clip, checked against known truth."""
 from __future__ import annotations
 
-import shutil
 import subprocess
 from pathlib import Path
 
@@ -10,10 +9,10 @@ import numpy as np
 import pytest
 
 from pipeline.extract import _run_ffmpeg
-from pipeline.ffmpeg import generator_ffmpeg, resolve_ffmpeg
+from pipeline.ffmpeg import generator_ffmpeg, ffmpeg_for_tests, resolve_ffmpeg
 from pipeline.probe import probe_video
 
-pytestmark = pytest.mark.skipif(shutil.which("ffmpeg") is None, reason="needs ffmpeg on PATH")
+pytestmark = pytest.mark.skipif(ffmpeg_for_tests() is None, reason="needs ffmpeg (FFMPEG_PATH or PATH)")
 
 # Each still is a solid colour, shown for a stated time on the timeline. Colours are unmistakable after JPEG.
 COLOURS = {"red": (0, 0, 255), "green": (0, 255, 0), "blue": (255, 0, 0), "white": (255, 255, 255)}  # BGR

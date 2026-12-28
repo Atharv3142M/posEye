@@ -1,10 +1,7 @@
 """CPU-only end-to-end smoke: real ffmpeg extraction, SRT geotagging and GLB conversion. Only the engine is stubbed."""
 from __future__ import annotations
 
-import shutil
 import subprocess
-
-from pipeline.ffmpeg import generator_ffmpeg
 import zipfile
 from pathlib import Path
 from types import SimpleNamespace
@@ -14,8 +11,9 @@ import pytest
 import orchestrator.jobs as jobs_mod
 from orchestrator.jobs import JobStore
 from orchestrator.nodeodm import TaskInfo
+from pipeline.ffmpeg import generator_ffmpeg, ffmpeg_for_tests, resolve_ffmpeg
 
-pytestmark = pytest.mark.skipif(shutil.which("ffmpeg") is None, reason="needs ffmpeg on PATH")
+pytestmark = pytest.mark.skipif(ffmpeg_for_tests() is None, reason="needs ffmpeg (FFMPEG_PATH or PATH)")
 
 OBJ = "v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n"
 
