@@ -4,6 +4,63 @@ This is the single living log for engineering work. Add an entry for each milest
 
 ---
 
+## 2026-12-28, core pipeline and data correctness (P0 section 4.3)
+
+- **Source SHA:** `cc4cf27` on `claude/project-thread-021u4m`, based on the v1.1 line `claude/project-thread-79ilje` (PR #47) and merged with main (PR #55 and later). Targets `claude/project-thread-79ilje`, because the v1.1 and v1.2 code is not on main yet.
+- **Host:** Linux cloud container, 4 vCPU, Python 3.13.18, ffmpeg from `/usr/local/bin`. No GPU, no Windows, no Docker, no real NodeODM engine.
+- **Objective:** audit telemetry parsing, frame timing and job lifecycle for correctness defects; add regression tests; add a CPU-only end-to-end smoke test.
+
+### Checks run
+
+| Check | Command | Result | Exit |
+|---|---|---|---|
+| Baseline before changes (79ilje) | `python -m pytest -q` from repo root | 418 passed, 1 skipped | 0 |
+| Regression test on old code | `pytest apps/orchestrator/tests/test_download_integrity.py` before the fix | 1 failed: a cut transfer left `all.zip` at its final name | 1 |
+| After the fix, merged with main | `python -m pytest -q` from repo root | 439 passed, 1 skipped | 0 |
+
+### Findings
+
+- **Fixed:** `NodeODMClient.download_asset` streamed the reconstruction archive directly to `all.zip`. A cut transfer left a partial file that looked finished. It now writes `all.zip.part` and renames it only when complete.
+- **Checked, no defect:** SRT parser (DJI, Autel, Matrice and Phantom formats, `H ` height alternative, lat/lon swap, zero-fix handling, date-line guard, duplicate cues). A probe with edge-case text gave correct values.
+- **Checked, no defect:** `NodeODMClient.cancel_task` swallows its own errors and returns False, so `JobStore.delete` cannot crash on an unreachable engine.
+- **Not fixed, noted:** `JobStore.delete` ignores the False result of `cancel_task`. The folder is removed, the engine task may keep running, and it delays the next project. Fix needs a decision: keep the folder until the engine confirms the cancel, or accept the orphan.
+- **Not fixed, noted:** the extraction progress callback emits `validating` after the job is already `extracting`. The state guard rejects it and logs a warning on every normal run. The dropped message was below the job's percent, so no user-visible effect.
+
+### Added
+
+- `apps/orchestrator/tests/test_download_integrity.py`: a local server closes a 100 KB archive after 5 KB. Asserts no file is left at the final name.
+- `apps/orchestrator/tests/test_cpu_smoke.py`: a 16 s synthetic clip goes through real ffmpeg extraction, SRT geotagging and GLB conversion. Only the NodeODM engine is stubbed. Asserts `ready`, every kept frame geotagged, and a GLB written. Takes about 1 s and skips without ffmpeg.
+
+### Verified
+
+- Python suite passes on the merged tree (Linux, Python 3.13).
+- The download regression test fails on the old code and passes on the fix.
+- The smoke test runs real ffmpeg, EXIF/SRT and GLB code on CPU.
+
+### Unverified
+
+- The real NodeODM engine: the smoke test stubs it. Engine output is not repeatable between identical runs (see `checkpoints.md` in project memory), so nothing here measures accuracy.
+- Windows packaged app and the NSIS installer.
+- Variable frame rate, rotated and non-UTC telemetry clocks with real licensed footage: no fixture was added in this milestone.
+- Queue cancellation and resume during a real engine run: covered only by the existing fake-engine tests.
+
+### Blockers
+
+- None for the Python side. Real engine and Windows checks need the maintainer's PC.
+
+### Regression risks
+
+- The `.part` file is written beside `all.zip` in the job folder. A leftover `.part` from a crash is not cleaned up on startup; it is overwritten on the next download.
+- The smoke test depends on the local ffmpeg build and its `testsrc2` filter.
+
+### Next 3 tasks
+
+1. Decide the delete-with-orphaned-engine-task rule (see Findings) and add a test.
+2. Add a real licensed or synthetic VFR and rotated clip, and check frame times and geotags against known truth.
+3. Replace the duplicate-state-warning path with a forward-only progress mapping, so normal runs log no warnings.
+
+---
+
 ## 2026-12-28, baseline and repository hygiene (P0 section 1 and 3)
 
 - **Source SHA at start:** `fddc602ba7cfbd4584386d8eb25953c996fe9aa5` (main, PR #52). CI run 52311340665 on this SHA: success.
