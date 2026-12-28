@@ -11,7 +11,7 @@ import pytest
 import orchestrator.jobs as jobs_mod
 from orchestrator.jobs import JobStore
 from orchestrator.nodeodm import TaskInfo
-from pipeline.ffmpeg import ffmpeg_for_tests, resolve_ffmpeg
+from pipeline.ffmpeg import generator_ffmpeg, ffmpeg_for_tests, resolve_ffmpeg
 
 pytestmark = pytest.mark.skipif(ffmpeg_for_tests() is None, reason="needs ffmpeg (FFMPEG_PATH or PATH)")
 
@@ -20,7 +20,7 @@ OBJ = "v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n"
 
 def _make_clip(path: Path, seconds: int = 16) -> None:
     subprocess.run(
-        [resolve_ffmpeg(), "-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi",
+        [generator_ffmpeg(), "-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi",
          "-i", f"testsrc2=size=640x480:rate=5:duration={seconds}", "-pix_fmt", "yuv420p", str(path)],
         check=True,
     )
