@@ -295,6 +295,26 @@ Supported hardware: Windows 11 x64 with Docker Desktop and WSL2. Windows 10 and 
 
 ---
 
+## 2026-12-28, FlightProof slices C, D and A (part 1)
+
+- **Source SHA at start:** `593c340` (main after PR #67). Branch `claude/project-thread-xfz0nm` and two short-lived branches, all merged.
+- **Merged:**
+  - **#66, slice D (measurement eligibility):** `orchestrator/eligibility.py` gives distances, areas and volumes one status each (`relative`, `invalid`, `georeferenced-unverified`, `checkpoint-validated`) with reasons. Added to the quality report as `measurementEligibility`. Rules in `Docs/QUALITY_REPORT.md`.
+  - **#69, slice C part 1 (offline check):** `python -m orchestrator.verify <folder>` compares each recorded export with the manifest by size and SHA-256. Exit codes 0 (ok), 1 (changed), 2 (unknown). Tests: `test_verify.py`.
+  - **#70, slice C part 2 (redacted bundle):** `orchestrator/bundle.py` writes the manifest and the offline check with names, times, coordinate system and sensor labels removed unless kept. `preview()` lists what will go. Tests: `test_bundle.py`.
+  - **#71, slice A part 1 (capture warnings):** `pipeline/capture_check.py` gives warnings from measured numbers (short flight, variable frame rate, GPS gap, sharpness share, movement share), each with its threshold. Too few samples gives `unknown`. Tests: `test_capture_check.py`.
+- **What the manifest already had (checked, not added):** hashes of video, telemetry, GCP and checkpoint files and of every frame and export; software versions; engine image and the options the engine accepted; frame outcomes and counts; checkpoints kept apart from control points; stage times and resumes.
+- **Not done in slice C:** camera alignment residuals are not in the manifest (only the quality report's GPS and height agreement); no readable PDF or HTML evidence report beyond the existing quality report; no app or API endpoint and no consent screen for the bundle.
+- **Not done in slice A:** the sample is not yet taken from a real video; no endpoint or app screen; no override with a recorded reason; orientation and flight-discontinuity checks are missing.
+- **Not started:** slice E (regression fixtures).
+- **Checks:** `python -m pytest apps/orchestrator/tests apps/pipeline/tests`: 505 passed, 1 skipped, exit 0 on the last branch (Linux, CPU only). CI on each PR: Windows Python job and desktop package job green.
+- **Regression risks:** the eligibility labels are only shown in the report, so the volume endpoint still accepts volumes that the status withholds. The bundle's redaction works on key names, so a new manifest field with a personal name would not be removed until it is added to the lists in `bundle.py`.
+
+### Next 3 tasks
+
+1. Slice A part 2: take a capped frame sample from a real video, call `capture_check.assess`, and expose it at an endpoint.
+2. Slice E: synthetic fixtures with known geometry and telemetry, a no-GPS case, an invalid-altitude case and a repeat-run case, checked against the eligibility and verify rules.
+3. Slice C: add camera alignment residuals to the manifest, then decide on the consent screen for the bundle with the desktop thread.
 ## 2026-12-28, section 5 pass 3 (measurement status and resizable inspector on the map)
 
 - **Source SHA at start:** `fed4644` (main after PR #61). Branch `claude/project-thread-t96u56-workspace`.
@@ -308,6 +328,23 @@ Supported hardware: Windows 11 x64 with Docker Desktop and WSL2. Windows 10 and 
 
 ---
 
+## 2026-12-28, FlightProof run 2 (app wiring, alignment, slice E, acceptance trace)
+
+- **PRs:** #82 (flight check and reason before processing; shared record in the Export menu), #83 (alignment in the manifest; synthetic regression fixtures).
+- **Acceptance trace (section 6), checked by tests, not yet by hand in the packaged app:**
+  - *One output back to its source:* the manifest lists each export by name, size and SHA-256 (`outputs`), and its inputs (`inputs.video`, `inputs.telemetry`), settings, engine options and software versions. `test_verify.py` and `test_flightproof_regressions.py` cover the record matching the files.
+  - *A changed file is detected:* `python -m orchestrator.verify` reports `modified` with the reason, and exits 1 (`test_a_repeat_run_with_an_output_changed_later_is_detected`).
+  - *No-GPS input is relative:* `eligibility.assess(georeferenced=False)` gives `relative` for distance, area and volume (`test_no_gps_input_is_relative_whatever_the_checks_say`).
+  - *Invalid measurement withholds values:* a known camera-height tilt gives `invalid` for every kind, and the regular check finds the tilt within 0.005 m/m (`test_known_tilt_is_found_and_withholds_every_metric_value`).
+- **Not verified in the real app:** the flight check on the New project page, the reason field, and the Export menu's shared record. These were type-checked and built, not run in Electron. The release-qualification recipe needs the packaged app and a display, which this container did not run in this pass.
+- **Not done:** licensed real clips with independent checkpoints (no licence or consent recorded yet); the 3D view and the map inspector were not touched; the consent screen is a checklist in the Export menu, not a separate screen.
+- **Checks:** `python -m pytest apps/orchestrator/tests apps/pipeline/tests`: 536 passed, 1 skipped, exit 0. Desktop: `tsc --noEmit` exit 0 and `vite build` exit 0 on `claude/capture-in-app`.
+
+### Next 3 tasks
+
+1. Run the packaged or Electron app with the stand-in engine and record the flight check, the reason and the shared record in screenshots.
+2. Add a licensed real clip with independent checkpoints to the benchmark set, once its licence and consent are recorded in `scripts/benchmark`.
+3. Decide with the desktop thread whether the shared record needs its own screen or stays in the Export menu.
 ## 2026-12-28, section 5 pass 4 (Compare legends, 3D measurement status, I and M shortcuts)
 
 - **Source SHA at start:** the workspace branch after PR #74 (`claude/project-thread-t96u56-workspace`). Branch `claude/project-thread-t96u56-workspace-2`.
@@ -316,6 +353,14 @@ Supported hardware: Windows 11 x64 with Docker Desktop and WSL2. Windows 10 and 
 - **Shortcuts:** `I` shows or hides the inspector; `M` switches to the map when the project has a position on Earth. Both are ignored while typing and with Ctrl, Alt or Meta. `R` and the map tool keys are unchanged. The 3D status bar names `I`. Test: `viewer_shortcuts.test.cjs`, 4 of 4 pass. In Electron, `I` hid and showed the inspector (true, false, true).
 - **Checks:** `tsc --noEmit` exit 0, `vite build` exit 0, desktop tests 129 pass, 1 fails (Draco, root only).
 - **Not done:** a job panel. The 3D inspector already has a Processing section (Frames used, Quality, Time taken, Finished), and the Processing page covers the failed, cancelled and running states. Neither was changed in this pass, so the job panel gap stays open.
+
+---
+
+## 2026-12-28, section 5 pass 6 (Compare uses one colour range by default)
+
+- **Change:** Compare draws the Earlier and Later surfaces with one shared height range by default, so one colour means one height on both sides. A checkbox, "Same colour range on both sides", turns it off to show each project's own range. The legends show the range in use.
+- **Real data:** run a and run b (`repeat-runs`), 1280 px. The shared legend reads 100.3 m to 116.7 m on both sides (`compare-shared-1280.png`). Before (separate ranges, 100.3–116.4 m and 100.6–116.7 m) is in `compare-legend-1280.png`.
+- **Checks:** `tsc --noEmit` exit 0, `vite build` exit 0, `node --test tests/compare_range.test.cjs` 2 of 2 pass.
 
 ---
 

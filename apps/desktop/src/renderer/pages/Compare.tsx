@@ -3,6 +3,7 @@ import { useNavigate, useParams } from "react-router-dom";
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
 import { ApiError, apiBaseSync, errorText, fetchJson, type Job } from "../api";
+import { comparisonRanges, type Range } from "../utils/height-range";
 import type { MapData } from "../utils/map";
 import Button from "../components/Button";
 import { Legend } from "../components/MapView";
@@ -46,7 +47,7 @@ function mount(element: HTMLElement, extent: { left: number; top: number }): L.M
 }
 
 /** Heights of one file, one tile of 256 pixels at a time, in the colours of the legend. */
-function heightTiles(jobId: string, data: MapData, opacity: number): L.GridLayer {
+function heightTiles(jobId: string, data: MapData, opacity: number, range: Range = data.heights): L.GridLayer {
   const area = data.heights.dsm;
   const layer = L.gridLayer({ tileSize: TILE, opacity, minZoom: -4, maxZoom: 8, noWrap: true, bounds: area ? L.latLngBounds([area.bottom, area.left], [area.top, area.right]) : undefined });
   // A tile is one request for the heights of its square, drawn in the legend's colours.
@@ -56,13 +57,18 @@ function heightTiles(jobId: string, data: MapData, opacity: number): L.GridLayer
       const metres = TILE / 2 ** coords.z;
       const left = (area?.left ?? 0) + coords.x * metres;
       const top = (area?.top ?? 0) - coords.y * metres;
-      const query = new URLSearchParams({ left: String(left), top: String(top), width: String(metres), height: String(metres), low: String(data.heights.low), high: String(data.heights.high), interval: "1" });
+      const query = new URLSearchParams({ left: String(left), top: String(top), width: String(metres), height: String(metres), low: String(range.low), high: String(range.high), interval: "1" });
       tile.onload = () => done(undefined, tile);
       tile.onerror = () => done(new Error("tile"), tile);
       tile.src = `${apiBaseSync()}/jobs/${jobId}/map/heights/dsm/height?${query}`;
       return tile;
     },
   });
+}
+
+/** The colour range each surface is drawn with: shared by default, so one colour means one height. */
+function colourRanges(maps: { earlier: MapData; later: MapData }, shared: boolean) {
+  return comparisonRanges(maps.earlier.heights, maps.later.heights, shared);
 }
 
 /** The service answers a refusal as {"detail": "..."}; the sentence is what the person needs to read. */
@@ -88,6 +94,7 @@ export default function Compare() {
   const [shown, setShown] = useState(DEFAULT_THRESHOLD);
   const [maps, setMaps] = useState<{ earlier: MapData; later: MapData } | null>(null);
   const [result, setResult] = useState<Compared | null>(null);
+  const [sharedRange, setSharedRange] = useState(true); // one colour range for both surfaces, so one colour means one height
   const [showUnchecked, setShowUnchecked] = useState(false); // volumes and the change map, even where the heights disagree
   const [refusal, setRefusal] = useState<string | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
@@ -148,13 +155,13 @@ export default function Compare() {
       if (!element || !area) continue;
       drop(leaflet.current, name);
       const map = mount(element, { left: area.left, top: area.top });
-      heightTiles(name === "earlier" ? id : other, data, 1).addTo(map);
+      heightTiles(name === "earlier" ? id : other, data, 1, colourRanges(maps, sharedRange)[name]).addTo(map);
       map.fitBounds(L.latLngBounds([area.bottom, area.left], [area.top, area.right]), { padding: [8, 8] });
       leaflet.current[name] = map;
       follow(name, map);
     }
     return () => { drop(leaflet.current, "earlier"); drop(leaflet.current, "later"); };
-  }, [maps, id, other]);
+  }, [maps, id, other, sharedRange]);
 
   // The change between them, red and blue, over the overlap.
   useEffect(() => {
@@ -164,7 +171,7 @@ export default function Compare() {
     drop(leaflet.current, "change");
     const { overlap } = result;
     const map = mount(element, { left: overlap.left, top: overlap.top });
-    heightTiles(other, maps.later, 0.35).addTo(map);
+    heightTiles(other, maps.later, 0.35, colourRanges(maps, sharedRange).later).addTo(map);
     const bounds = L.latLngBounds([overlap.bottom, overlap.left], [overlap.top, overlap.right]);
     // The change map is withheld with the volumes when the two heights disagree in offset or tilt.
     if (!result.change.withheldReason) L.imageOverlay(`${apiBaseSync()}/jobs/${id}/compare/${other}/change.png?threshold=${shown}`, bounds, { interactive: false }).addTo(map);
@@ -172,7 +179,7 @@ export default function Compare() {
     leaflet.current.change = map;
     follow("change", map);
     return () => { drop(leaflet.current, "change"); };
-  }, [maps, result, id, other, shown]);
+  }, [maps, result, id, other, shown, sharedRange]);
 
   return (
     <main style={{ display: "flex", flexDirection: "column", gap: 12, padding: 16, height: "100vh", width: "100%", boxSizing: "border-box" }}>
@@ -191,6 +198,10 @@ export default function Compare() {
           <output>{threshold.toFixed(1)} m</output>
         </label>
         <label style={{ display: "inline-flex", gap: 6, alignItems: "center" }}>
+          <input type="checkbox" checked={sharedRange} onChange={(e) => setSharedRange(e.target.checked)} />
+          Same colour range on both sides
+        </label>
+        <label style={{ display: "inline-flex", gap: 6, alignItems: "center" }}>
           <input type="checkbox" checked={showUnchecked} onChange={(e) => setShowUnchecked(e.target.checked)} />
           Show volumes and the change map anyway
         </label>
@@ -204,8 +215,8 @@ export default function Compare() {
       {!others.length && !failure && <p style={{ margin: 0 }}>Finish a second project of the same site to compare with. To try it, see scripts/history/make_test_projects.py.</p>}
 
       <section style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 8, flex: 1, minHeight: 360 }}>
-        <figure style={{ margin: 0, minHeight: 0, display: "flex", flexDirection: "column" }}><figcaption>Earlier: {names[id] ?? ""}</figcaption><div style={{ position: "relative", flex: 1, minHeight: 320 }}><div ref={(el) => { boxes.current.earlier = el; }} style={{ position: "absolute", inset: 0, background: "#f4f4f2" }} />{maps?.earlier.heights.dsm && <Legend heights={maps.earlier.heights} layer="dsm" slope={false} />}</div></figure>
-        <figure style={{ margin: 0, minHeight: 0, display: "flex", flexDirection: "column" }}><figcaption>Later: {names[other] ?? ""}</figcaption><div style={{ position: "relative", flex: 1, minHeight: 320 }}><div ref={(el) => { boxes.current.later = el; }} style={{ position: "absolute", inset: 0, background: "#f4f4f2" }} />{maps?.later.heights.dsm && <Legend heights={maps.later.heights} layer="dsm" slope={false} />}</div></figure>
+        <figure style={{ margin: 0, minHeight: 0, display: "flex", flexDirection: "column" }}><figcaption>Earlier: {names[id] ?? ""}</figcaption><div style={{ position: "relative", flex: 1, minHeight: 320 }}><div ref={(el) => { boxes.current.earlier = el; }} style={{ position: "absolute", inset: 0, background: "#f4f4f2" }} />{maps?.earlier.heights.dsm && <Legend heights={{ ...maps.earlier.heights, ...colourRanges(maps, sharedRange).earlier }} layer="dsm" slope={false} />}</div></figure>
+        <figure style={{ margin: 0, minHeight: 0, display: "flex", flexDirection: "column" }}><figcaption>Later: {names[other] ?? ""}</figcaption><div style={{ position: "relative", flex: 1, minHeight: 320 }}><div ref={(el) => { boxes.current.later = el; }} style={{ position: "absolute", inset: 0, background: "#f4f4f2" }} />{maps?.later.heights.dsm && <Legend heights={{ ...maps.later.heights, ...colourRanges(maps, sharedRange).later }} layer="dsm" slope={false} />}</div></figure>
         <figure style={{ margin: 0, minHeight: 0, display: "flex", flexDirection: "column" }}><figcaption>Change: red rose, blue fell, clear under {shown.toFixed(1)} m</figcaption><div ref={(el) => { boxes.current.change = el; }} style={{ flex: 1, minHeight: 320, background: "#f4f4f2" }} /></figure>
       </section>
 
