@@ -23,13 +23,13 @@ from orchestrator.verify import verify
 CATEGORIES = ("names", "times", "place", "sensors")
 # Keys in the manifest that carry each kind of detail. Matched by name wherever they appear.
 _KEYS: dict[str, frozenset[str]] = {
-    # `file` is each frame's image name; `reason` and `description` are free text the person wrote.
-    "names": frozenset({"name", "fileName", "file", "description", "reason"}),
+    # `error` and `message` are text that can repeat a file name; `reason` and `description` are free text the person wrote.
+    "names": frozenset({"name", "fileName", "file", "description", "reason", "error", "message"}),
     # `timeS` is a frame's time in the video.
     "times": frozenset({"creationTime", "createdAt", "startedAt", "endedAt", "at", "stages", "captureStart", "captureEnd", "timeS"}),
     "place": frozenset({"crsHeader", "horizontalCrs", "crsIdentified"}),
     # `platform` names the computer's operating system, which can carry its version and machine type.
-    "sensors": frozenset({"altitudeReference", "altitudeReferences", "cameras", "models", "platform"}),
+    "sensors": frozenset({"altitudeReference", "altitudeReferences", "cameras", "models", "platform", "parser"}),
 }
 BUNDLE_NAME = "posEye-project-record.zip"
 

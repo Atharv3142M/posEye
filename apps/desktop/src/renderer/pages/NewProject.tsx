@@ -224,6 +224,7 @@ export default function NewProject() {
 
           <aside className="preflight" aria-labelledby="preflight">
             <h2 id="preflight">Before you start</h2>
+            <div className="preflight-body">
             <ul aria-live="polite">
               {checks.map((c) => (
                 <li key={c.label}>
@@ -259,8 +260,11 @@ export default function NewProject() {
                 </label>
               )}
             </section>
-            <Button type="submit" variant="primary" disabled={!ready || starting}>{starting ? "Starting…" : "Start processing"}</Button>
-            {error && <p role="alert" className="danger" style={{ marginTop: 10 }}>{error}</p>}
+            </div>
+            <div className="preflight-foot">
+              <Button type="submit" variant="primary" disabled={!ready || starting}>{starting ? "Starting…" : "Start processing"}</Button>
+              {error && <p role="alert" className="danger" style={{ marginTop: 10 }}>{error}</p>}
+            </div>
           </aside>
         </form>
       </div>
