@@ -66,6 +66,26 @@ Fix for v1.0.0 (not applied: it changes a published release, so Atharv decides).
 And attach `ffmpeg-9.1.tar.xz` (and its `.asc`) to the `v1.0.0` release. Its hash is above and can be
 checked against the official archive.
 
+## Option: an LGPL build instead (analysis, not switched)
+
+What the app uses from FFmpeg (checked in `apps/pipeline` and `apps/orchestrator`):
+
+- Decoding the input video, with the filters `fps` and `scale` and `format`, into JPEG stills (`mjpeg`) and PNG samples (`png`), in `extract.py` and `capture_sample.py`.
+- A stream-copy probe (`-c copy -f framecrc`) in `probe.py`. It doesn't encode.
+- No encoder for H.264 or H.265 runs in the app. `libx264` appears only in `scripts/qualification/build_video.py`, a test-fixture generator that isn't shipped.
+
+The GPL-only parts of this build are the encoders `libx264` and `libx265`, the filters from `libvidstab` and `librubberband`, `avisynth`, and `libxvid`. The app calls none of them.
+
+The decoders and filters the app needs are native in this build and don't depend on GPL libraries: `h264`, `hevc`, `av1` (with `libaom_av1`), `prores`, `dnxhd`, `mjpeg`, `png`, and the `fps`, `scale` and `format` filters.
+
+What an LGPL build would cost:
+- **No ready-made LGPL package from gyan.dev.** Its essentials and full builds are all `--enable-gpl`. The LGPL build would have to be built from FFmpeg 9.1 source with `--disable-gpl`, in CI or elsewhere, and then pinned like the current binary. That build is new work.
+- **LGPL linking rules.** The gyan build is static. A static LGPL build must also meet the LGPL relinking obligations, so it should be built as shared DLLs (ffmpeg.exe with its avcodec/avformat DLLs). Shipping the DLLs and their source offers is additional packaging.
+- **Source still owed.** LGPL needs the source of FFmpeg and any LGPL library it links (for example libmp3lame, libgme), so the source-archive work is still needed, just for fewer libraries.
+- **Input formats.** The decoders the app needs are native and should be unaffected. Confirm this on the real fixtures (the Path5 clip and the JB3D clip) before switching, because the app's input is other people's drone footage.
+
+Recommendation: keep the GPL build for 1.1, because it is the one that's pinned and verified here. Switch to an LGPL build later only if it is built by CI, its binary is pinned, and it passes the real-footage check. Until then, the source archive and the library list in `third_party/ffmpeg-notices/` are the offer for the GPL build.
+
 ## Still missing
 
 1. Confirming that commit `74e4393595` matches the 9.1 tarball, and that gyan.dev applies no patches. Needs GitHub's FFmpeg repository, which this session cannot reach.
