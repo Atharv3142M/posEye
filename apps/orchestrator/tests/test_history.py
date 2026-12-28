@@ -319,3 +319,45 @@ def test_a_project_without_a_vertical_datum_is_marked_for_checking_but_not_withh
     check = {c["name"]: c["status"] for c in found["validation"]}
     assert check["verticalDatum"] == "check"
     assert found["change"]["volumes"] == "shown"
+
+
+def _stockpile(z: np.ndarray, height: float) -> np.ndarray:
+    """The base surface with a 20 m by 20 m stockpile of `height` added in the middle."""
+    x, y = _grid()
+    out = z.copy()
+    out[(np.abs(x - (LEFT + 100)) < 10) & (np.abs(y - (TOP - 75)) < 10)] += height
+    return out
+
+
+def test_a_series_gives_each_step_and_each_against_the_first(tmp_path):
+    base = _surface()
+    raised = _stockpile(base, 3.0)  # 1200 m3 added to the first project
+    x, y = _grid()
+    pit = raised.copy()
+    pit[(np.abs(x - (LEFT + 150)) < 5) & (np.abs(y - (TOP - 120)) < 5)] -= 3.0  # a 10 m by 10 m pit, 3 m deep: 300 m3 cut
+    works = [_project(tmp_path / f"p{i}", z) for i, z in enumerate((base, raised, pit))]
+    found = history.series(works)
+    assert found["projects"] == 3
+    first, second = found["steps"]
+    assert first["refused"] is None and first["fillM3"] == pytest.approx(1200.0, rel=0.02)
+    assert second["cutM3"] == pytest.approx(300.0, rel=0.02) and second["fillM3"] == pytest.approx(0.0, abs=1e-6)
+    cumulative = found["sinceFirst"][-1]
+    assert cumulative["netM3"] == pytest.approx(900.0, rel=0.03), "1200 added and 300 cut since the first project"
+
+
+def test_a_series_refuses_the_step_that_does_not_line_up_and_keeps_the_others(tmp_path):
+    base = _surface()
+    raised = _stockpile(base, 3.0)
+    x, y = _grid()
+    moved = _surface(left=LEFT + 6.0)  # the third flight is registered 6 m away on the ground
+    works = [_project(tmp_path / f"p{i}", z) for i, z in enumerate((base, raised, moved))]
+    found = history.series(works)
+    assert found["steps"][0]["refused"] is None
+    assert "does not line up" in found["steps"][1]["refused"]
+    assert found["sinceFirst"][1]["refused"] is not None
+
+
+def test_a_series_needs_two_projects(tmp_path):
+    work = _project(tmp_path / "p0", _surface())
+    with pytest.raises(history.HistoryError, match="at least two"):
+        history.series([work])

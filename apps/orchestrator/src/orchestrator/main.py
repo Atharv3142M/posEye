@@ -1720,6 +1720,13 @@ def compare_heatmap(job_id: str, other_id: str, threshold: float = Query(history
     return Response(history.heatmap(*_pair_dirs(job_id, other_id), threshold), media_type="image/png", headers={"Cache-Control": "private, max-age=3600"})
 
 
+@app.get("/series", dependencies=[Depends(verify_api_token)])
+def change_series(jobs: list[str] = Query(...), threshold: float = Query(history.THRESHOLD_M, gt=0, le=2, allow_inf_nan=False),
+                  showUnchecked: bool = Query(False)) -> dict:
+    """The change through several finished projects of one site, in the order given (earliest first). Nothing is saved."""
+    return history.series([_map_job(job_id).work_dir for job_id in jobs], threshold, show_unchecked=showUnchecked)
+
+
 @app.get("/jobs/{job_id}/compare/{other_id}/change.tif", dependencies=[Depends(verify_api_token)])
 def compare_change_raster(job_id: str, other_id: str, threshold: float = Query(history.THRESHOLD_M, gt=0, le=2, allow_inf_nan=False),
                           showUnchecked: bool = Query(False)) -> Response:
