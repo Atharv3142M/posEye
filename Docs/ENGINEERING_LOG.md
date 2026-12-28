@@ -427,3 +427,20 @@ Checked in the real app (Electron, 1280 px, fixture projects). Records are in `/
   - Ctrl+C at `reconstructing 0%` (4 s in): exit 1, stage `cancelled`, `errorCode` `CANCELLED`. The engine task reached code 50 (cancelled).
   - Exit codes: 4 (status, not found), 2 (missing video), 5 (folder held; message names the holder). `status` while held: exit 1 for a cancelled project, `folderInUse` true; after release, false.
 - **Not verified:** real footage with GPS; the Electron app with the lock (the app's backend only imports and starts the lock in tests); Windows lock behaviour.
+
+## 2026-12-28, section 8 step 4: scaling profile (no change made)
+
+Measured on this container (4 cores, 15 GB, no GPU), branch `claude/project-thread-elthd7-cli`.
+
+| Run | Input | Frames kept | Wall | Our stages | Engine (NodeODM 3.6.2) | Peak RSS (posEye process) |
+|---|---|---|---|---|---|---|
+| A: real engine, CLI | 40 s, 1280x720, synthetic | 25 | 57.6 s | extract 1.7 s, filter 1.2 s, geotag 0.1 s, upload 0.3 s, convert 1.9 s | reconstruct 51.5 s, post 0.1 s | 436 MB |
+| B: our pipeline, stub engine | 300 s, 1280x720, synthetic | 321 (of about 900 sampled at 3 fps) | 22.0 s | extract 10.6 s, filter 10.3 s, geotag 0.5 s | not run (stub) | 203 MB |
+
+Engine memory in run A peaked near 0.8 GiB of 15.7 GiB, with the container CPU near 100%.
+
+**Where the time goes:** reconstruction inside NodeODM is by far the largest cost. Our stages scale with clip length, at about 1 s per 30 s of video for extraction and filtering each, and our process stayed at 200 to 440 MB.
+
+**Decision: no scaling change.** The numbers do not justify one. Our stages are a few percent of a real run, and memory is far below the 2 GB preflight limit, so bounded decoding, thumbnails or an intermediate cache would add complexity without a measured gain. If a user needs it, the next measurement is a 30 to 60 minute clip on this box, to see whether extraction and filtering stay linear and whether the engine's memory grows.
+
+**Not measured:** GLB size and conversion time on large meshes (the stub makes a one-triangle mesh); the packaged Windows build; the queue with two jobs.
