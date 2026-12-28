@@ -6,8 +6,8 @@ open it. A path is allowed when it is:
 1. granted: the user picked it in the app's file dialog or dropped it on the window
    (POST /import-grants), for this run of the orchestrator only;
 2. under a configured project root (DT_PROJECT_ROOTS, separated with os.pathsep);
-3. already recorded by a job the orchestrator knows about (so resume, reproduce and
-   relinked sources keep working after a restart).
+3. already recorded by a job the orchestrator knows about (so resume and reproduce
+   keep working after a restart).
 
 This is not a sandbox. A client holding the API token can grant any existing file.
 The gate stops clients that name files outside what the user chose or the project

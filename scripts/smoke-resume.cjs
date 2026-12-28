@@ -135,6 +135,8 @@ async function checkResume({ launch, ffmpeg, folder, until, enginePort = 3000 })
     if (!r.ok) throw new Error(r.status + " " + await r.text());
     return r.json();
   })()`);
+  // The app's file picker and drop handler grant chosen files to the engine. The smoke's files are chosen the same way here.
+  const grant = (paths) => app.evaluate(`window.dt.grantImports(${JSON.stringify(paths)}).then((r) => { if (!r.ok) throw new Error("grant refused: " + r.error); return r; })`);
   const job = (id) => api("GET", `/jobs/${id}`);
   const reached = (id, stage) => until(`project at "${stage}"`, 60000, async () => {
     const now = await job(id);
@@ -152,6 +154,7 @@ async function checkResume({ launch, ffmpeg, folder, until, enginePort = 3000 })
   try {
     app = await launch();
     await ready();
+    await grant([video, srt]);
     const a = await api("POST", "/jobs", { videoPath: video, srtPath: srt, preset: "low", name: "first" });
     const b = await api("POST", "/jobs", { videoPath: video, srtPath: srt, preset: "low", name: "second" });
     await reached(a.id, "reconstructing");
@@ -162,6 +165,7 @@ async function checkResume({ launch, ffmpeg, folder, until, enginePort = 3000 })
 
     app = await launch();
     await ready();
+    await grant([video, srt]);
     assert.deepEqual([(await job(a.id)).resumeFrom, (await job(b.id)).resumeFrom], ["engine", "queue"]);
     await pressResume(a.id);
     await reached(a.id, "reconstructing");
@@ -226,6 +230,7 @@ async function checkResume({ launch, ffmpeg, folder, until, enginePort = 3000 })
     });
     assert.ok(exported.ok && exported.path === null && exported.checkPath, JSON.stringify(exported));
     await app.evaluate(`location.hash = "#/processing/${c.id}"`);
+    await grant([exported.checkPath]);
     await api("POST", `/jobs/${c.id}/gcp`, { gcpPath: "", checkPath: exported.checkPath });
     const checked = await reached(c.id, "ready");
     const sent = [...engine.tasks.values()].at(-1);
