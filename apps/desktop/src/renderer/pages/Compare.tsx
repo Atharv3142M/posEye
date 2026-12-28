@@ -17,7 +17,9 @@ type Compared = {
   overlap: { left: number; right: number; bottom: number; top: number };
   overlapM2: number;
   missing: number;
-  change: { thresholdM: number; fillM3: number | null; cutM3: number | null; netM3: number | null; withheldReason: string | null; caution: string | null };
+  change: { thresholdM: number; fillM3: number | null; cutM3: number | null; netM3: number | null; volumes: "shown" | "withheld"; withheldReason: string | null; caution: string | null };
+  validation: { name: string; status: "ok" | "check" | "withheld" | "not-checked"; detail: string }[];
+  cells: { unknownM2: number; indeterminateM2: number; raisedM2: number; loweredM2: number };
   areas: Area[];
 };
 
@@ -217,7 +219,7 @@ export default function Compare() {
       <section style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 8, flex: 1, minHeight: 360 }}>
         <figure style={{ margin: 0, minHeight: 0, display: "flex", flexDirection: "column" }}><figcaption>Earlier: {names[id] ?? ""}</figcaption><div style={{ position: "relative", flex: 1, minHeight: 320 }}><div ref={(el) => { boxes.current.earlier = el; }} style={{ position: "absolute", inset: 0, background: "#f4f4f2" }} />{maps?.earlier.heights.dsm && <Legend heights={{ ...maps.earlier.heights, ...colourRanges(maps, sharedRange).earlier }} layer="dsm" slope={false} />}</div></figure>
         <figure style={{ margin: 0, minHeight: 0, display: "flex", flexDirection: "column" }}><figcaption>Later: {names[other] ?? ""}</figcaption><div style={{ position: "relative", flex: 1, minHeight: 320 }}><div ref={(el) => { boxes.current.later = el; }} style={{ position: "absolute", inset: 0, background: "#f4f4f2" }} />{maps?.later.heights.dsm && <Legend heights={{ ...maps.later.heights, ...colourRanges(maps, sharedRange).later }} layer="dsm" slope={false} />}</div></figure>
-        <figure style={{ margin: 0, minHeight: 0, display: "flex", flexDirection: "column" }}><figcaption>Change: red rose, blue fell, clear under {shown.toFixed(1)} m</figcaption><div ref={(el) => { boxes.current.change = el; }} style={{ flex: 1, minHeight: 320, background: "#f4f4f2" }} /></figure>
+        <figure style={{ margin: 0, minHeight: 0, display: "flex", flexDirection: "column" }}><figcaption>Change: red rose and blue fell by {shown.toFixed(1)} m or more; grey moved less, so it is not known to have changed; clear is unknown</figcaption><div ref={(el) => { boxes.current.change = el; }} style={{ flex: 1, minHeight: 320, background: "#f4f4f2" }} /></figure>
       </section>
 
       <section aria-label="Volumes">
@@ -231,6 +233,20 @@ export default function Compare() {
                 Whole overlap, {Math.round(result.overlapM2).toLocaleString()} m²: fill {volumeText(result.change.fillM3)}, cut {volumeText(result.change.cutM3)}, net {volumeText(result.change.netM3)}.
                 Height changes under {result.change.thresholdM.toFixed(1)} m are not counted. Water and vegetation can differ from one run to the next by more than that, so read the change over them with care.
               </p>
+            )}
+            {result && (
+              <details>
+                <summary>Checks and evidence</summary>
+                <ul>
+                  {result.validation.map((c) => <li key={c.name}>{c.name}: {c.status}. {c.detail}</li>)}
+                </ul>
+                <p style={{ margin: "4px 0" }}>
+                  Indeterminate {Math.round(result.cells.indeterminateM2).toLocaleString()} m², unknown {Math.round(result.cells.unknownM2).toLocaleString()} m².
+                </p>
+                {result.change.volumes === "shown" && (
+                  <a href={`${apiBaseSync()}/jobs/${id}/compare/${other}/change.tif?threshold=${shown}${showUnchecked ? "&showUnchecked=true" : ""}`} download>Download change GeoTIFF</a>
+                )}
+              </details>
             )}
             {result.areas.length > 0 && (
               <table>

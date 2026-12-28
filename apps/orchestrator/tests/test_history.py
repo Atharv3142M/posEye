@@ -12,6 +12,9 @@ from PIL import Image
 from rasterio.crs import CRS
 from rasterio.transform import from_origin
 
+import hashlib
+import json
+
 from orchestrator import annotations, history
 
 UTM = CRS.from_epsg(32652)
@@ -148,10 +151,10 @@ def test_the_heatmap_is_red_where_it_rose_and_clear_where_it_did_not(tmp_path):
     raised[(np.abs(x - (LEFT + 100)) < 10) & (np.abs(y - (TOP - 75)) < 10)] += 3.0
     before, after = _pair(tmp_path, z, raised)
     pixels = np.asarray(Image.open(io.BytesIO(history.heatmap(before, after))))
-    rows, columns = np.nonzero(pixels[..., 3])
+    rows, columns = np.nonzero(pixels[..., 3] == 255)
     assert rows.size and (pixels[rows, columns, 0] > pixels[rows, columns, 2]).all(), "the stockpile is red"
     assert pixels.shape[:2] == (ROWS * CELL, COLUMNS * CELL), "one pixel per metre, the square the change is measured on"
-    assert pixels[0, 0, 3] == 0, "unchanged ground is clear"
+    assert pixels[0, 0, 3] == 110 and tuple(pixels[0, 0, :3]) == (150, 150, 150), "unchanged ground is grey: indeterminate, not proof of no change"
 
 
 FIXTURES = Path(__file__).parent / "fixtures" / "history"
@@ -163,8 +166,9 @@ def test_dry_ground_of_a_repeat_flight_is_not_shown_as_changed():
     found = history.compare(FIXTURES / "run-a", FIXTURES / "run-b")
     assert found["change"]["thresholdM"] == history.THRESHOLD_M == 2.0
     assert abs(found["change"]["netM3"]) < 10 and found["change"]["fillM3"] < 10 and found["change"]["cutM3"] < 10
-    painted = np.asarray(Image.open(io.BytesIO(history.heatmap(FIXTURES / "run-a", FIXTURES / "run-b"))))[..., 3]
-    assert np.mean(painted > 0) < 0.01
+    pixels = np.asarray(Image.open(io.BytesIO(history.heatmap(FIXTURES / "run-a", FIXTURES / "run-b"))))
+    assert np.mean(pixels[..., 3] == 255) < 0.01, "no dry-ground cell is painted as a change"
+    assert np.mean(pixels[..., 3] == 110) > 0.9, "the rest is indeterminate"
     assert history.compare(FIXTURES / "run-a", FIXTURES / "run-b", 0.14)["change"]["fillM3"] > 10, "at 14 cm the same ground reads as changed"
 
 
@@ -221,3 +225,97 @@ def test_a_large_stockpile_on_level_ground_does_not_fail_the_height_check(tmp_pa
     before, after = _pair(tmp_path, z, moved)
     found = history.compare(before, after)
     assert found["alignment"]["heightCheck"] == "ok"
+
+
+def test_identical_surfaces_are_indeterminate_not_unchanged(tmp_path):
+    z = _surface()
+    before, after = _pair(tmp_path, z, z.copy())
+    found = history.compare(before, after)
+    cells = found["cells"]
+    assert cells["indeterminateM2"] == pytest.approx(found["overlapM2"]), "every known cell is under the threshold"
+    assert cells["raisedM2"] == 0 and cells["loweredM2"] == 0 and cells["unknownM2"] == 0
+
+
+def test_noise_under_the_threshold_is_counted_as_indeterminate(tmp_path):
+    rng = np.random.default_rng(2)
+    z = _surface()
+    before, after = _pair(tmp_path, z, z + rng.normal(0, 0.05, z.shape))
+    found = history.compare(before, after)
+    assert found["cells"]["indeterminateM2"] == pytest.approx(found["overlapM2"])
+    assert found["cells"]["raisedM2"] == 0 and found["cells"]["loweredM2"] == 0
+
+
+def test_a_stockpile_is_counted_as_raised_and_not_indeterminate(tmp_path):
+    z = _surface()
+    raised = z.copy()
+    x, y = _grid()
+    raised[(np.abs(x - (LEFT + 100)) < 10) & (np.abs(y - (TOP - 75)) < 10)] += 3.0
+    before, after = _pair(tmp_path, z, raised)
+    found = history.compare(before, after)
+    assert found["cells"]["raisedM2"] == pytest.approx(400.0)
+    assert found["cells"]["indeterminateM2"] == pytest.approx(found["overlapM2"] - 400.0)
+
+
+def test_missing_heights_withhold_volumes_and_the_change_raster(tmp_path):
+    z = _surface()
+    gap = z.copy()
+    gap[:60, :] = -9999.0  # a strip 30 m high across the top of the overlap, about 15% of it
+    raised = z.copy()
+    raised[150:170, 150:170] += 3.0
+    before, after = _pair(tmp_path, z, gap)
+    found = history.compare(before, after)
+    assert found["missing"] > history.MISSING_MAX
+    assert found["change"]["netM3"] is None and found["change"]["volumes"] == "withheld"
+    assert "no heights" in found["change"]["withheldReason"]
+    check = {c["name"]: c["status"] for c in found["validation"]}
+    assert check["missingData"] == "withheld"
+    with pytest.raises(history.HistoryError, match="no heights"):
+        history.change_raster(before, after)
+
+
+def test_a_height_offset_withholds_the_change_raster_until_shown(tmp_path):
+    z = _surface()
+    before, after = _pair(tmp_path, z, z + 7.66)
+    with pytest.raises(history.HistoryError, match="differ by 7.66 m"):
+        history.change_raster(before, after)
+    assert history.change_raster(before, after, show_unchecked=True)[:2] in (b"II", b"MM")
+
+
+def test_the_change_raster_is_a_georeferenced_geotiff_with_its_classes(tmp_path):
+    import rasterio
+
+    z = _surface()
+    raised = z.copy()
+    x, y = _grid()
+    raised[(np.abs(x - (LEFT + 100)) < 10) & (np.abs(y - (TOP - 75)) < 10)] += 3.0
+    before, after = _pair(tmp_path, z, raised)
+    path = tmp_path / "change.tif"
+    path.write_bytes(history.change_raster(before, after))
+    with rasterio.open(path) as src:
+        assert src.crs.to_epsg() == 32652
+        assert src.transform.a == pytest.approx(1.0) and src.transform.c == pytest.approx(LEFT), "one metre squares"
+        assert src.transform.f == pytest.approx(TOP)
+        assert src.tags()["dsmSha256Before"] == hashlib.sha256((before / "odm" / "odm_dem" / "dsm.tif").read_bytes()).hexdigest()
+        change, cls = src.read(1), src.read(2)
+    assert change.max() == pytest.approx(3.0, abs=1e-3)
+    assert set(np.unique(cls)) == {1, 2}, "indeterminate and raised, nothing unknown"
+    assert (cls == 2).sum() == 400, "a 20 m by 20 m stockpile on 1 m squares"
+
+
+def test_the_evidence_names_the_surfaces_by_hash_and_no_file_paths(tmp_path):
+    z = _surface()
+    before, after = _pair(tmp_path, z, z.copy())
+    found = history.compare(before, after)
+    evidence = found["evidence"]
+    assert evidence["inputs"]["before"]["dsmSha256"] == hashlib.sha256((before / "odm" / "odm_dem" / "dsm.tif").read_bytes()).hexdigest()
+    assert evidence["rules"]["alignCellM"] == history.ALIGN_CELL_M
+    assert str(tmp_path) not in json.dumps(found), "a shared report must not carry folder names"
+
+
+def test_a_project_without_a_vertical_datum_is_marked_for_checking_but_not_withheld(tmp_path):
+    z = _surface()
+    before, after = _pair(tmp_path, z, z.copy())
+    found = history.compare(before, after)
+    check = {c["name"]: c["status"] for c in found["validation"]}
+    assert check["verticalDatum"] == "check"
+    assert found["change"]["volumes"] == "shown"

@@ -1654,6 +1654,14 @@ def compare_heatmap(job_id: str, other_id: str, threshold: float = Query(history
     return Response(history.heatmap(*_pair_dirs(job_id, other_id), threshold), media_type="image/png", headers={"Cache-Control": "private, max-age=3600"})
 
 
+@app.get("/jobs/{job_id}/compare/{other_id}/change.tif", dependencies=[Depends(verify_api_token)])
+def compare_change_raster(job_id: str, other_id: str, threshold: float = Query(history.THRESHOLD_M, gt=0, le=2, allow_inf_nan=False),
+                          showUnchecked: bool = Query(False)) -> Response:
+    """The change as a GeoTIFF for GIS. Refused with the volumes while a check fails, unless the person asks to see them anyway."""
+    return Response(history.change_raster(*_pair_dirs(job_id, other_id), threshold, show_unchecked=showUnchecked), media_type="image/tiff",
+                    headers={"Cache-Control": "private, no-store"})
+
+
 @app.get("/jobs/{job_id}/map/heights/{layer}/{style}", dependencies=[Depends(verify_api_token)])
 def map_height_tile(
     job_id: str, layer: str, style: str,
