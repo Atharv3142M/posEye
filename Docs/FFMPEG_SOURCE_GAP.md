@@ -56,19 +56,20 @@ script after the FFmpeg fetch, and uploads the bundle with the installer.
 
 Checked on 2026-12-28 (GPL-linked libraries are listed first in the manifest):
 
-- **Obtained, 30 archives**, each at the exact commit or tag: vidstab, rubberband and avisynth+ (GPL); amf-headers,
-  curl, ffnvcodec, freetype, fribidi, game-music-emu, harfbuzz, libass, libssh, libvpl, libwebp, openal-soft,
-  opencore-amr, openjpeg, openmpt, opus, SDL, speex, srt, theora, vaapi, vapoursynth, vmaf, vorbis, vpx, zeromq,
-  zimg. Each one's `git describe` at that commit reproduces the build's version string. Where the build's string
-  is a snapshot, the count from the tag was checked too (vidstab 291, game-music-emu 250, theora 224, harfbuzz 143).
-  Some differ only in the abbreviation length or in a packaging suffix (`-1`, `-2`, `-5`); the commit is the
-  tag's commit in those cases.
-- **Not obtained, 16 libraries**, listed in the bundle as `library-sources/NOT_OBTAINED.txt`:
-  - GPL: **x264 0.165.3223** (mirrors stop at build 164; the official host is refused), **x265 4.3-107-g0aa41217**
-    (mirrors stop at tag 4.2), **xvidcore 1.3.7-5** (no reachable 1.3.7 archive).
-  - Others: aom (its host is refused), cairo (refused), gsm, lame 4.0 (only 3.100 is reachable, not this build),
-    libvo-amrwbenc snapshot (only v0.1.3 is reachable), and bzip2, fontconfig, gmp, gnutls, iconv, libxml2, zlib,
-    lzma (their versions are not in `LIBRARY_VERSIONS.txt`).
+- **Obtained, 32 archives**, each at the exact commit, tag or release tarball: vidstab, rubberband, avisynth+ and
+  x264 (GPL); xvidcore (GPL, release tarball 1.3.7); amf-headers, curl, ffnvcodec, freetype, fribidi, game-music-emu,
+  harfbuzz, libass, libssh, libvpl, libwebp, openal-soft, opencore-amr, openjpeg, openmpt, opus, SDL, speex, srt,
+  theora, vaapi, vapoursynth, vmaf, vorbis, vpx, zeromq, zimg. Each commit's `git describe` (or, for snapshots, its
+  count from the tag) reproduces the build's version string. x264 is checked by CI: commit 0480cb05 is the 3223rd
+  commit on master and its `X264_BUILD` is 165. xvidcore 1.3.7 is the upstream release; the `-5` is a packaging suffix.
+  Some differ only in the abbreviation length or in a packaging suffix (`-1`, `-2`, `-5`).
+- **Not obtained, 14 libraries**, listed in the bundle as `library-sources/NOT_OBTAINED.txt`:
+  - GPL: **x265 4.3-107-g0aa41217**. Commit 0aa41217 is not in any public x265 repository reachable from CI (the
+    videolan mirror and the Bitbucket repository top out at tag 4.2, and code.videolan.org has no public x265
+    repository). It needs the 4.3 snapshot from the project.
+  - Others: aom (its host is refused here), cairo (refused here), gsm, lame 4.0 (only 3.100 is reachable, not this
+    build), libvo-amrwbenc snapshot (only v0.1.3 is reachable), and bzip2, fontconfig, gmp, gnutls, iconv, libxml2,
+    zlib, lzma (their versions are not in `LIBRARY_VERSIONS.txt`).
 - **Size:** the bundle is about 806 MB, mostly the AMF archive (625 MB: the whole AMF repository, of which only the
   headers are compiled in). It is one file, but it is large.
 
@@ -114,10 +115,9 @@ Recommendation: keep the GPL build for 1.1, because it is the one that's pinned 
 
 ## Still missing
 
-1. **GPL source for x264, x265 and xvidcore.** The exact versions in the build are not reachable from this environment
-   (see above). Until they are bundled, the bundle does not fully meet the GPL source offer for this build. Fix: a
-   source copy at those versions, or the official host allowed in the environment, then pin them in
-   `LIBRARY_SOURCES.tsv`.
+1. **GPL source for x265 4.3-107-g0aa41217.** Not in any public repository reachable from CI (see above). Until it is
+   bundled, the bundle does not fully meet the GPL source offer for this build. Fix: the 4.3 source from the project,
+   pinned in `LIBRARY_SOURCES.tsv`.
 2. Confirming that commit `74e4393595` matches the 9.1 tarball, and that gyan.dev applies no patches. Needs GitHub's
    FFmpeg repository, which this session cannot reach.
 3. The other 13 libraries listed as not obtained (`library-sources/NOT_OBTAINED.txt` in the bundle), and the licence text
