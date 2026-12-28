@@ -316,3 +316,11 @@ Supported hardware: Windows 11 x64 with Docker Desktop and WSL2. Windows 10 and 
 - **Shortcuts:** `I` shows or hides the inspector; `M` switches to the map when the project has a position on Earth. Both are ignored while typing and with Ctrl, Alt or Meta. `R` and the map tool keys are unchanged. The 3D status bar names `I`. Test: `viewer_shortcuts.test.cjs`, 4 of 4 pass. In Electron, `I` hid and showed the inspector (true, false, true).
 - **Checks:** `tsc --noEmit` exit 0, `vite build` exit 0, desktop tests 129 pass, 1 fails (Draco, root only).
 - **Not done:** a job panel. The 3D inspector already has a Processing section (Frames used, Quality, Time taken, Finished), and the Processing page covers the failed, cancelled and running states. Neither was changed in this pass, so the job panel gap stays open.
+
+---
+
+## 2026-12-28, section 5 pass 6 (Compare uses one colour range by default)
+
+- **Change:** Compare draws the Earlier and Later surfaces with one shared height range by default, so one colour means one height on both sides. A checkbox, "Same colour range on both sides", turns it off to show each project's own range. The legends show the range in use.
+- **Real data:** run a and run b (`repeat-runs`), 1280 px. The shared legend reads 100.3 m to 116.7 m on both sides (`compare-shared-1280.png`). Before (separate ranges, 100.3–116.4 m and 100.6–116.7 m) is in `compare-legend-1280.png`.
+- **Checks:** `tsc --noEmit` exit 0, `vite build` exit 0, `node --test tests/compare_range.test.cjs` 2 of 2 pass.
