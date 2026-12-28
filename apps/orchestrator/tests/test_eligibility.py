@@ -7,11 +7,12 @@ GOOD_CHECKS = {"count": 40, "rmsX": 0.1, "rmsY": 0.1, "rmsZ": 0.2, "rmsXY": 0.14
 OK_HEIGHTS = {"status": "ok", "count": 30}
 OK_GPS = {"count": 30, "beyondThresholdCount": 0}
 GOOD_COVERAGE = {"areaM2": 900.0, "fractionOfBounds": 0.95}
+CORNERS = [{"id": f"CP{i}", "x": x, "y": y, "error3D": 0.1} for i, (x, y) in enumerate([(0, 0), (100, 0), (0, 100), (100, 100), (50, 50), (20, 80)])]
 
 
 def _assess(**over):
     base = dict(georeferenced=True, checkpoints=GOOD_CHECKS, checkpoint_problem=False, heights=OK_HEIGHTS,
-                gps=OK_GPS, coverage=GOOD_COVERAGE)
+                gps=OK_GPS, coverage=GOOD_COVERAGE, checkpoint_points=[dict(p) for p in CORNERS])
     return assess(**{**base, **over})
 
 
@@ -83,7 +84,6 @@ def test_checkpoints_without_a_vertical_error_do_not_validate_volumes():
     assert result["measurements"]["volume"] == UNVERIFIED
 
 
-CORNERS = [{"id": f"CP{i}", "x": x, "y": y, "error3D": 0.1} for i, (x, y) in enumerate([(0, 0), (100, 0), (0, 100), (100, 100), (50, 50), (20, 80)])]
 
 
 def test_checkpoints_bunched_in_one_corner_do_not_validate_the_site():
@@ -115,3 +115,15 @@ def test_the_height_reference_is_stated_only_when_the_survey_names_one():
     assert vertical_reference("EPSG:32632+5773").startswith("stated")
     assert vertical_reference(None).startswith("unknown")
     assert _assess(survey_crs="EPSG:32632")["heightReference"].startswith("unknown")
+
+
+def test_an_older_record_without_checkpoint_places_keeps_the_lower_status():
+    result = _assess(checkpoint_points=None)
+    assert result["measurements"]["distance"] == UNVERIFIED
+    assert any("spread of the checkpoints" in r and "not recorded" in r for r in result["reasons"])
+
+
+def test_the_minimum_checkpoint_count_is_thirty():
+    result = _assess(checkpoints={**GOOD_CHECKS, "count": 29}, checkpoint_points=CORNERS)
+    assert result["measurements"]["distance"] == UNVERIFIED
+    assert any("Only 29 independent checkpoints" in r for r in result["reasons"])

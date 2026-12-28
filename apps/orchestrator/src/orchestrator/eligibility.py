@@ -93,6 +93,11 @@ def assess(*, georeferenced: bool, checkpoints: dict[str, Any] | None, checkpoin
         base = VALIDATED
         reasons.append(f"Checked against {count} independent checkpoints. The errors hold for this project only; see the checkpoint report.")
 
+    if base == VALIDATED and checkpoint_points is None:
+        # An older record without checkpoint places: its spread cannot be judged, so it keeps the lower status.
+        base = UNVERIFIED
+        reasons.append("The spread of the checkpoints across the site is not recorded, so they do not validate the measurements.")
+
     if base == VALIDATED and heights is None:
         # Without the camera-height check, a height fault cannot be ruled out, so nothing is granted.
         base = UNVERIFIED

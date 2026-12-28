@@ -7,6 +7,8 @@ export type Eligibility = {
   overall: MeasureStatus;
   measurements: Record<MeasureKind, MeasureStatus>;
   reasons: string[];
+  /** The height reference the checkpoints use, or a statement that it is unknown. */
+  heightReference?: string;
 };
 
 const LABEL: Record<MeasureStatus, string> = {
