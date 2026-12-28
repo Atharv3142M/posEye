@@ -33,7 +33,7 @@ const crypto = require("node:crypto");
 const { Readable } = require("node:stream");
 const { pipeline } = require("node:stream/promises");
 const { waitForDocker, createEngineSetup, withDockerOnPath, findDockerDesktop, pullImage, explainEngineError, throwIfCancelled, parseImageRef } = require("./docker_startup.cjs");
-const { planNodeOdm, provisionNodeOdm, isPosEyeManaged, buildDockerRunArgs, IMAGE_DIGESTS } = require("./nodeodm_plan.cjs");
+const { planNodeOdm, provisionNodeOdm, isPosEyeManaged, buildDockerRunArgs, IMAGE_DIGESTS, repoDigestsMatch } = require("./nodeodm_plan.cjs");
 
 // Also inherited by the orchestrator, which looks for docker on PATH too.
 if (process.platform === "win32") process.env.PATH = withDockerOnPath(process.env.PATH, process.env);
@@ -547,6 +547,16 @@ async function ensureNodeOdm(signal) {
   return nodeOdmProvisionPromise;
 }
 
+async function imageRepoDigests(ref) {
+  const out = await run("docker", ["image", "inspect", "--format", "{{json .RepoDigests}}", ref]).catch(() => "");
+  try {
+    const list = JSON.parse((out || "").trim());
+    return Array.isArray(list) ? list : [];
+  } catch {
+    return [];
+  }
+}
+
 async function inspectDockerContainer(name) {
   const out = await run("docker", ["inspect", "--format", "{{json .}}", name]).catch(() => "");
   if (!out || !out.trim()) return null;
@@ -560,6 +570,7 @@ async function inspectDockerContainer(name) {
       image: data?.Config?.Image || "",
       configImage: data?.Config?.Image || "",
       imageId: data?.Image || "",
+      repoDigests: data?.Image ? await imageRepoDigests(data.Image) : [],
       labels: data?.Config?.Labels || {},
       hasGpu: /gpu|nvidia/i.test(deviceRequests) || /nvidia/i.test(runtime),
       publicPort: Object.values(data?.HostConfig?.PortBindings || {}).flat().some((b) => b && b.HostIp !== "127.0.0.1"),
@@ -623,6 +634,11 @@ async function _ensureNodeOdmInternal(signal) {
       } catch {
         return false;
       }
+    },
+    imageVerified: async (image) => {
+      // The image counts only when its registry digest is the pinned one, so a moved tag is not trusted.
+      const repoDigests = await imageRepoDigests(image);
+      return repoDigestsMatch(repoDigests, image);
     },
     loadOfflineTar: async (image) => {
       throwIfCancelled(signal);

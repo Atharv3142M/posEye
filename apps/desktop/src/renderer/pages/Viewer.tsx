@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { Fragment, useCallback, useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { apiBaseSync, downloadAsset, errorText, fetchJson, formatDateTime, formatDuration, type Job } from "../api";
 import { toast } from "../components/Toast";
@@ -14,6 +14,8 @@ import ThreeViewer, { type MeasureResult, type ModelStats, type ModelLoadPhase, 
 import { useProject } from "../hooks/useProject";
 import { checkResult, shortStatement } from "../utils/checkpoints";
 import { comparisonRows, comparisonSummary, type Comparison } from "../utils/comparison";
+import { eligibilityRows, type Eligibility } from "../utils/eligibility";
+import { INSPECTOR_DEFAULT, INSPECTOR_MAX, INSPECTOR_MIN, clampInspectorWidth, widthAfterKey } from "../utils/inspector-width";
 import { crsLabel, formatDirection, formatPixelSize, contourLayer, formatPosition, framePosition, heightStatement, modelShift, northStatement, stepFrame, viewTarget, type MapData, type PlaceHeights, type Selection, type XY } from "../utils/map";
 import { QUALITY } from "../utils/stages";
 
@@ -143,12 +145,62 @@ function SelectionSection({ jobId, map, selected, onSelect, hint }: SelectionPro
   );
 }
 
-type MapInspectorProps = SelectionProps & { drawings: ReactNode; pictures: ReactNode; rows: ReactNode; control: boolean; checked: boolean };
+type MapInspectorProps = SelectionProps & { drawings: ReactNode; pictures: ReactNode; rows: ReactNode; control: boolean; checked: boolean; eligibility: Eligibility | null | undefined };
 
-function MapInspector({ jobId, map, drawings, pictures, rows, selected, onSelect, control, checked }: MapInspectorProps) {
+/** Where the inspector's width is set from the keyboard or by dragging. */
+function InspectorHandle({ width, onChange }: { width: number; onChange: (next: number) => void }) {
+  const drag = useRef<{ x: number; w: number } | null>(null);
+  const stop = () => { drag.current = null; };
+  return (
+    <div
+      className="inspector-handle"
+      role="separator"
+      aria-orientation="vertical"
+      aria-label="Resize the inspector"
+      aria-valuemin={INSPECTOR_MIN}
+      aria-valuemax={INSPECTOR_MAX}
+      aria-valuenow={width}
+      tabIndex={0}
+      onPointerDown={(e) => { drag.current = { x: e.clientX, w: width }; e.currentTarget.setPointerCapture(e.pointerId); }}
+      onPointerMove={(e) => { if (drag.current) onChange(clampInspectorWidth(drag.current.w + (drag.current.x - e.clientX))); }}
+      onPointerUp={stop}
+      onPointerCancel={stop}
+      onKeyDown={(e) => {
+        const next = widthAfterKey(width, e.key);
+        if (next !== null) { e.preventDefault(); onChange(next); }
+      }}
+    />
+  );
+}
+
+function MeasurementStatus({ eligibility }: { eligibility: Eligibility | null | undefined }) {
+  return (
+    <section className="section" aria-labelledby="measure-status">
+      <h2 id="measure-status">Measurement status</h2>
+      {eligibility === undefined && <p className="muted small">Reading the quality report…</p>}
+      {eligibility === null && <p className="muted small">The quality report could not be read, so measurement status is not known.</p>}
+      {eligibility && (
+        <>
+          <dl className="facts">
+            {eligibilityRows(eligibility).map((row) => (
+              <Fragment key={row.kind}>
+                <dt>{row.label}</dt>
+                <dd className={row.tone ? `status-${row.tone}` : undefined}>{row.status}</dd>
+              </Fragment>
+            ))}
+          </dl>
+          {eligibility.reasons[0] && <p className="muted small">{eligibility.reasons[0]}</p>}
+        </>
+      )}
+    </section>
+  );
+}
+
+function MapInspector({ jobId, map, drawings, pictures, rows, selected, onSelect, control, checked, eligibility }: MapInspectorProps) {
   const { crs, orthophoto, offsets } = map;
   return (
     <aside className="inspector" aria-label="Inspector">
+      <MeasurementStatus eligibility={eligibility} />
       {drawings}
       <section className="section">
         <h2>Picture</h2>
@@ -224,6 +276,8 @@ function ProjectViewer({ id }: { id: string }) {
   const [inspector, setInspector] = useState(true);
   const [view, setView] = useState<"3d" | "map">("3d");
   const [map, setMap] = useState<MapData | null>(null);
+  const [eligibility, setEligibility] = useState<Eligibility | null | undefined>(undefined);
+  const [inspectorWidth, setInspectorWidth] = useState(() => clampInspectorWidth(Number(localStorage.getItem("pose-inspector-width")) || INSPECTOR_DEFAULT));
   const [mapError, setMapError] = useState<string | null>(null);
   const [mapLayers, setMapLayers] = useState<MapLayers>({ picture: "ortho", slope: false, shaded: true, contours: false, interval: 1, track: true, frames: true, offsets: false, drawings: true });
   const [selection, setSelection] = useState<Selection | null>(null);
@@ -250,6 +304,13 @@ function ProjectViewer({ id }: { id: string }) {
 
   const onMap = view === "map";
   const wantsMap = onMap || Boolean(ready && job?.isGeoreferenced); // the 3D view needs the positions too
+  useEffect(() => { localStorage.setItem("pose-inspector-width", String(inspectorWidth)); }, [inspectorWidth]);
+  useEffect(() => {
+    if (!onMap || !job?.isGeoreferenced || eligibility !== undefined) return;
+    fetchJson<{ measurementEligibility?: Eligibility }>(`/jobs/${id}/quality`)
+      .then((report) => setEligibility(report.measurementEligibility ?? null))
+      .catch(() => setEligibility(null));
+  }, [id, onMap, job?.isGeoreferenced, eligibility]);
   useEffect(() => {
     if (!wantsMap || map || mapError) return;
     fetchJson<MapData>(`/jobs/${id}/map`).then((data) => {
@@ -393,7 +454,7 @@ function ProjectViewer({ id }: { id: string }) {
     checkRow(label, mapLayers[key], (on) => setMapLayers({ ...mapLayers, [key]: on }), available, note, missing);
 
   return (
-    <div className="viewer">
+    <div className="viewer" style={{ "--inspector-w": `${inspectorWidth}px` } as CSSProperties}>
       <header className="viewer-bar">
         <Button variant="ghost" onClick={() => nav("/projects")}>
           <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M10 3L5 8l5 5" /></svg>
@@ -542,6 +603,7 @@ function ProjectViewer({ id }: { id: string }) {
           )}
         </div>
 
+        {inspector && (onMap ? Boolean(map) : Boolean(job && scale)) && <InspectorHandle width={inspectorWidth} onChange={setInspectorWidth} />}
         {inspector && onMap && map && (
           <MapInspector jobId={id} map={map} drawings={
             <Measurements jobId={id} items={items} error={itemsError} openId={openId} basis={scale?.short} onRetry={() => setItemsError(null)} onOpen={(next) => { choose(null); setOpenId(next); }}
@@ -571,7 +633,7 @@ function ProjectViewer({ id }: { id: string }) {
               {mapRow("frames", "Frames used", map.frames.some(framePosition), "White: placed by the engine. Dashed: not placed, shown at its GPS position", "No frame has a position")}
               {mapRow("offsets", "GPS to camera", Boolean(map.offsets), "A line from each frame’s GPS position to where the engine placed it", "Needs both positions")}
             </>
-          } selected={selection} onSelect={setSelection} control={job?.georeferencing?.metricScaleStatus === "gcp_control"} checked={Boolean(job && checkResult(job)?.stats)} />
+          } selected={selection} onSelect={setSelection} control={job?.georeferencing?.metricScaleStatus === "gcp_control"} checked={Boolean(job && checkResult(job)?.stats)} eligibility={eligibility} />
         )}
         {inspector && !onMap && job && scale && (
           <aside className="inspector" aria-label="Inspector">

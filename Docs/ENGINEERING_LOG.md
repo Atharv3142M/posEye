@@ -315,3 +315,33 @@ Supported hardware: Windows 11 x64 with Docker Desktop and WSL2. Windows 10 and 
 1. Slice A part 2: take a capped frame sample from a real video, call `capture_check.assess`, and expose it at an endpoint.
 2. Slice E: synthetic fixtures with known geometry and telemetry, a no-GPS case, an invalid-altitude case and a repeat-run case, checked against the eligibility and verify rules.
 3. Slice C: add camera alignment residuals to the manifest, then decide on the consent screen for the bundle with the desktop thread.
+## 2026-12-28, section 5 pass 3 (measurement status and resizable inspector on the map)
+
+- **Source SHA at start:** `fed4644` (main after PR #61). Branch `claude/project-thread-t96u56-workspace`.
+- **Data:** the fixture project from `repeat-runs/run-a` (Path5, 14 s, EPSG:32652). It has no checkpoints, so the report must say so. The status below comes from the real `GET /jobs/{id}/quality` response.
+- **Change:**
+  - The map inspector shows Measurement status first: distance, area and volume, each in plain words (`Model units only`, `Withheld`, `Placed on Earth, not checked`, `Checked for this project`), with the report's first reason. The labels are taken from the report's own statuses (`apps/desktop/src/renderer/utils/eligibility.ts`). Unknown statuses are shown as unknown, not as a claim.
+  - The inspector width can be changed by dragging its edge or from the keyboard: arrows move it 16 px, Home and End go to the limits. The width is kept between sessions, between 240 and 520 px (`utils/inspector-width.ts`).
+- **Checks:** `tsc --noEmit` exit 0, `vite build` exit 0. Desktop tests: 125 pass, 1 fail. The failure is the Draco test, which needs a non-root run here. New tests `eligibility_status.test.cjs`: 4 of 4 pass.
+- **Real app:** map view at 1280 px shows the status block (`ws-after-1280.png`). A keyboard check in Electron: width 288, two ArrowLeft presses gave 320, End gave 240. Before picture: `geo-map-crs.png`.
+- **Not done:** the job panel, keyboard shortcuts beyond the handle, and the measurement status on the 3D view. The Processing and Compare screens are only checked for failed and cancelled jobs (readable), not for running or Compare.
+
+---
+
+## 2026-12-28, FlightProof run 2 (app wiring, alignment, slice E, acceptance trace)
+
+- **PRs:** #82 (flight check and reason before processing; shared record in the Export menu), #83 (alignment in the manifest; synthetic regression fixtures).
+- **Acceptance trace (section 6), checked by tests, not yet by hand in the packaged app:**
+  - *One output back to its source:* the manifest lists each export by name, size and SHA-256 (`outputs`), and its inputs (`inputs.video`, `inputs.telemetry`), settings, engine options and software versions. `test_verify.py` and `test_flightproof_regressions.py` cover the record matching the files.
+  - *A changed file is detected:* `python -m orchestrator.verify` reports `modified` with the reason, and exits 1 (`test_a_repeat_run_with_an_output_changed_later_is_detected`).
+  - *No-GPS input is relative:* `eligibility.assess(georeferenced=False)` gives `relative` for distance, area and volume (`test_no_gps_input_is_relative_whatever_the_checks_say`).
+  - *Invalid measurement withholds values:* a known camera-height tilt gives `invalid` for every kind, and the regular check finds the tilt within 0.005 m/m (`test_known_tilt_is_found_and_withholds_every_metric_value`).
+- **Not verified in the real app:** the flight check on the New project page, the reason field, and the Export menu's shared record. These were type-checked and built, not run in Electron. The release-qualification recipe needs the packaged app and a display, which this container did not run in this pass.
+- **Not done:** licensed real clips with independent checkpoints (no licence or consent recorded yet); the 3D view and the map inspector were not touched; the consent screen is a checklist in the Export menu, not a separate screen.
+- **Checks:** `python -m pytest apps/orchestrator/tests apps/pipeline/tests`: 536 passed, 1 skipped, exit 0. Desktop: `tsc --noEmit` exit 0 and `vite build` exit 0 on `claude/capture-in-app`.
+
+### Next 3 tasks
+
+1. Run the packaged or Electron app with the stand-in engine and record the flight check, the reason and the shared record in screenshots.
+2. Add a licensed real clip with independent checkpoints to the benchmark set, once its licence and consent are recorded in `scripts/benchmark`.
+3. Decide with the desktop thread whether the shared record needs its own screen or stays in the Export menu.

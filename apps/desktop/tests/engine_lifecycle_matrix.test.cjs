@@ -184,3 +184,85 @@ mockTest("cancel before the engine is ready does not leave a container recreated
   await assert.rejects(provisionNodeOdm(ops, { gpuPreferred: false, containerName: "poseye-nodeodm" }), { phase: "setup_cancelled" });
   assert.deepEqual(removed, []);
 });
+
+// Digest pinning (issue #16): a tag is not trusted on its own; the registry digest must be the pinned one.
+const { IMAGE_DIGESTS, repoDigestsMatch } = require("../electron/nodeodm_plan.cjs");
+const PINNED_DIGEST = IMAGE_DIGESTS[DEFAULT_CPU_IMAGE];
+const PINNED_REPO_DIGESTS = [`opendronemap/nodeodm@${PINNED_DIGEST}`];
+const WRONG_DIGEST = `sha256:${"0".repeat(64)}`;
+
+mockTest("digest pin: an image whose registry digest is the pinned one is accepted without a pull", async () => {
+  const pulled = [];
+  const ops = {
+    inspectContainer: async () => null,
+    hostGpuUsable: async () => false,
+    imageLocal: async () => true,
+    imageVerified: async () => true,
+    pullImage: async (image) => { pulled.push(image); },
+    removeContainer: async () => {},
+    createContainer: async () => {},
+    waitReady: async () => {},
+  };
+  const plan = await planNodeOdm(ops, { gpuPreferred: false });
+  assert.equal(plan.action, "created");
+  assert.deepEqual(pulled, [], "a 1.0 user's existing 3.6.2 image is not downloaded again");
+});
+
+mockTest("digest pin: a running container on the pinned digest is reused and not recreated", async () => {
+  const removed = [];
+  const ops = {
+    inspectContainer: async () => managed({ repoDigests: PINNED_REPO_DIGESTS }),
+    hostGpuUsable: async () => false,
+    imageLocal: async () => true,
+    imageVerified: async () => true,
+    removeContainer: async (n) => { removed.push(n); },
+    createContainer: async () => {},
+    waitReady: async () => {},
+  };
+  const plan = await planNodeOdm(ops, { gpuPreferred: false, containerName: "poseye-nodeodm" });
+  assert.equal(plan.action, "reused");
+  assert.deepEqual(removed, [], "the user's container is kept");
+});
+
+mockTest("digest pin: a wrong digest under the pinned tag is not accepted; the pinned image is pulled and the container replaced", async () => {
+  const pulled = [];
+  const removed = [];
+  let pinned = false; // the tag points at the wrong build until the pull moves it
+  const ops = {
+    inspectContainer: async () => managed({ repoDigests: [`opendronemap/nodeodm@${WRONG_DIGEST}`] }),
+    hostGpuUsable: async () => false,
+    imageLocal: async () => true,
+    imageVerified: async () => pinned,
+    pullImage: async (image) => { pulled.push(image); pinned = true; },
+    removeContainer: async (n) => { removed.push(n); },
+    createContainer: async () => {},
+    waitReady: async () => {},
+  };
+  const plan = await planNodeOdm(ops, { gpuPreferred: false, containerName: "poseye-nodeodm" });
+  assert.equal(plan.action, "upgraded");
+  assert.deepEqual(pulled, [DEFAULT_CPU_IMAGE]);
+  assert.deepEqual(removed, ["poseye-nodeodm"]);
+});
+
+mockTest("digest pin: a pull that lands on other content is refused, not started", async () => {
+  const created = [];
+  const ops = {
+    inspectContainer: async () => null,
+    hostGpuUsable: async () => false,
+    imageLocal: async () => false,
+    imageVerified: async () => false,
+    pullImage: async () => {},
+    removeContainer: async () => {},
+    createContainer: async (c) => { created.push(c.image); },
+    waitReady: async () => {},
+  };
+  await assert.rejects(planNodeOdm(ops, { gpuPreferred: false }), /does not match the pinned digest/);
+  assert.deepEqual(created, []);
+});
+
+mockTest("digest pin: a container whose image has no registry digest (built or loaded locally) is not reused", () => {
+  assert.equal(repoDigestsMatch([], DEFAULT_CPU_IMAGE), false);
+  assert.equal(repoDigestsMatch(PINNED_REPO_DIGESTS, DEFAULT_CPU_IMAGE), true);
+  assert.equal(repoDigestsMatch([`other/repo@${PINNED_DIGEST}`], DEFAULT_CPU_IMAGE), false);
+  assert.equal(repoDigestsMatch([`registry.example.com/opendronemap/nodeodm@${PINNED_DIGEST}`], DEFAULT_CPU_IMAGE), true);
+});

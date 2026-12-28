@@ -94,6 +94,15 @@ jobs:
           }
           if ((Get-FileHash third_party\ffmpeg.exe).Hash -ne $env:FFMPEG_SHA256) { throw "ffmpeg.exe is not the pinned build" }
 
+      - name: Record FFmpeg build configuration and licence
+        run: |
+          New-Item -ItemType Directory -Force -Path sbom | Out-Null
+          $out = "sbom\ffmpeg-buildconf.txt"
+          & third_party\ffmpeg.exe -version 2>&1 | Out-File -FilePath $out -Encoding utf8
+          & third_party\ffmpeg.exe -buildconf 2>&1 | Out-File -FilePath $out -Encoding utf8 -Append
+          & third_party\ffmpeg.exe -L 2>&1 | Out-File -FilePath $out -Encoding utf8 -Append
+          Get-Content $out | Select-Object -First 60
+
       - name: Set up Node.js 24
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
@@ -191,6 +200,28 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit 1 }
           Copy-Item scripts/requirements-windows.lock apps/desktop/release/
 
+      - name: Repeat the installer build and compare hashes
+        # Reports only: a difference is recorded in sbom/repeat-build.txt and does not fail the job,
+        # until the build is known to be reproducible.
+        working-directory: apps/desktop
+        env:
+          WIN_CSC_LINK: ${{ secrets.WIN_CSC_LINK }}
+          WIN_CSC_KEY_PASSWORD: ${{ secrets.WIN_CSC_KEY_PASSWORD }}
+          INSTALLER_NAME: ${{ steps.verify_installer.outputs.installer_name }}
+        run: |
+          $root = $env:GITHUB_WORKSPACE
+          $first = Join-Path $env:RUNNER_TEMP ("first-" + $env:INSTALLER_NAME)
+          Copy-Item "release\$env:INSTALLER_NAME" $first
+          $h1 = (Get-FileHash -Path $first -Algorithm SHA256).Hash
+          npm run dist
+          if ($LASTEXITCODE -ne 0) { throw "Second installer build failed" }
+          $h2 = (Get-FileHash -Path "release\$env:INSTALLER_NAME" -Algorithm SHA256).Hash
+          $result = if ($h1 -eq $h2) { "IDENTICAL" } else { "DIFFERENT" }
+          $line = "$result file=$env:INSTALLER_NAME first=$h1 second=$h2"
+          Write-Host $line
+          New-Item -ItemType Directory -Force -Path (Join-Path $root "sbom") | Out-Null
+          $line | Set-Content -Path (Join-Path $root "sbom\repeat-build.txt") -Encoding utf8
+
       - name: Install, run and uninstall the built installer
         run: node scripts/smoke-installed.cjs "${{ steps.verify_installer.outputs.installer_path }}"
 
@@ -210,4 +241,6 @@ jobs:
             apps/desktop/release/sbom-desktop.cdx.json
             apps/desktop/release/requirements-windows.lock
             sbom/sbom-python.cdx.json
+            sbom/ffmpeg-buildconf.txt
+            sbom/repeat-build.txt
           if-no-files-found: error
