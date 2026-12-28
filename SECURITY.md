@@ -46,6 +46,7 @@ posEye is designed with an offline-first, local-isolation security architecture:
    - Both the Python Orchestrator API (`http://127.0.0.1:8765`) and the NodeODM Docker container (`http://127.0.0.1:3000`) bind exclusively to loopback addresses (`127.0.0.1`), preventing external network access to the processing pipeline.
 2. **Session-Scoped Bearer Tokens:**
    - The Orchestrator requires a dynamic session bearer token (`DT_API_TOKEN`) passed via HTTP `Authorization: Bearer <token>` or WebSocket subprotocol `['poseye-auth.<token>']`. Query-string tokens are rejected.
+  - The Orchestrator refuses to start without `DT_API_TOKEN`. For local development and tests only, `DT_ALLOW_UNAUTHENTICATED=1` starts it without one, and only on a loopback `DT_HOST`.
 3. **Privileged Scheme & CORS Isolation:**
    - Packaged Electron runs under the privileged `poseye://app` origin. FastAPI CORS strictly restricts origins to `poseye://app` and development ports (`http://127.0.0.1:5173`, `http://localhost:5173`). Preflight and requests from external web origins, `null`, or unknown origins are rejected.
 4. **IPC Sender Verification & Filesystem Confinement:**

@@ -71,8 +71,11 @@ npm run dev:electron
 
 To run the Python Orchestrator API directly:
 ```powershell
+$env:DT_API_TOKEN = 'dev-token'   # required: the API refuses to start without it
 .\.venv\Scripts\python.exe -m orchestrator.main
 ```
+
+For local tests without a token, set `DT_ALLOW_UNAUTHENTICATED=1` (loopback only). The desktop app always sets a token.
 
 ---
 

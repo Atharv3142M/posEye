@@ -72,7 +72,12 @@
         "nsis"
       ],
       "icon": "electron/posEye.ico",
-      "signAndEditExecutable": true
+      "signAndEditExecutable": true,
+      "signtoolOptions": {
+        "signingHashAlgorithms": [
+          "sha256"
+        ]
+      }
     },
     "nsis": {
       "oneClick": false,

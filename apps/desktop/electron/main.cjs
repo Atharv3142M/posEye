@@ -1255,7 +1255,9 @@ app.whenReady().then(async () => {
     if (!jobId || !asset) return { ok: false, error: "Missing parameters" };
 
     const safeAsset = path.basename(asset);
-    const saveName = defaultFilename || safeAsset;
+    // The renderer's suggested name is only a hint: keep just its final segment.
+    const suggested = typeof defaultFilename === "string" ? path.basename(defaultFilename) : "";
+    const saveName = suggested || safeAsset;
     const ext = path.extname(safeAsset).replace(/^\./, "");
 
     const res = await dialog.showSaveDialog(mainWindow, {

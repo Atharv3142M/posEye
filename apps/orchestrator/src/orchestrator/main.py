@@ -1821,13 +1821,39 @@ def _out(job) -> JobOut:
 
 
 
+LOOPBACK_HOSTS = {"127.0.0.1", "localhost", "::1"}
+
+
+def check_startup_auth(token: str, host: str, allow_unauthenticated: bool) -> None:
+    """Refuse to start an API that anyone on the machine could call.
+
+    The desktop app always sets DT_API_TOKEN. Running the orchestrator on its own
+    needs a token too. The only way to run without one is an explicit
+    DT_ALLOW_UNAUTHENTICATED=1, and that is refused for any non-loopback host.
+    """
+    if token:
+        return
+    if not allow_unauthenticated:
+        raise SystemExit(
+            "DT_API_TOKEN is not set, so the local API would accept requests without a token. "
+            "Set DT_API_TOKEN, or set DT_ALLOW_UNAUTHENTICATED=1 for local development only."
+        )
+    if host not in LOOPBACK_HOSTS:
+        raise SystemExit(
+            f"DT_ALLOW_UNAUTHENTICATED=1 is only allowed with a loopback DT_HOST, not {host!r}."
+        )
+
+
 def run() -> None:
 
     import uvicorn
 
-
-
     host = os.environ.get("DT_HOST", "127.0.0.1")
+    check_startup_auth(
+        API_TOKEN,
+        host,
+        os.environ.get("DT_ALLOW_UNAUTHENTICATED", "") == "1",
+    )
 
     port = int(os.environ.get("DT_PORT", "8765"))
 

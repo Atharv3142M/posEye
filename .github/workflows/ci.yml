@@ -194,6 +194,11 @@ jobs:
       - name: Install, run and uninstall the built installer
         run: node scripts/smoke-installed.cjs "${{ steps.verify_installer.outputs.installer_path }}"
 
+      - name: Generate Python SBOM from hash-pinned lock
+        run: |
+          New-Item -ItemType Directory -Force -Path sbom | Out-Null
+          python scripts/make_python_sbom.py scripts/requirements-windows.lock sbom/sbom-python.cdx.json
+
       - name: Upload NSIS Installer Artifact
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
@@ -204,4 +209,5 @@ jobs:
             apps/desktop/release/SHA256SUMS.txt
             apps/desktop/release/sbom-desktop.cdx.json
             apps/desktop/release/requirements-windows.lock
+            sbom/sbom-python.cdx.json
           if-no-files-found: error
