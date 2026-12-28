@@ -62,3 +62,12 @@ test("the replay offers undo, leave out or put back, by what the frame is", () =
   assert.deepEqual(rowAction(left, undefined), { kind: "exclude" });
   assert.deepEqual(rowAction(kept, { index: 4, action: "exclude", reason: "x" }), { kind: "undo" }, "a changed frame offers undo first");
 });
+
+test("the replay says how many frames are needed when the changes would leave too few", () => {
+  const built = esbuild.buildSync({ entryPoints: [path.resolve(__dirname, "../src/renderer/utils/replay.ts")], bundle: true, write: false, format: "cjs" });
+  const m = { exports: {} };
+  new Function("module", "exports", built.outputFiles[0].text)(m, m.exports);
+  const { tooFewFrames } = m.exports;
+  assert.equal(tooFewFrames({ engineFrames: 8, minFrames: 8 }), null);
+  assert.match(tooFewFrames({ engineFrames: 5, minFrames: 8 }), /only 5 frames.*at least 8 are needed/);
+});

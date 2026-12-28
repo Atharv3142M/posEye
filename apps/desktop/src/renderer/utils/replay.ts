@@ -77,6 +77,7 @@ export type OverrideView = {
   staleOutputs: { reason: string; added: number[]; removed: number[] } | null;
   engineFrames: number;
   pendingChanges: number;
+  minFrames: number;
 };
 
 /**
@@ -89,4 +90,10 @@ export function rowAction(row: ReplayRow, changed: FrameOverride | undefined): {
   if (row.outcome === "kept" || row.outcome === "left-out") return { kind: "exclude" };
   if (row.timeS != null) return { kind: "include" };
   return null;
+}
+
+/** The message when the changes would leave too few frames for a run, or null when there are enough. */
+export function tooFewFrames(view: Pick<OverrideView, "engineFrames" | "minFrames">): string | null {
+  if (view.engineFrames >= view.minFrames) return null;
+  return `With these changes only ${view.engineFrames} frames would be left, and at least ${view.minFrames} are needed. Put a frame back or remove a change before processing again.`;
 }

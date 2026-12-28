@@ -96,6 +96,7 @@ def test_the_service_records_overrides_only_while_a_project_is_not_running(tmp_p
     assert client.post(url, json={"index": 2, "reason": "blur"}).status_code == 200
     body = client.post(url, json={"index": 2, "reason": "blur"}).json()
     assert body["overrides"][0]["index"] == 2 and body["staleOutputs"]["added"] == [2]
+    assert body["minFrames"] == 8 and "pendingChanges" in body
     refused = client.post(url, json={"index": 3, "reason": "sharp"})
     assert refused.status_code == 409 and "frame filter" in refused.json()["detail"]
     assert client.delete(f"{url}/2").status_code == 200

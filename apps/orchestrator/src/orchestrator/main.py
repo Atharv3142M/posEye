@@ -1533,7 +1533,8 @@ def _overrides_view(job) -> dict:
     except (ManifestError, OSError) as exc:
         raise HTTPException(409, "The project manifest cannot be read, so frame overrides cannot be recorded.") from exc
     return {"overrides": overrides(manifest), "staleOutputs": stale_outputs(manifest), "engineFrames": len(engine_frames(manifest)),
-            "pendingChanges": pending_changes(manifest)}
+            "pendingChanges": pending_changes(manifest),
+            "minFrames": store._extract_config(job).min_retained_frames}
 
 
 def _override_job(job_id: str):

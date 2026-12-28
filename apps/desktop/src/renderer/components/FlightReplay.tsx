@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { apiBaseSync, apiFetch, errorText, fetchJson } from "../api";
 import type { Selection } from "../utils/map";
-import { OUTCOME_COLOR, OUTCOME_LABEL, formatReplayTime, nearestRow, rowAction, rowSelection, stepKept, type FrameOverride, type OverrideView, type ReplayData, type ReplayRow } from "../utils/replay";
+import { OUTCOME_COLOR, OUTCOME_LABEL, formatReplayTime, nearestRow, rowAction, rowSelection, stepKept, tooFewFrames, type FrameOverride, type OverrideView, type ReplayData, type ReplayRow } from "../utils/replay";
 import Button from "./Button";
 
 type Props = { jobId: string; onSelect: (selection: Selection) => void; open?: boolean };
@@ -236,8 +236,9 @@ export default function FlightReplay({ jobId, onSelect, open = false }: Props) {
               return <Button disabled={busy} onClick={() => change(current.index as number, "include")} title="Take this dropped frame again from the video and use it in the next run">Put this frame back</Button>;
             })()}
             <Button disabled={busy || history.length === 0} onClick={undo} title="Undo the last change made in this replay">Undo last change</Button>
-            <Button variant="primary" disabled={busy || view.pendingChanges === 0} onClick={processAgain} title="Run the project again with these changes. The earlier result is kept.">Process again with these changes</Button>
+            <Button variant="primary" disabled={busy || view.pendingChanges === 0 || tooFewFrames(view) !== null} onClick={processAgain} title="Run the project again with these changes. The earlier result is kept.">Process again with these changes</Button>
           </div>
+          {tooFewFrames(view) && <p className="small" role="alert">{tooFewFrames(view)}</p>}
           <p className="small" role="status" aria-live="polite">{message ?? ""}</p>
         </section>
       )}
