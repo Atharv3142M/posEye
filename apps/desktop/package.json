@@ -9,6 +9,7 @@
     "dev": "vite",
     "dev:electron": "concurrently -k \"vite\" \"wait-on http://127.0.0.1:5173 && electron .\"",
     "build": "vite build",
+    "typecheck": "tsc --noEmit",
     "start": "electron .",
     "pack": "npm run build && electron-builder --win nsis --dir",
     "dist": "npm run build && electron-builder --win nsis",
