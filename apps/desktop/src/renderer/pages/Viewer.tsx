@@ -64,7 +64,11 @@ function RepeatCheck({ job }: { job: Job }) {
   const [result, setResult] = useState<Comparison | null>(null);
   const [error, setError] = useState<string | null>(null);
   useEffect(() => {
-    fetchJson<Comparison>(`/jobs/${job.reproduces}/compare/${job.id}`).then(setResult).catch((err) => setError(errorText(err)));
+    let live = true; // a late answer for a previous job must not show under this one
+    fetchJson<Comparison>(`/jobs/${job.reproduces}/compare/${job.id}`)
+      .then((next) => { if (live) setResult(next); })
+      .catch((err) => { if (live) setError(errorText(err)); });
+    return () => { live = false; };
   }, [job.id, job.reproduces]);
   return (
     <section className="section">
@@ -318,9 +322,11 @@ function ProjectViewer({ id }: { id: string }) {
   useEffect(() => { localStorage.setItem("pose-inspector-width", String(inspectorWidth)); }, [inspectorWidth]);
   useEffect(() => {
     if (!job?.isGeoreferenced || eligibility !== undefined) return;
+    let live = true;
     fetchJson<{ measurementEligibility?: Eligibility }>(`/jobs/${id}/quality`)
-      .then((report) => setEligibility(report.measurementEligibility ?? null))
-      .catch(() => setEligibility(null));
+      .then((report) => { if (live) setEligibility(report.measurementEligibility ?? null); })
+      .catch(() => { if (live) setEligibility(null); });
+    return () => { live = false; };
   }, [id, onMap, job?.isGeoreferenced, eligibility]);
   useEffect(() => {
     if (!wantsMap || map || mapError) return;
@@ -347,7 +353,11 @@ function ProjectViewer({ id }: { id: string }) {
 
   useEffect(() => {
     if (!map || items || itemsError) return;
-    fetchJson<Drawing[]>(`/jobs/${id}/map/annotations`).then(setItems).catch((err) => setItemsError(errorText(err)));
+    let live = true;
+    fetchJson<Drawing[]>(`/jobs/${id}/map/annotations`)
+      .then((next) => { if (live) setItems(next); })
+      .catch((err) => { if (live) setItemsError(errorText(err)); });
+    return () => { live = false; };
   }, [id, map, items, itemsError]);
 
   const open = items?.find((item) => item.id === openId) ?? null;

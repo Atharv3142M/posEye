@@ -118,10 +118,12 @@ export default function Compare() {
 
   useEffect(() => {
     if (!other) return;
+    let live = true; // a slow response for a previous pair must not overwrite the current one
     setMaps(null);
     Promise.all([fetchJson<MapData>(`/jobs/${id}/map`), fetchJson<MapData>(`/jobs/${other}/map`)])
-      .then(([earlier, later]) => setMaps({ earlier, later }))
-      .catch((err) => setFailure(errorText(err)));
+      .then(([earlier, later]) => { if (live) setMaps({ earlier, later }); })
+      .catch((err) => { if (live) setFailure(errorText(err)); });
+    return () => { live = false; };
   }, [id, other]);
 
   useEffect(() => {
@@ -131,15 +133,18 @@ export default function Compare() {
 
   useEffect(() => {
     if (!other) return;
+    let live = true; // only the newest request may write the result; older ones are dropped
     setRefusal(null);
     setFailure(null);
     fetchJson<Compared>(`/jobs/${id}/compare/${other}?threshold=${shown}&showUnchecked=${showUnchecked}`, { method: "POST" })
-      .then(setResult)
+      .then((next) => { if (live) setResult(next); })
       .catch((err) => {
+        if (!live) return;
         setResult(null);
         if (err instanceof ApiError && err.status === 409) setRefusal(refusalText(err.message));
         else setFailure(errorText(err));
       });
+    return () => { live = false; };
   }, [id, other, shown, showUnchecked]);
 
   // Each map follows the others: a pan or zoom in one moves the rest, so one place stays in one place on every map.
