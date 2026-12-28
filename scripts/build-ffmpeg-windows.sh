@@ -88,6 +88,7 @@ cp "$work/root/build/install/bin/ffmpeg.exe" "$work/root/build/install/bin/ffpro
   echo "FFmpeg: 9.1, $FFMPEG_URL, SHA-256 $FFMPEG_SHA256"
   echo "zlib: 1.3.1, $ZLIB_URL, SHA-256 $ZLIB_SHA256"
   echo "Toolchain: $("${CROSS}gcc" --version | head -1)"
+  echo "Assembler: $(nasm -v | head -1)"
   echo "Configure:"
   printf '  %s\n' "${CONFIGURE_ARGS[@]}"
   echo "$(grep -m1 "License:" "$work/configure.log" | sed "s/^ *//")"
