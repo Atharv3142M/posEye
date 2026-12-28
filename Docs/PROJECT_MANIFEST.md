@@ -64,3 +64,11 @@ Limits: extraction itself has no checkpoint; a reconstruction that was cancelled
 - Raise `SCHEMA_VERSION` when a field changes meaning or goes away, and convert older files in `read_project_manifest`.
 - A damaged file, or one from a newer version, is reported and never overwritten.
 - Raise `PARSER_VERSION` (`srt.py`) or `FILTER_VERSION` (`filters.py`) when the same input could give a different result.
+
+## Checking a project folder offline
+
+`python -m orchestrator.verify <project folder>` reads `project_manifest.json` and compares every recorded export (`model.glb`, `all.zip`, orthophoto, DSM, DTM, point cloud, report) with the file in the folder, by size and SHA-256. It prints JSON with one status per output: `ok`, `missing`, or `modified` (with the reason). It writes nothing and needs no engine or network.
+
+Exit codes: `0` all recorded outputs are present and unchanged; `1` at least one is missing or modified; `2` no manifest, a damaged one, or one from a newer posEye, so nothing can be said.
+
+Not checked yet: the video and telemetry inputs, which can live outside the project folder. Their hashes are in the manifest.
