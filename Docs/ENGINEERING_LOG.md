@@ -6,7 +6,7 @@ This is the single living log for engineering work. Add an entry for each milest
 
 ## 2026-12-28, core pipeline and data correctness (P0 section 4.3)
 
-- **Source SHA:** `cc4cf27` on `claude/project-thread-021u4m`, based on the v1.1 line `claude/project-thread-79ilje` (PR #47) and merged with main (PR #55 and later). Targets `claude/project-thread-79ilje`, because the v1.1 and v1.2 code is not on main yet.
+- **Base:** main at `77a4096` (PR #57). The earlier PR 59 on the old v1.1 branch was ported here, because main is the target for new work.
 - **Host:** Linux cloud container, 4 vCPU, Python 3.13.18, ffmpeg from `/usr/local/bin`. No GPU, no Windows, no Docker, no real NodeODM engine.
 - **Objective:** audit telemetry parsing, frame timing and job lifecycle for correctness defects; add regression tests; add a CPU-only end-to-end smoke test.
 
@@ -22,9 +22,10 @@ This is the single living log for engineering work. Add an entry for each milest
 
 - **Fixed:** `NodeODMClient.download_asset` streamed the reconstruction archive directly to `all.zip`. A cut transfer left a partial file that looked finished. It now writes `all.zip.part` and renames it only when complete.
 - **Checked, no defect:** SRT parser (DJI, Autel, Matrice and Phantom formats, `H ` height alternative, lat/lon swap, zero-fix handling, date-line guard, duplicate cues). A probe with edge-case text gave correct values.
+- **Fixed:** deleting a project whose engine task could not be cancelled removed the folder and forgot the task, so the engine kept running it and delayed the next project. The task is now recorded in `engine_cancel_pending.json` before the folder goes, a 5 s cancel is tried, and a background retry (with growing pauses, and again after a restart) keeps trying until the engine confirms. The delete response carries `engineStopping`. The desktop app does not show this yet.
+- **Fixed:** extraction's own `validating` progress message after the job had moved to `extracting` was rejected by the state guard, with a warning on every run. It is now mapped to `extracting`. The smoke test asserts no state warning is logged.
 - **Checked, no defect:** `NodeODMClient.cancel_task` swallows its own errors and returns False, so `JobStore.delete` cannot crash on an unreachable engine.
-- **Not fixed, noted:** `JobStore.delete` ignores the False result of `cancel_task`. The folder is removed, the engine task may keep running, and it delays the next project. Fix needs a decision: keep the folder until the engine confirms the cancel, or accept the orphan.
-- **Not fixed, noted:** the extraction progress callback emits `validating` after the job is already `extracting`. The state guard rejects it and logs a warning on every normal run. The dropped message was below the job's percent, so no user-visible effect.
+- **Not done:** RAM preflight (disk space is checked in `main.py`, RAM is not). Audit of whether each UI engine option reaches `presets.py` and the engine. Variable frame rate and rotation with known truth. Missing and duplicate telemetry samples. CRS and axis order checks. Crash recovery beyond the existing tests.
 
 ### Added
 
@@ -55,9 +56,9 @@ This is the single living log for engineering work. Add an entry for each milest
 
 ### Next 3 tasks
 
-1. Decide the delete-with-orphaned-engine-task rule (see Findings) and add a test.
-2. Add a real licensed or synthetic VFR and rotated clip, and check frame times and geotags against known truth.
-3. Replace the duplicate-state-warning path with a forward-only progress mapping, so normal runs log no warnings.
+1. Show `engineStopping` in the desktop app's delete flow and add a RAM preflight beside the disk check.
+2. Audit that every UI engine option reaches `presets.py` and the engine request.
+3. Add synthetic VFR and rotated clips with known frame times, and check geotags against them.
 
 ---
 

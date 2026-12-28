@@ -262,7 +262,11 @@ class JobStore:
         # Jobs in the order they arrived; the first one runs.
         # shortcut: one job at a time, because two reconstructions together exhaust a desktop's memory; add a setting if big machines need more.
         self._line: list[str] = []
+        self._pending_cancel_path = self.root / "engine_cancel_pending.json"
+        self._cancel_lock = threading.Lock()  # guards the pending file only; never held across a network call
+        self._cancel_retry_running = False
         self._load_existing()
+        self._start_cancel_retry()
 
     def _load_existing(self) -> None:
         for meta in self.root.glob("*/job.json"):
@@ -525,7 +529,8 @@ class JobStore:
         else:
             self._emit(job, "cancelled", job.percent, "Canceled by operator")
 
-    def delete(self, job: Job) -> None:
+    def delete(self, job: Job) -> bool:
+        """Remove a finished project. True when the engine is still stopping its task (it will be retried)."""
         with self._deletion_lock:
             if job.stage not in TERMINAL_STAGES or self.is_worker_running(job.id):
                 raise RuntimeError(
@@ -535,12 +540,81 @@ class JobStore:
             with self.lock:
                 self.jobs.pop(job.id, None)
 
+            engine_stopping = False
             if job.nodeodm_uuid and job.stage != "ready":
                 # Otherwise the engine keeps computing for it, and the next project waits behind that.
-                NodeODMClient(job.nodeodm_url).cancel_task(job.nodeodm_uuid)
+                # Recorded first, so a cancel that fails (engine offline) is retried after the folder is gone.
+                self._remember_cancel(job.nodeodm_url, job.nodeodm_uuid)
+                engine_stopping = not self._try_cancel(job.nodeodm_url, job.nodeodm_uuid)
+                if engine_stopping:
+                    self._start_cancel_retry()
 
             # Safe cleanup of workspace
             shutil.rmtree(job.work_dir, ignore_errors=True)
+            return engine_stopping
+
+    # Engine tasks of deleted projects whose cancel did not reach the engine. Kept on disk so a restart retries them.
+    def _pending_cancels(self) -> list[dict[str, str]]:
+        try:
+            return json.loads(self._pending_cancel_path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return []
+
+    def _save_pending_cancels(self, items: list[dict[str, str]]) -> None:
+        tmp = self._pending_cancel_path.with_suffix(".json.tmp")
+        tmp.write_text(json.dumps(items), encoding="utf-8")
+        os.replace(tmp, self._pending_cancel_path)
+
+    def _remember_cancel(self, url: str, uuid_task: str) -> None:
+        with self._cancel_lock:
+            items = self._pending_cancels()
+            if not any(i["uuid"] == uuid_task for i in items):
+                items.append({"url": url, "uuid": uuid_task})
+                self._save_pending_cancels(items)
+
+    @staticmethod
+    def _try_cancel(url: str, uuid_task: str) -> bool:
+        """True when the engine no longer runs this task. A short timeout: the operator is waiting on the delete."""
+        client = NodeODMClient(url, timeout=5.0)
+        try:
+            info = client.task_info(uuid_task)
+        except TaskLost:
+            return True  # the engine no longer knows the task
+        except httpx.HTTPError:
+            return False
+        if info.completed or info.failed or info.canceled:
+            return True
+        return client.cancel_task(uuid_task)
+
+    def retry_pending_cancels(self) -> int:
+        """Retry the engine cancels that were left behind. Returns how many are still pending."""
+        items = self._pending_cancels()
+        done = [i for i in items if self._try_cancel(i["url"], i["uuid"])]
+        with self._cancel_lock:
+            current = self._pending_cancels()
+            left = [i for i in current if i not in done]
+            if len(left) != len(current):
+                self._save_pending_cancels(left)
+        return len(left)
+
+    def _start_cancel_retry(self) -> None:
+        """Retry in the background with growing pauses, until every pending cancel has reached the engine."""
+        with self.lock:
+            if self._cancel_retry_running or not self._pending_cancels():
+                return
+            self._cancel_retry_running = True
+
+        def run() -> None:
+            delay = 30.0
+            try:
+                while self.retry_pending_cancels():
+                    time.sleep(delay)
+                    delay = min(delay * 2, 600.0)
+            finally:
+                with self.lock:
+                    self._cancel_retry_running = False
+
+        threading.Thread(target=run, name="engine-cancel-retry", daemon=True).start()
 
     def subscribe(self, job: Job) -> asyncio.Queue:
         q: asyncio.Queue = asyncio.Queue()
@@ -850,7 +924,8 @@ class JobStore:
             if job.canceled:
                 return
             mapped = min(35.0, max(2.0, pct * 0.35))
-            self._emit(job, stage or "extracting", mapped, message)
+            # Frame extraction reports its own "validating" step after the job has moved on; keep it in order.
+            self._emit(job, "extracting" if stage in (None, "", "validating") else stage, mapped, message)
 
         record: dict[str, Any] = {}
         try:

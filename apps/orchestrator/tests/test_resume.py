@@ -267,7 +267,7 @@ def test_a_project_loaded_from_disk_sends_live_events(world, monkeypatch):
 
 def test_deleting_a_stopped_project_stops_its_engine_work(world, monkeypatch):
     cancelled = []
-    monkeypatch.setattr(_Engine, "cancel_task", lambda self, uuid: cancelled.append(uuid))
+    monkeypatch.setattr(_Engine, "cancel_task", lambda self, uuid: cancelled.append(uuid) or True)  # the real client returns bool
     store, job = _crash_during_reconstruction(world)
     task = job.nodeodm_uuid
     store.delete(job)

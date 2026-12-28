@@ -68,7 +68,7 @@ class _StubEngine:
         return dest
 
 
-def test_video_and_telemetry_become_a_model_on_cpu(tmp_path: Path, monkeypatch):
+def test_video_and_telemetry_become_a_model_on_cpu(tmp_path: Path, monkeypatch, caplog):
     video, srt = tmp_path / "flight.mp4", tmp_path / "flight.srt"
     _make_clip(video)
     _make_srt(srt)
@@ -78,6 +78,7 @@ def test_video_and_telemetry_become_a_model_on_cpu(tmp_path: Path, monkeypatch):
     job = store.create(video, srt_path=srt)
     store.run_job(job)
 
+    assert "Rejected invalid state transition" not in caplog.text, "a normal run must not log state warnings"
     assert job.stage == "ready", job.error
     assert job.frame_count > 0
     assert job.geotagged == job.frame_count, "every kept still is in the telemetry, so each one must carry a position"
