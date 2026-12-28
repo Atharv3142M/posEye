@@ -11,6 +11,15 @@ Authenticode are Windows-only), so this check covers the inputs and tooling, not
 | Python SBOM | `scripts/make_python_sbom.py` run twice on the same lock | Byte-identical CycloneDX output, 58 components. |
 | Desktop dependency tree | `apps/desktop/package-lock.json` is committed; `npm ci` installs exactly its `integrity` hashes | Lock-pinned. A full second `npm ci` was not repeated here. |
 
+## CI result (PR 76, desktop job)
+
+The desktop job built the installer, then built it again from the same commit and compared SHA-256 hashes:
+
+- first:  `F16C76797E06617DD9F37D3DE89AA48E0DB148B988FE3A7D790C1CEFDC28B656`
+- second: `F44D9AAA8F257E3C9920813826662524FA1216F1965E98C3C2AACF826E3E545C`
+
+**The two installers differ, so the build is not reproducible yet.** The cause has not been investigated. Candidates are the build timestamp in the PE and NSIS metadata, and PyInstaller output that embeds build paths or times. The comparison step reports only; the job passed.
+
 ## What this shows
 
 - The Python inputs are fixed to exact bytes: two resolutions of the lock give the same wheels, and a changed
@@ -28,4 +37,4 @@ Authenticode are Windows-only), so this check covers the inputs and tooling, not
   configuration is not recorded in this repository yet (see `Docs/LICENSE_INVENTORY.md`).
 - The engine image is pinned by digest (see `Docs/PINNED_INPUTS.md`), so its bytes are fixed on pull.
 
-Next step: add a CI job that builds the installer twice from one commit and compares SHA-256 of the output.
+Next steps: find which bytes differ (unpack both installers and diff their contents), then fix the drift, for example by setting `SOURCE_DATE_EPOCH` and fixing the PyInstaller output path. Once two builds match, make the comparison step fail the job.
