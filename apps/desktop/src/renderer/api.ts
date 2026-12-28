@@ -30,6 +30,7 @@ export type Job = {
   gcp?: Record<string, any>;
   /** Id of the project this one repeats. */
   reproduces?: string | null;
+  heightRetryAvailable?: boolean; // the camera heights warned; a retry with GPS accuracy 1 can be started
   /** Finished step a stopped project can continue from; null when it can only start again from the video. */
   resumeFrom?: "queue" | "frames" | "engine" | "archive" | null;
   createdAt: string;

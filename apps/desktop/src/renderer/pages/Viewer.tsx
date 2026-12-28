@@ -444,6 +444,17 @@ function ProjectViewer({ id }: { id: string }) {
     }
   }
 
+  async function retryHeights() {
+    const minutes = Math.max(1, Math.round((job?.durationSeconds ?? 0) / 60));
+    if (!window.confirm(`The camera heights disagree with GPS altitude, so the model may be shifted over the site.\n\nRun this project again with the engine's GPS accuracy set to 1 m? It takes about ${minutes} minutes and uses disk space while it runs.\n\nThe original project is kept as it is. Agreement with GPS does not prove the model is accurate.`)) return;
+    try {
+      const next = await fetchJson<Job>(`/jobs/${id}/retry-heights`, { method: "POST" });
+      nav(`/processing/${next.id}`);
+    } catch (err) {
+      toast(`Could not run it again. ${errorText(err)}`, "err");
+    }
+  }
+
   function saveView() {
     const image = viewer.current?.takeScreenshot();
     if (!image) return toast("Could not capture the view.", "err");
@@ -758,6 +769,7 @@ function ProjectViewer({ id }: { id: string }) {
                 <dt>Finished</dt><dd>{formatDateTime(job.completedAt)}</dd>
               </dl>
               {job.hasModel && <div style={{ marginTop: 10 }}><Button onClick={() => void repeat()}>Run again and compare</Button></div>}
+              {job.heightRetryAvailable && <div role="status" style={{ marginTop: 10 }}><p>The camera heights disagree with GPS altitude. The model may be shifted over the site, and its measurements are withheld until this is resolved.</p><Button onClick={() => void retryHeights()}>Try again with GPS accuracy 1 m</Button></div>}
             </section>
             {job.hasModel && job.reproduces && <RepeatCheck key={job.id} job={job} />}
           </aside>
