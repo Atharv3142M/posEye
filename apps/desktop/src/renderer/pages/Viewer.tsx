@@ -7,6 +7,7 @@ import CheckpointResult from "../components/CheckpointResult";
 import GcpAlignmentWarning from "../components/GcpAlignmentWarning";
 import ProfilePanel from "../components/ProfilePanel";
 import Measurements from "../components/Measurements";
+import ShareRecord from "../components/ShareRecord";
 import { FEWEST, formatArea, formatLength, type Drawing, type Kind, type Measurement } from "../utils/measure";
 import { INTERVALS, defaultInterval } from "../utils/profile";
 import MapView, { type MapLayers, type MapPicture } from "../components/MapView";
@@ -15,6 +16,7 @@ import { useProject } from "../hooks/useProject";
 import { checkResult, shortStatement } from "../utils/checkpoints";
 import { comparisonRows, comparisonSummary, type Comparison } from "../utils/comparison";
 import { eligibilityRows, type Eligibility } from "../utils/eligibility";
+import { viewerShortcut } from "../utils/shortcuts";
 import { INSPECTOR_DEFAULT, INSPECTOR_MAX, INSPECTOR_MIN, clampInspectorWidth, widthAfterKey } from "../utils/inspector-width";
 import { crsLabel, formatDirection, formatPixelSize, contourLayer, formatPosition, framePosition, heightStatement, modelShift, northStatement, stepFrame, viewTarget, type MapData, type PlaceHeights, type Selection, type XY } from "../utils/map";
 import { QUALITY } from "../utils/stages";
@@ -306,7 +308,7 @@ function ProjectViewer({ id }: { id: string }) {
   const wantsMap = onMap || Boolean(ready && job?.isGeoreferenced); // the 3D view needs the positions too
   useEffect(() => { localStorage.setItem("pose-inspector-width", String(inspectorWidth)); }, [inspectorWidth]);
   useEffect(() => {
-    if (!onMap || !job?.isGeoreferenced || eligibility !== undefined) return;
+    if (!job?.isGeoreferenced || eligibility !== undefined) return;
     fetchJson<{ measurementEligibility?: Eligibility }>(`/jobs/${id}/quality`)
       .then((report) => setEligibility(report.measurementEligibility ?? null))
       .catch(() => setEligibility(null));
@@ -366,6 +368,16 @@ function ProjectViewer({ id }: { id: string }) {
     else setPoints((had) => (had.length && had[had.length - 1][0] === at[0] && had[had.length - 1][1] === at[1] ? had : [...had, at]));
   }, [tool, keep]);
   const finish = useCallback(() => { if (tool && points.length >= FEWEST[tool]) keep(tool, points); }, [tool, points, keep]);
+  useEffect(() => {
+    const onShortcut = (e: KeyboardEvent) => {
+      const on = e.target instanceof Element ? e.target : document.body;
+      const action = viewerShortcut(e.key, { typing: Boolean(on.closest("input, textarea, select")), modifier: e.ctrlKey || e.metaKey || e.altKey, georeferenced: Boolean(job?.isGeoreferenced) });
+      if (action === "inspector") setInspector((v) => !v);
+      else if (action === "map") setView(onMap ? "3d" : "map");
+    };
+    window.addEventListener("keydown", onShortcut);
+    return () => window.removeEventListener("keydown", onShortcut);
+  }, [job?.isGeoreferenced, onMap]);
   useEffect(() => {
     if (!onMap || !tool) return;
     const onKey = (e: KeyboardEvent) => {
@@ -502,6 +514,12 @@ function ProjectViewer({ id }: { id: string }) {
             ))}
             <hr />
             <Button variant="ghost" disabled={!ready} onClick={saveView}>Current 3D view<span className="muted small">PNG</span></Button>
+            {job?.stage === "ready" && (
+              <>
+                <hr />
+                <ShareRecord jobId={id} name={name} />
+              </>
+            )}
           </div>
         </details>
       </header>
@@ -637,6 +655,7 @@ function ProjectViewer({ id }: { id: string }) {
         )}
         {inspector && !onMap && job && scale && (
           <aside className="inspector" aria-label="Inspector">
+            <MeasurementStatus eligibility={eligibility} />
             <section className="section">
               <h2>Layers</h2>
               <div className="stack" style={{ gap: 8 }}>
@@ -743,7 +762,7 @@ function ProjectViewer({ id }: { id: string }) {
         ) : (
           <>
             <span>{ready && (coords === "—" ? "Point at the model to read coordinates" : coords)}</span>
-            <span>{ready && `Drag to orbit, right-drag to pan, scroll to zoom. ${shift ? "Double-click goes to a place. " : ""}R fits the model.`}</span>
+            <span>{ready && `Drag to orbit, right-drag to pan, scroll to zoom. ${shift ? "Double-click goes to a place. " : ""}R fits the model. I shows or hides the inspector.`}</span>
           </>
         )}
       </footer>

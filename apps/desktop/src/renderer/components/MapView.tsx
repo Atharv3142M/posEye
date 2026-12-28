@@ -26,7 +26,7 @@ function projectCrs(data: MapData): { crs: L.CRS; levels: number; left: number; 
 }
 
 /** Heights below and above the range take the colours at its ends. */
-function Legend({ heights: { colors, low, high, slopeColors, slopeTop, smoothM }, layer, slope }: { heights: Heights; layer: HeightLayer; slope: boolean }) {
+export function Legend({ heights: { colors, low, high, slopeColors, slopeTop, smoothM }, layer, slope }: { heights: Heights; layer: HeightLayer; slope: boolean }) {
   const of = layer === "dsm" ? "Surface" : "Ground";
   if (slope) return (
     <div className="legend" role="img" aria-label={`Colours run from level, pale, to ${slopeTop} degrees or steeper, dark brown.`}>

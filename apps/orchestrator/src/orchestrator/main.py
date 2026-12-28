@@ -313,6 +313,8 @@ class CreateJob(BaseModel):
 
     pauseForGcp: bool = False
 
+    captureCheck: dict | None = None  # {"warnings": int, "reason": str}: what the person saw and why they went on anyway
+
 
 
 
@@ -828,6 +830,50 @@ def probe_telemetry(body: TelemetryProbeBody) -> dict:
     return describe(samples)
 
 
+class CaptureProbeBody(BaseModel):
+
+    videoPath: str
+
+    srtPath: str | None = None
+
+    blurThreshold: float | None = None
+
+
+@app.post("/probe/capture", dependencies=[Depends(verify_api_token)])
+
+def probe_capture(body: CaptureProbeBody) -> dict:
+    """Capture warnings measured on a sample of frames, before processing starts. Heuristics, not a prediction."""
+
+    from pipeline.capture_check import assess
+    from pipeline.capture_sample import SampleError, sample_flight
+    from pipeline.probe import probe_video, video_timing
+    from pipeline.srt import describe, parse_srt
+
+    video = _import(body.videoPath)
+    try:
+        info = probe_video(video)
+    except Exception as exc:
+        raise HTTPException(400, str(exc)) from exc
+    try:
+        timing = video_timing(video)
+    except Exception:
+        timing = None  # the packet read can fail on a damaged file; the other checks still run
+    telemetry = None
+    if body.srtPath:
+        try:
+            telemetry = describe(parse_srt(_import(body.srtPath)))
+        except OSError as exc:
+            raise HTTPException(400, f"Could not read the telemetry file: {exc.strerror}") from exc
+    threshold = body.blurThreshold if body.blurThreshold and body.blurThreshold > 0 else 40.0
+    try:
+        sample = sample_flight(video, info.duration_s or 0.0)
+    except SampleError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    result = assess(video={"durationS": info.duration_s}, timing=timing, telemetry=telemetry,
+                    sharpness=sample["sharpness"], blur_threshold=threshold, movement=sample["movement"])
+    return {**result, "sampledFrames": len(sample["sharpness"]), "blurThreshold": threshold}
+
+
 @app.get("/presets/default", dependencies=[Depends(verify_api_token)])
 
 def default_preset() -> dict:
@@ -962,6 +1008,16 @@ def _start_job(body: CreateJob, reproduces: dict | None = None) -> JobOut:
 
 
 
+    capture_check = None
+    if body.captureCheck is not None:
+        from pipeline.capture_check import CHECK_VERSION as CAPTURE_CHECK_VERSION
+
+        warned = int(body.captureCheck.get("warnings") or 0)
+        reason = str(body.captureCheck.get("reason") or "").strip()
+        if warned and not reason:
+            raise HTTPException(400, "Say why you are starting despite the capture warnings.")
+        capture_check = {"checkVersion": CAPTURE_CHECK_VERSION, "warnings": warned, "reason": reason[:500]}
+
     job = store.create(
 
         video,
@@ -989,6 +1045,8 @@ def _start_job(body: CreateJob, reproduces: dict | None = None) -> JobOut:
         pause_for_gcp=body.pauseForGcp,
 
         reproduces=reproduces,
+
+        capture_check=capture_check,
 
     )
 
@@ -1270,6 +1328,29 @@ def cloud_node(job_id: str, d: int, x: int, y: int, z: int) -> Response:
     return Response(blob, media_type="application/octet-stream")
 
 
+def _kept(raw: str | None) -> set[str]:
+    """The details the person chose to keep in a shared record. Unknown names are refused, not ignored."""
+    from orchestrator.bundle import CATEGORIES
+
+    kept = {p for p in (raw or "").split(",") if p}
+    unknown = kept - set(CATEGORIES)
+    if unknown:
+        raise HTTPException(400, f"Unknown detail: {', '.join(sorted(unknown))}")
+    return kept
+
+
+@app.get("/jobs/{job_id}/record/preview", dependencies=[Depends(verify_api_token)])
+def record_preview(job_id: str, keep: str | None = Query(default=None, max_length=200)) -> dict:
+    """What a shared record would hold for these choices. Everything is removed unless the person keeps it."""
+    from orchestrator.bundle import CATEGORIES, preview
+
+    job = store.get(job_id)
+    if not job:
+        raise HTTPException(404, "Unknown job")
+    remove = set(CATEGORIES) - _kept(keep)
+    return preview(_manifest(job), remove)
+
+
 @app.get("/jobs/{job_id}/assets/{asset}", dependencies=[Depends(verify_api_token)])
 
 def job_asset(job_id: str, asset: str) -> Response:
@@ -1291,6 +1372,26 @@ def job_asset(job_id: str, asset: str) -> Response:
     if asset == "manifest.json":
 
         return JSONResponse(_manifest(job))
+
+    if asset.startswith("record") and asset.endswith(".zip"):
+        from orchestrator.bundle import CATEGORIES, write_bundle
+
+        kept_part = asset[len("record"):-len(".zip")]
+        keep = set()
+        if kept_part:
+            if not kept_part.startswith("-keep-"):
+                raise HTTPException(404, "Unknown asset")
+            keep = _kept(",".join(kept_part[len("-keep-"):].split("-")))
+        if job.stage != "ready":
+            raise HTTPException(409, "The record can be shared when the project is finished.")
+        if not (job.work_dir / "project_manifest.json").is_file():
+            raise HTTPException(404, "This project has no record to share.")
+        out = job.work_dir / "shared" / "posEye-project-record.zip"
+        try:
+            write_bundle(job.work_dir, out, set(CATEGORIES) - keep)
+        except OSError as exc:
+            raise HTTPException(500, f"The record could not be written: {exc.strerror}") from exc
+        return FileResponse(out, media_type="application/zip", filename=f"{job.name}_record.zip")
 
     if asset in annotations.EXPORTS:
         work_dir, crs, _ = _drawings(job_id)

@@ -94,6 +94,16 @@ jobs:
           }
           if ((Get-FileHash third_party\ffmpeg.exe).Hash -ne $env:FFMPEG_SHA256) { throw "ffmpeg.exe is not the pinned build" }
 
+      - name: Record FFmpeg build configuration and licence
+        run: |
+          New-Item -ItemType Directory -Force -Path sbom | Out-Null
+          $out = "sbom\ffmpeg-buildconf.txt"
+          & third_party\ffmpeg.exe -version 2>&1 | Out-File -FilePath $out -Encoding utf8
+          & third_party\ffmpeg.exe -buildconf 2>&1 | Out-File -FilePath $out -Encoding utf8 -Append
+          & third_party\ffmpeg.exe -L 2>&1 | Out-File -FilePath $out -Encoding utf8 -Append
+          Copy-Item $out "third_party\ffmpeg-notices\ffmpeg-buildconf.txt" -Force
+          Get-Content $out | Select-Object -First 60
+
       - name: Set up Node.js 24
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
@@ -191,6 +201,81 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit 1 }
           Copy-Item scripts/requirements-windows.lock apps/desktop/release/
 
+      - name: Repeat the installer build and compare hashes
+        # Reports only: a difference is recorded in sbom/repeat-build.txt and does not fail the job,
+        # until the build is known to be reproducible.
+        working-directory: apps/desktop
+        env:
+          WIN_CSC_LINK: ${{ secrets.WIN_CSC_LINK }}
+          WIN_CSC_KEY_PASSWORD: ${{ secrets.WIN_CSC_KEY_PASSWORD }}
+          INSTALLER_NAME: ${{ steps.verify_installer.outputs.installer_name }}
+        run: |
+          $root = $env:GITHUB_WORKSPACE
+          $first = Join-Path $env:RUNNER_TEMP ("first-" + $env:INSTALLER_NAME)
+          Copy-Item "release\$env:INSTALLER_NAME" $first
+          $h1 = (Get-FileHash -Path $first -Algorithm SHA256).Hash
+          $firstApp = Join-Path $env:RUNNER_TEMP "first-win-unpacked"
+          Copy-Item "release\win-unpacked" $firstApp -Recurse
+          npm run dist
+          if ($LASTEXITCODE -ne 0) { throw "Second installer build failed" }
+          $h2 = (Get-FileHash -Path "release\$env:INSTALLER_NAME" -Algorithm SHA256).Hash
+          $result = if ($h1 -eq $h2) { "IDENTICAL" } else { "DIFFERENT" }
+          $line = "$result file=$env:INSTALLER_NAME first=$h1 second=$h2"
+          Write-Host $line
+          New-Item -ItemType Directory -Force -Path (Join-Path $root "sbom") | Out-Null
+          $line | Set-Content -Path (Join-Path $root "sbom\repeat-build.txt") -Encoding utf8
+
+          # Compare the unpacked app files of the two builds, so the differing files are named in the log.
+          $secondApp = "release\win-unpacked"
+          $a = @{}; Get-ChildItem -Path $firstApp -Recurse -File | ForEach-Object { $a[$_.FullName.Substring($firstApp.Length)] = (Get-FileHash $_.FullName -Algorithm SHA256).Hash }
+          $b = @{}; Get-ChildItem -Path $secondApp -Recurse -File | ForEach-Object { $b[$_.FullName.Substring((Resolve-Path $secondApp).Path.Length)] = (Get-FileHash $_.FullName -Algorithm SHA256).Hash }
+          $diff = @()
+          foreach ($k in ($a.Keys + $b.Keys | Sort-Object -Unique)) {
+            if (-not $a.ContainsKey($k)) { $diff += "only in second build: $k" }
+            elseif (-not $b.ContainsKey($k)) { $diff += "only in first build: $k" }
+            elseif ($a[$k] -ne $b[$k]) { $diff += "differs: $k" }
+          }
+          $diff | Set-Content -Path (Join-Path $root "sbom\repeat-build-diff.txt") -Encoding utf8
+          Write-Host ("Differing unpacked files: " + $diff.Count)
+          $diff | Select-Object -First 40 | ForEach-Object { Write-Host $_ }
+
+      - name: Log FFmpeg source availability (report only)
+        # Records whether the official FFmpeg 9.1 archive and its signature can be fetched from CI,
+        # and the archive's SHA-256. Nothing is pinned or verified here: the release key fingerprint
+        # must come from a trusted source first.
+        run: |
+          New-Item -ItemType Directory -Force -Path sbom | Out-Null
+          $out = "sbom\ffmpeg-source-probe.txt"
+          foreach ($u in @("https://ffmpeg.org/releases/ffmpeg-9.1.tar.xz", "https://ffmpeg.org/releases/ffmpeg-9.1.tar.xz.asc")) {
+            try {
+              $f = Join-Path $env:RUNNER_TEMP ([System.IO.Path]::GetFileName($u))
+              Invoke-WebRequest -Uri $u -OutFile $f -UseBasicParsing
+              $sha = (Get-FileHash -Path $f -Algorithm SHA256).Hash
+              "OK $u sha256=$sha bytes=$((Get-Item $f).Length)" | Add-Content -Path $out -Encoding utf8
+            } catch {
+              "FAILED $u : $($_.Exception.Message)" | Add-Content -Path $out -Encoding utf8
+            }
+          }
+          if (-not (Test-Path $out)) { "no output" | Set-Content -Path $out -Encoding utf8 }
+          Get-Content $out
+
+      - name: Verify FFmpeg notices and source offer are packaged
+        working-directory: apps/desktop
+        run: |
+          $res = "release\win-unpacked\resources"
+          $need = @("ffmpeg.exe", "THIRD_PARTY_NOTICES.md", "LICENSE.txt",
+                    "ffmpeg-notices\COPYING.GPLv3", "ffmpeg-notices\README.txt", "ffmpeg-notices\ffmpeg-buildconf.txt")
+          foreach ($f in $need) {
+            if (-not (Test-Path (Join-Path $res $f))) { throw "Missing from the packaged app: $f" }
+          }
+          $conf = Get-Content (Join-Path $res "ffmpeg-notices\ffmpeg-buildconf.txt") -Raw
+          if ($conf -notmatch "--enable-gpl" -or $conf -notmatch "--enable-version3") {
+            throw "Packaged FFmpeg is not the GPLv3 build the notice describes"
+          }
+          $readme = Get-Content (Join-Path $res "ffmpeg-notices\README.txt") -Raw
+          if ($readme -notmatch "$env:FFMPEG_SHA256") { throw "Notice does not name the pinned FFmpeg SHA-256" }
+          Write-Host "FFmpeg licence, build configuration and source offer are packaged"
+
       - name: Install, run and uninstall the built installer
         run: node scripts/smoke-installed.cjs "${{ steps.verify_installer.outputs.installer_path }}"
 
@@ -210,4 +295,8 @@ jobs:
             apps/desktop/release/sbom-desktop.cdx.json
             apps/desktop/release/requirements-windows.lock
             sbom/sbom-python.cdx.json
+            sbom/ffmpeg-buildconf.txt
+            sbom/repeat-build.txt
+            sbom/repeat-build-diff.txt
+            sbom/ffmpeg-source-probe.txt
           if-no-files-found: error
