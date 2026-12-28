@@ -19,11 +19,11 @@ Method: read the IPC handler list, the preload bridge, and each handler that tou
 
 ## Findings
 
-1. **Local API runs without a token when `DT_API_TOKEN` is unset** (`main.py`, `verify_api_token` returns early). The desktop app always sets it, so the shipped app is covered. Running `dt-orchestrator` on its own leaves the API open to every local process. Severity: low to medium. Proposed fix: refuse to start without a token unless a dev flag is set. Not changed here because the test suite and dev workflow may rely on the open mode; needs a decision.
+1. **Local API without a token (fixed in this branch).** The orchestrator now refuses to start without `DT_API_TOKEN`. `DT_ALLOW_UNAUTHENTICATED=1` is the only opt-out, and it is refused for any non-loopback `DT_HOST`. Covered by `apps/orchestrator/tests/test_startup_auth.py`.
 
 2. **The API accepts any file path for a job or probe** (`videoPath` in `CreateJob` and the probe request, `main.py` lines ~260, ~655, ~853). Anything holding the token can point the probe or a job at any file the user can read. Severity: medium for a local API. Proposed fix: accept only files from the dialog or a configured import folder, or at least check the extension and that the file is a regular file. Not changed here: it touches the import path that the core-pipeline thread is working on.
 
-3. **`asset:save` passes the renderer's `defaultFilename` to the save dialog without sanitising it** (`main.cjs` ~line 1255). The user picks the destination, so the risk is limited to a misleading suggested name. Severity: low. Proposed fix: apply `path.basename` as for `asset`.
+3. **`asset:save` suggested filename (fixed in this branch).** The renderer's `defaultFilename` now goes through `path.basename` before it reaches the save dialog. This is not covered by a unit test: the handler lives inside `main.cjs` and is not exported.
 
 ## Not yet checked
 
