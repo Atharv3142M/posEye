@@ -110,6 +110,7 @@ jobs:
           python scripts/benchmark/test_result_schema.py
           python scripts/benchmark/test_validate_gis.py
           python scripts/benchmark/test_report.py
+          python scripts/benchmark/test_reconstruct.py
 
   desktop-build:
     name: Desktop TypeScript, Vite & Electron NSIS Package
