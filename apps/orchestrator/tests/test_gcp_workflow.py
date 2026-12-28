@@ -61,7 +61,7 @@ class _FakeNodeODM:
     calls: list[dict] = []
     geojson: str | None = None
 
-    def __init__(self, url=None):
+    def __init__(self, url=None, timeout=None):  # timeout: the real client takes it too
         pass
 
     def create_task(self, images_dir, options, zip_path=None, name="", extra_files=None):
