@@ -23,7 +23,7 @@ env:
   FFMPEG_SHA256: 'ED8F66CB877087A96F5BBB40A2944F0E764F2AD8870D5CB647360D912E62BC07'
 
 jobs:
-  # Pull requests that change only Markdown or docs/ skip the two Windows jobs below. A skipped job
+  # Pull requests that change only Markdown or Docs/ skip the two Windows jobs below. A skipped job
   # counts as passed for merging. Pushes to main and tags always run everything.
   changes:
     name: Detect code changes
@@ -51,7 +51,7 @@ jobs:
             echo "code=true" >> "$GITHUB_OUTPUT"; echo "Could not read the diff: running every job."; exit 0
           fi
           echo "Changed files:"; echo "$files"
-          if [ -z "$files" ] || echo "$files" | grep -vqE '(\.md$|^docs/)'; then
+          if [ -z "$files" ] || echo "$files" | grep -vqE '(\.md$|^(docs|Docs)/)'; then
             echo "code=true" >> "$GITHUB_OUTPUT"; echo "Code or build files changed: running every job."
           else
             echo "code=false" >> "$GITHUB_OUTPUT"; echo "Only Markdown or docs changed: skipping the Windows jobs."
@@ -75,6 +75,8 @@ jobs:
             scripts/requirements-windows.lock
 
       - name: Install Python dependencies
+        # bash, not PowerShell: PowerShell reports only the last command's exit code, so a failed pip install was ignored.
+        shell: bash
         run: |
           python -m pip install --require-hashes -r scripts/requirements-windows.lock
           pip install --no-deps --no-build-isolation -e apps/pipeline -e apps/orchestrator
@@ -99,10 +101,13 @@ jobs:
           if ((Get-FileHash third_party\ffmpeg.exe).Hash -ne $env:FFMPEG_SHA256) { throw "ffmpeg.exe is not the pinned build" }
 
       - name: Run Pytest Suite
+        # -rs lists every skip with its reason, so a skipped test is visible in the log.
         run: |
-          pytest apps/pipeline apps/orchestrator -v --durations=10
+          pytest apps/pipeline apps/orchestrator -v -rs --durations=10
 
       - name: Benchmark unit tests (offline)
+        # bash, not PowerShell: each script's failure must fail the step, not only the last one.
+        shell: bash
         run: |
           python scripts/benchmark/heights/test_score_heights.py
           python scripts/benchmark/test_datasets.py
@@ -128,6 +133,8 @@ jobs:
           cache-dependency-path: scripts/requirements-windows.lock
 
       - name: Install Backend Build Dependencies
+        # bash, not PowerShell: a failed pip install must fail the step.
+        shell: bash
         run: |
           python -m pip install --require-hashes -r scripts/requirements-windows.lock
           pip install --no-deps --no-build-isolation -e apps/pipeline -e apps/orchestrator
@@ -203,17 +210,20 @@ jobs:
         env:
           HAS_SIGNING_CERT: ${{ secrets.WIN_CSC_LINK != '' }}
         run: |
+          $ErrorActionPreference = 'Stop'
           $files = @(Get-ChildItem -Path "release" -Filter "*.exe" -Recurse)
           if ($files.Count -eq 0) { throw "No executables found to verify" }
           if ($env:HAS_SIGNING_CERT -ne 'true') {
+            # Unsigned is the current decision: report it and pass. A signature that is present must still verify below.
             Write-Warning "UNSIGNED BUILD: WIN_CSC_LINK is not set. Do not describe this build as signed."
-            exit 0
-          }
-          foreach ($f in $files) {
-            $sig = Get-AuthenticodeSignature -FilePath $f.FullName
-            Write-Host "$($f.Name): $($sig.Status)"
-            if ($sig.Status -ne 'Valid') { throw "Authenticode signature is $($sig.Status) for $($f.Name)" }
-            if (-not $sig.TimeStamperCertificate) { throw "No timestamp on $($f.Name)" }
+            Write-Host "Unsigned files: $($files.Name -join ', ')"
+          } else {
+            foreach ($f in $files) {
+              $sig = Get-AuthenticodeSignature -FilePath $f.FullName
+              Write-Host "$($f.Name): $($sig.Status)"
+              if ($sig.Status -ne 'Valid') { throw "Authenticode signature is $($sig.Status) for $($f.Name)" }
+              if (-not $sig.TimeStamperCertificate) { throw "No timestamp on $($f.Name)" }
+            }
           }
 
       - name: Verify Installer Artifact
