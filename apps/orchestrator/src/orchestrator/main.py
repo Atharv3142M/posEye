@@ -1147,13 +1147,13 @@ def delete_job(job_id: str) -> dict:
 
     try:
 
-        store.delete(job)
+        engine_stopping = store.delete(job)
 
     except RuntimeError as exc:
 
         raise HTTPException(409, str(exc)) from exc
 
-    return {"ok": True}
+    return {"ok": True, "engineStopping": engine_stopping}
 
 
 

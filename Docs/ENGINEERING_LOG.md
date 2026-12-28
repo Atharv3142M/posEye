@@ -4,6 +4,64 @@ This is the single living log for engineering work. Add an entry for each milest
 
 ---
 
+## 2026-12-28, core pipeline and data correctness (P0 section 4.3)
+
+- **Base:** main at `77a4096` (PR #57). The earlier PR 59 on the old v1.1 branch was ported here, because main is the target for new work.
+- **Host:** Linux cloud container, 4 vCPU, Python 3.13.18, ffmpeg from `/usr/local/bin`. No GPU, no Windows, no Docker, no real NodeODM engine.
+- **Objective:** audit telemetry parsing, frame timing and job lifecycle for correctness defects; add regression tests; add a CPU-only end-to-end smoke test.
+
+### Checks run
+
+| Check | Command | Result | Exit |
+|---|---|---|---|
+| Baseline before changes (79ilje) | `python -m pytest -q` from repo root | 418 passed, 1 skipped | 0 |
+| Regression test on old code | `pytest apps/orchestrator/tests/test_download_integrity.py` before the fix | 1 failed: a cut transfer left `all.zip` at its final name | 1 |
+| After the fix, merged with main | `python -m pytest -q` from repo root | 439 passed, 1 skipped | 0 |
+
+### Findings
+
+- **Fixed:** `NodeODMClient.download_asset` streamed the reconstruction archive directly to `all.zip`. A cut transfer left a partial file that looked finished. It now writes `all.zip.part` and renames it only when complete.
+- **Checked, no defect:** SRT parser (DJI, Autel, Matrice and Phantom formats, `H ` height alternative, lat/lon swap, zero-fix handling, date-line guard, duplicate cues). A probe with edge-case text gave correct values.
+- **Fixed:** deleting a project whose engine task could not be cancelled removed the folder and forgot the task, so the engine kept running it and delayed the next project. The task is now recorded in `engine_cancel_pending.json` before the folder goes, a 5 s cancel is tried, and a background retry (with growing pauses, and again after a restart) keeps trying until the engine confirms. The delete response carries `engineStopping`. The desktop app does not show this yet.
+- **Fixed:** extraction's own `validating` progress message after the job had moved to `extracting` was rejected by the state guard, with a warning on every run. It is now mapped to `extracting`. The smoke test asserts no state warning is logged.
+- **Checked, no defect:** `NodeODMClient.cancel_task` swallows its own errors and returns False, so `JobStore.delete` cannot crash on an unreachable engine.
+- **Not done:** RAM preflight (disk space is checked in `main.py`, RAM is not). Audit of whether each UI engine option reaches `presets.py` and the engine. Variable frame rate and rotation with known truth. Missing and duplicate telemetry samples. CRS and axis order checks. Crash recovery beyond the existing tests.
+
+### Added
+
+- `apps/orchestrator/tests/test_download_integrity.py`: a local server closes a 100 KB archive after 5 KB. Asserts no file is left at the final name.
+- `apps/orchestrator/tests/test_cpu_smoke.py`: a 16 s synthetic clip goes through real ffmpeg extraction, SRT geotagging and GLB conversion. Only the NodeODM engine is stubbed. Asserts `ready`, every kept frame geotagged, and a GLB written. Takes about 1 s and skips without ffmpeg.
+
+### Verified
+
+- Python suite passes on the merged tree (Linux, Python 3.13).
+- The download regression test fails on the old code and passes on the fix.
+- The smoke test runs real ffmpeg, EXIF/SRT and GLB code on CPU.
+
+### Unverified
+
+- The real NodeODM engine: the smoke test stubs it. Engine output is not repeatable between identical runs (see `checkpoints.md` in project memory), so nothing here measures accuracy.
+- Windows packaged app and the NSIS installer.
+- Variable frame rate, rotated and non-UTC telemetry clocks with real licensed footage: no fixture was added in this milestone.
+- Queue cancellation and resume during a real engine run: covered only by the existing fake-engine tests.
+
+### Blockers
+
+- None for the Python side. Real engine and Windows checks need the maintainer's PC.
+
+### Regression risks
+
+- The `.part` file is written beside `all.zip` in the job folder. A leftover `.part` from a crash is not cleaned up on startup; it is overwritten on the next download.
+- The smoke test depends on the local ffmpeg build and its `testsrc2` filter.
+
+### Next 3 tasks
+
+1. Show `engineStopping` in the desktop app's delete flow and add a RAM preflight beside the disk check.
+2. Audit that every UI engine option reaches `presets.py` and the engine request.
+3. Add synthetic VFR and rotated clips with known frame times, and check geotags against them.
+
+---
+
 ## 2026-12-28, baseline and repository hygiene (P0 section 1 and 3)
 
 - **Source SHA at start:** `fddc602ba7cfbd4584386d8eb25953c996fe9aa5` (main, PR #52). CI run 52311340665 on this SHA: success.
@@ -108,6 +166,23 @@ Supported hardware: Windows 11 x64 with Docker Desktop and WSL2. Windows 10 and 
 - **Ignored and tracked files:** `.gitignore` now explicitly allows the two history fixtures. No secret pattern found. Binary fixtures are listed in the inventory.
 - **License notices:** `THIRD_PARTY_NOTICES.md` covers FFmpeg (GPL build, source commit), ODM and NodeODM (AGPL, downloaded separately), Electron, Three.js, Python packages and Rasterio. Not verified against upstream license files in this pass.
 - **Not done in section 3:** dependency versions and advisories (owned by the "Secure dependencies and builds" thread). Lint (no command exists). Clean-clone build on Windows.
+
+---
+
+## 2026-12-28, section 5 pass 1 (desktop UI audit and Settings hints)
+
+- **Source SHA at start:** `77a4096` (main after PR #57). Branch `claude/project-thread-t96u56`.
+- **Environment:** Linux container, root, no GPU, Xvfb `:99`, Electron 45 binary installed by `node node_modules/electron/install.js`, Python 3.13 venv with the pipeline and orchestrator installed in editable mode. Software WebGL (`--use-angle=swiftshader`), so the 3D viewer ran; this is not a GPU result.
+- **Audit (real Electron app, screenshots taken in this container):** Projects with the engine not ready, New project, Settings, Logs, and the 3D viewer with a test fixture project (`box_draco.glb` in the app data folder, not a flight). Light and dark themes, 1280x720, 960x600. The viewer toolbar fits at 960 px. The New project quality cards get narrow at 960 px and wrap, but nothing clips. An automated accessible-name check of the five screens found no unnamed buttons, inputs or summaries. The viewer has no page heading (`h1`); the project name is a `strong` element.
+- **Change:** Settings now has a one-line explanation under "Frames per second to extract" and "Sharpness threshold". The sharpness text matches `filters.py`: frames with a Laplacian variance below the threshold are dropped.
+- **Checks:** `tsc --noEmit` exit 0, `vite build` exit 0, desktop tests 100 of 101 pass. The failing test is `draco_decoder.test.cjs` "Genuine Draco Compressed GLB Integration": Electron refuses to run as root without `--no-sandbox`. It is an environment limit of this container, not a code result; it needs a non-root run.
+- **Not done:** the Processing, Compare, Map and Export screens were not captured, because they need a completed reconstruction. The Viewer toolbar hasn't been changed.
+
+### Next 3 tasks
+
+1. Capture Processing (queued, running, cancelled, failed) and Compare with fixture jobs, and check their empty and error states against the UX plan in `Docs/DESKTOP_UX_1.0.md`.
+2. Give the viewer a page heading, and check keyboard order across the toolbar at 1280 px.
+3. Run the Draco test as a non-root user, so the desktop suite is 101 of 101 in this container.
 
 ---
 

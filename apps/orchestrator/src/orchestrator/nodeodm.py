@@ -355,12 +355,19 @@ class NodeODMClient:
 
     def download_asset(self, uuid: str, asset: str, dest: Path) -> Path:
         dest.parent.mkdir(parents=True, exist_ok=True)
-        with httpx.Client(timeout=None) as client:
-            with client.stream("GET", self._url(f"task/{uuid}/download/{asset}")) as r:
-                r.raise_for_status()
-                with dest.open("wb") as fh:
-                    for chunk in r.iter_bytes():
-                        fh.write(chunk)
+        # Written beside the final name and renamed only when complete, so a cut transfer never looks like a finished file.
+        part = dest.with_name(dest.name + ".part")
+        try:
+            with httpx.Client(timeout=None) as client:
+                with client.stream("GET", self._url(f"task/{uuid}/download/{asset}")) as r:
+                    r.raise_for_status()
+                    with part.open("wb") as fh:
+                        for chunk in r.iter_bytes():
+                            fh.write(chunk)
+            os.replace(part, dest)
+        except BaseException:
+            part.unlink(missing_ok=True)
+            raise
         return dest
 
 
