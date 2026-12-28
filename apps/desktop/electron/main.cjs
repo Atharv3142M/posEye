@@ -34,6 +34,7 @@ const { Readable } = require("node:stream");
 const { pipeline } = require("node:stream/promises");
 const { waitForDocker, createEngineSetup, withDockerOnPath, findDockerDesktop, pullImage, explainEngineError, throwIfCancelled, parseImageRef } = require("./docker_startup.cjs");
 const { planNodeOdm, provisionNodeOdm, isPosEyeManaged, buildDockerRunArgs, IMAGE_DIGESTS, repoDigestsMatch } = require("./nodeodm_plan.cjs");
+const { readLicenceFile } = require("./licences.cjs");
 
 // Also inherited by the orchestrator, which looks for docker on PATH too.
 if (process.platform === "win32") process.env.PATH = withDockerOnPath(process.env.PATH, process.env);
@@ -1267,6 +1268,15 @@ app.whenReady().then(async () => {
   ipcMain.handle("grant:paths", async (e, paths) => {
     if (!isTrustedSender(e)) return { ok: false, error: "Unauthorized" };
     return grantImports(paths);
+  });
+  // Read-only: the three licence files shown at the bottom of Settings (see electron/licences.cjs).
+  ipcMain.handle("licences:read", async (e, name) => {
+    if (!isTrustedSender(e)) return { ok: false, error: "Unauthorized" };
+    return readLicenceFile(name, {
+      isPackaged: app.isPackaged,
+      resourcesPath: process.resourcesPath,
+      repoRoot: path.resolve(__dirname, "..", "..", ".."),
+    });
   });
   ipcMain.handle("dialog:srt", async (e) => {
     if (!isTrustedSender(e)) return null;

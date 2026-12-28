@@ -34,6 +34,7 @@ contextBridge.exposeInMainWorld("dt", {
   saveAsset:    (opts) => ipcRenderer.invoke("asset:save", opts),
   pathForFile:  (file) => webUtils.getPathForFile(file),
   grantImports: (paths) => ipcRenderer.invoke("grant:paths", paths),
+  readLicence:  (name) => ipcRenderer.invoke("licences:read", name),
 
   // Shell
   openExternal: (url) => ipcRenderer.invoke("open:external", url),
