@@ -15,6 +15,9 @@ const PRESETS = [
 
 const fileName = (path: string) => path.split(/[\\/]/).pop();
 
+type CaptureItem = { id: string; label: string; status: "ok" | "warn" | "unknown"; detail: string; advice: string | null };
+type CaptureResult = { checks: CaptureItem[]; warnings: number; sampledFrames: number; confidence: string };
+
 /** Runs a check on the service for `path`, ignoring an answer that arrives after another file was chosen. */
 function useFileCheck<T>(path: string, endpoint: string, field: string) {
   const [state, setState] = useState<{ result: T | null; error: string | null }>({ result: null, error: null });
@@ -47,6 +50,8 @@ export default function NewProject() {
   const [over, setOver] = useState(false);
   const [starting, setStarting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [capture, setCapture] = useState<{ result: CaptureResult | null; error: string | null; busy: boolean }>({ result: null, error: null, busy: false });
+  const [captureReason, setCaptureReason] = useState("");
 
   const video = useFileCheck<Video>(videoPath, "/probe/video", "videoPath");
   const telemetry = useFileCheck<Telemetry>(srtPath, "/probe/telemetry", "srtPath");
@@ -55,12 +60,30 @@ export default function NewProject() {
     void fetchJson<SystemStatus>("/system/status").then(setSys).catch(() => {});
   }, []);
 
+  // Measured on frames of the flight itself, so it runs once a readable video is chosen.
+  useEffect(() => {
+    setCaptureReason("");
+    if (!videoPath) {
+      setCapture({ result: null, error: null, busy: false });
+      return;
+    }
+    let current = true;
+    setCapture({ result: null, error: null, busy: true });
+    fetchJson<CaptureResult>("/probe/capture", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ videoPath, srtPath: srtPath || null }) })
+      .then((result) => current && setCapture({ result, error: null, busy: false }))
+      .catch((err) => current && setCapture({ result: null, error: errorText(err), busy: false }));
+    return () => { current = false; };
+  }, [videoPath, srtPath]);
+
+  const captureWarnings = capture.result?.warnings ?? 0;
+  const needsReason = captureWarnings > 0;
+
   const checks = preflight({
     video: video.result, videoError: video.error, fps: Number(fps),
     telemetry: telemetry.result, telemetryError: telemetry.error, hasSrt: Boolean(srtPath),
     freeGb: sys?.diskFreeGb ?? null, engine,
   });
-  const ready = Boolean(video.result) && !checks.some((c) => c.tone === "danger");
+  const ready = Boolean(video.result) && !checks.some((c) => c.tone === "danger") && (!needsReason || captureReason.trim().length > 0);
 
   function chooseVideo(path: string) {
     setVideoPath(path);
@@ -99,6 +122,7 @@ export default function NewProject() {
           pauseForGcp,
           fps: Number(fps),
           blurThreshold: Number(blur),
+          ...(capture.result ? { captureCheck: { warnings: captureWarnings, reason: captureReason.trim() } } : {}),
         }),
       });
       nav(`/processing/${job.id}`);
@@ -209,6 +233,32 @@ export default function NewProject() {
                 </li>
               ))}
             </ul>
+            <section aria-labelledby="capture-head" className="stack" style={{ marginTop: 16 }}>
+              <h3 id="capture-head">Flight check</h3>
+              {capture.busy && <p className="muted small" role="status">Measuring the flight…</p>}
+              {capture.error && <p className="muted small">The flight could not be measured: {capture.error}</p>}
+              {capture.result && (
+                <>
+                  <p className="muted small">{capture.result.sampledFrames} frame pairs from the flight. Heuristic, not a prediction of the model.</p>
+                  <ul>
+                    {capture.result.checks.map((c) => (
+                      <li key={c.id}>
+                        <i className={`dot ${c.status === "warn" ? "warn" : c.status === "ok" ? "ok" : ""}`} aria-hidden="true" />
+                        <strong>{c.label}</strong>
+                        <span>{c.detail}{c.advice ? ` ${c.advice}` : ""}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </>
+              )}
+              {needsReason && (
+                <label className="field">
+                  Why start anyway?
+                  <textarea rows={2} required value={captureReason} onChange={(e) => setCaptureReason(e.target.value)} />
+                  <small>The reason is saved with the project record, so you can see later why it was processed.</small>
+                </label>
+              )}
+            </section>
             <Button type="submit" variant="primary" disabled={!ready || starting}>{starting ? "Starting…" : "Start processing"}</Button>
             {error && <p role="alert" className="danger" style={{ marginTop: 10 }}>{error}</p>}
           </aside>

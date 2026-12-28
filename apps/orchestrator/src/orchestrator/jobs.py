@@ -184,6 +184,29 @@ def point_cloud_file(odm: Path) -> Path | None:
     return next((p for p in sorted(odm.rglob("*.laz")) if "entwine_pointcloud" not in p.relative_to(odm).parts), None)
 
 
+def alignment_record(work_dir: Path, accuracy: dict[str, Any]) -> dict[str, Any]:
+    """How well the solved cameras agree with each other and with GPS, and the engine's own control-point errors.
+
+    Nothing is recomputed from images. A camera check that cannot be read is recorded as unknown, never as ok.
+    """
+    import json
+
+    from orchestrator.cameras import height_agreement
+
+    shots = next(iter(sorted((work_dir / "odm").rglob("shots.geojson"))), None)
+    try:
+        if shots is not None:
+            json.loads(shots.read_text(encoding="utf-8"))["features"]  # a file that is there but unreadable is not "no cameras"
+        heights = height_agreement(work_dir)
+    except (OSError, ValueError, KeyError, TypeError, AttributeError) as exc:  # a damaged file must not stop the record
+        heights = {"status": "unknown", "reason": f"The camera heights could not be checked: {type(exc).__name__}."}
+    return {
+        "heightAgreement": heights,
+        "controlPoints": accuracy.get("controlPoints"),
+        "checkpoints": accuracy.get("checkpoints"),
+    }
+
+
 def export_files(work_dir: Path) -> dict[str, Path]:
     """Every file the app can export from a finished project, by its export name."""
     odm = work_dir / "odm"
@@ -392,6 +415,7 @@ class JobStore:
         capture_end: str | None = None,
         pause_for_gcp: bool = False,
         reproduces: dict[str, Any] | None = None,
+        capture_check: dict[str, Any] | None = None,
     ) -> Job:
         job_id = uuid.uuid4().hex[:12]
         job = Job(
@@ -416,7 +440,8 @@ class JobStore:
             self.jobs[job_id] = job
         job.stage_history.append({"stage": "queued", "at": job.created_at})
         self._emit(job, "queued", 0, "Queued")
-        self._record(job, recordedBy="run", settings=self._settings(job), software=self._software())
+        self._record(job, recordedBy="run", settings=self._settings(job), software=self._software(),
+                     **({"captureCheck": capture_check} if capture_check else {}))
         return job
 
     def _software(self) -> dict[str, Any]:
@@ -1234,6 +1259,7 @@ class JobStore:
         self._emit(job, "converting", 98.0, "Recording what was made")
         self._record(job, outputs=[
             {"name": name, **fingerprint(path, lambda: job.canceled)} for name, path in export_files(job.work_dir).items()])
+        self._record(job, alignment=alignment_record(job.work_dir, job.accuracy))
 
         job.duration_s = round(time.monotonic() - _start, 2)
         job.duration_seconds = job.duration_s
