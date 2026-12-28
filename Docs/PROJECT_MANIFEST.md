@@ -72,3 +72,7 @@ Limits: extraction itself has no checkpoint; a reconstruction that was cancelled
 Exit codes: `0` all recorded outputs are present and unchanged; `1` at least one is missing or modified; `2` no manifest, a damaged one, or one from a newer posEye, so nothing can be said.
 
 Not checked yet: the video and telemetry inputs, which can live outside the project folder. Their hashes are in the manifest.
+
+## Sharing a project record
+
+`orchestrator/bundle.py` writes `posEye-project-record.zip`: the manifest, the offline check (`verify`) and a `bundle.json` that lists which details were removed. Four kinds of detail are removed unless kept: `names` (project and file names), `times` (creation, start, end, stage and resume times, the video's creation time), `place` (the coordinate system) and `sensors` (altitude labels and camera models). Hashes always stay. Images, point clouds, coordinates and folder paths are never included. `preview()` lists the removed paths before anything is written. The bundle code is tested; the app does not yet offer it, so there is no consent screen.
