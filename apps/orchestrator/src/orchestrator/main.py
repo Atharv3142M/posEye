@@ -44,6 +44,7 @@ from pydantic import BaseModel, Field, FiniteFloat
 
 
 from orchestrator import annotations
+from orchestrator.cameras import height_agreement
 from orchestrator import history
 from orchestrator import tagdraft
 from orchestrator.checkpoints import check_independent
@@ -62,7 +63,7 @@ from orchestrator.terrain import describe_heights, height_tile, heights_at
 
 
 
-ORCHESTRATOR_VERSION = "1.0.0-rc.1"
+ORCHESTRATOR_VERSION = "1.1.0-beta.1"
 
 
 
@@ -1300,7 +1301,8 @@ def job_map(job_id: str) -> dict:
         manifest = None
     try:
         return {**describe_map(job.work_dir, srt_path=job.srt_path, manifest=manifest),
-                "heights": describe_heights(job.work_dir, project_grid(job.work_dir)[0], manifest)}
+                "heights": describe_heights(job.work_dir, project_grid(job.work_dir)[0], manifest),
+                "heightAgreement": height_agreement(job.work_dir)}
     except MapUnavailable as exc:
         raise HTTPException(409, str(exc)) from exc
 
@@ -1458,9 +1460,10 @@ def _pair_dirs(job_id: str, other_id: str) -> tuple[Path, Path]:
 
 
 @app.post("/jobs/{job_id}/compare/{other_id}", dependencies=[Depends(verify_api_token)])
-def compare_projects(job_id: str, other_id: str, threshold: float = Query(history.THRESHOLD_M, gt=0, le=2, allow_inf_nan=False)) -> dict:
+def compare_projects(job_id: str, other_id: str, threshold: float = Query(history.THRESHOLD_M, gt=0, le=2, allow_inf_nan=False),
+                     showUnchecked: bool = Query(False)) -> dict:
     """Change in surface heights from this earlier project to the later one, and the volume of each area saved here. Nothing is saved."""
-    return history.compare(*_pair_dirs(job_id, other_id), threshold)
+    return history.compare(*_pair_dirs(job_id, other_id), threshold, show_unchecked=showUnchecked)
 
 
 @app.get("/jobs/{job_id}/compare/{other_id}/change.png", dependencies=[Depends(verify_api_token)])

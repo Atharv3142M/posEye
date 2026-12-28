@@ -10,7 +10,7 @@ posEye supports two installer distribution models:
 
 ### 1. Primary Release: Electron NSIS Installer (`electron-builder`)
 The standard release artifact distributed on GitHub Releases is generated via `electron-builder`:
-- **Output Artifact:** `apps/desktop/release/posEye.Setup.1.0.0-rc.1.exe` (~183 MB)
+- **Output Artifact:** `apps/desktop/release/posEye.Setup.1.0.0.exe` (~183 MB)
 - **Bundled Payloads:**
   - Electron 45 desktop runtime and bundled React 18 / Three.js frontend.
   - Bundled static FFmpeg engine (`third_party/ffmpeg.exe`).

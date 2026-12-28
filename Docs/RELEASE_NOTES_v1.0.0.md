@@ -1,6 +1,6 @@
-# posEye 1.0.0-rc.1
+# posEye 1.0.0
 
-**A release candidate for testing, not a stable release.** The installer is not signed, and the [open gates](RELEASE_PLAN_1.0.md) must pass before 1.0.0.
+The first stable release. The installer is not signed. The clean Windows 11 install test was waived by the owner before release and has **not** been run. Known limits are listed below and in the [release plan](RELEASE_PLAN_1.0.md).
 
 ## What is better
 
@@ -29,6 +29,9 @@
 - Ground control points are experimental and can only show fit, not accuracy.
 - An interrupted reconstruction has to be started again.
 - Windows shows an "unknown publisher" warning because the installer is not signed. Check the SHA-256 against `SHA256SUMS.txt` first.
+- **PCs with Smart App Control turned on may block posEye.** Windows offers [no exception for a single app](https://support.microsoft.com/en-us/windows/smart-app-control-frequently-asked-questions-285ea03d-fa88-4d56-882e-6698afdb7003). Check its state in *Windows Security > App & browser control* before installing.
+- The clean Windows 11 install test has not been run, and the first launch with the engine image absent has been tested only from source on Linux and on a developer PC.
+- **PCs with Smart App Control turned on may block posEye completely.** Windows offers [no exception for a single app](https://support.microsoft.com/en-us/windows/smart-app-control-frequently-asked-questions-285ea03d-fa88-4d56-882e-6698afdb7003). See its state in *Windows Security > App & browser control*.
 
 ## Upgrade, go back, remove
 

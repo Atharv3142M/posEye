@@ -1,0 +1,138 @@
+# posEye engineering execution log
+
+This is the single living log for engineering work. Add an entry for each milestone. Do not write a new report for each small change. The release matrix is at the end of this file. The 1.0 release record stays in [RELEASE_PLAN_1.0.md](RELEASE_PLAN_1.0.md). The repository inventory is in [REPOSITORY_INVENTORY_2026-12-28.md](REPOSITORY_INVENTORY_2026-12-28.md).
+
+---
+
+## 2026-12-28, core pipeline and data correctness (P0 section 4.3)
+
+- **Source SHA:** `cc4cf27` on `claude/project-thread-021u4m`, based on the v1.1 line `claude/project-thread-79ilje` (PR #47) and merged with main (PR #55 and later). Targets `claude/project-thread-79ilje`, because the v1.1 and v1.2 code is not on main yet.
+- **Host:** Linux cloud container, 4 vCPU, Python 3.13.18, ffmpeg from `/usr/local/bin`. No GPU, no Windows, no Docker, no real NodeODM engine.
+- **Objective:** audit telemetry parsing, frame timing and job lifecycle for correctness defects; add regression tests; add a CPU-only end-to-end smoke test.
+
+### Checks run
+
+| Check | Command | Result | Exit |
+|---|---|---|---|
+| Baseline before changes (79ilje) | `python -m pytest -q` from repo root | 418 passed, 1 skipped | 0 |
+| Regression test on old code | `pytest apps/orchestrator/tests/test_download_integrity.py` before the fix | 1 failed: a cut transfer left `all.zip` at its final name | 1 |
+| After the fix, merged with main | `python -m pytest -q` from repo root | 439 passed, 1 skipped | 0 |
+
+### Findings
+
+- **Fixed:** `NodeODMClient.download_asset` streamed the reconstruction archive directly to `all.zip`. A cut transfer left a partial file that looked finished. It now writes `all.zip.part` and renames it only when complete.
+- **Checked, no defect:** SRT parser (DJI, Autel, Matrice and Phantom formats, `H ` height alternative, lat/lon swap, zero-fix handling, date-line guard, duplicate cues). A probe with edge-case text gave correct values.
+- **Checked, no defect:** `NodeODMClient.cancel_task` swallows its own errors and returns False, so `JobStore.delete` cannot crash on an unreachable engine.
+- **Not fixed, noted:** `JobStore.delete` ignores the False result of `cancel_task`. The folder is removed, the engine task may keep running, and it delays the next project. Fix needs a decision: keep the folder until the engine confirms the cancel, or accept the orphan.
+- **Not fixed, noted:** the extraction progress callback emits `validating` after the job is already `extracting`. The state guard rejects it and logs a warning on every normal run. The dropped message was below the job's percent, so no user-visible effect.
+
+### Added
+
+- `apps/orchestrator/tests/test_download_integrity.py`: a local server closes a 100 KB archive after 5 KB. Asserts no file is left at the final name.
+- `apps/orchestrator/tests/test_cpu_smoke.py`: a 16 s synthetic clip goes through real ffmpeg extraction, SRT geotagging and GLB conversion. Only the NodeODM engine is stubbed. Asserts `ready`, every kept frame geotagged, and a GLB written. Takes about 1 s and skips without ffmpeg.
+
+### Verified
+
+- Python suite passes on the merged tree (Linux, Python 3.13).
+- The download regression test fails on the old code and passes on the fix.
+- The smoke test runs real ffmpeg, EXIF/SRT and GLB code on CPU.
+
+### Unverified
+
+- The real NodeODM engine: the smoke test stubs it. Engine output is not repeatable between identical runs (see `checkpoints.md` in project memory), so nothing here measures accuracy.
+- Windows packaged app and the NSIS installer.
+- Variable frame rate, rotated and non-UTC telemetry clocks with real licensed footage: no fixture was added in this milestone.
+- Queue cancellation and resume during a real engine run: covered only by the existing fake-engine tests.
+
+### Blockers
+
+- None for the Python side. Real engine and Windows checks need the maintainer's PC.
+
+### Regression risks
+
+- The `.part` file is written beside `all.zip` in the job folder. A leftover `.part` from a crash is not cleaned up on startup; it is overwritten on the next download.
+- The smoke test depends on the local ffmpeg build and its `testsrc2` filter.
+
+### Next 3 tasks
+
+1. Decide the delete-with-orphaned-engine-task rule (see Findings) and add a test.
+2. Add a real licensed or synthetic VFR and rotated clip, and check frame times and geotags against known truth.
+3. Replace the duplicate-state-warning path with a forward-only progress mapping, so normal runs log no warnings.
+
+---
+
+## 2026-12-28, baseline and repository hygiene (P0 section 1 and 3)
+
+- **Source SHA at start:** `fddc602ba7cfbd4584386d8eb25953c996fe9aa5` (main, PR #52). CI run 52311340665 on this SHA: success.
+- **Objective:** establish ground truth, record baseline results, inventory the repository, fix stale release metadata in the README, and commit this log.
+- **Host:** Linux cloud container, 4 vCPU, 15 GB RAM, 58 GB free disk, no GPU, no Docker, no Windows. Node 22.24.0, Python 3.13.18.
+- **Not the CI toolchain:** CI runs Python 3.11 and Node 24 on Windows. The results below are from Linux and are not packaged Windows results.
+
+### Checks run
+
+| Check | Command | Result | Exit |
+|---|---|---|---|
+| Desktop unit and security tests | `npm ci --ignore-scripts`, then `npm test` as a non-root user under `xvfb-run -a` | 101 of 101 pass | 0 |
+| Desktop unit tests as root, no display | `npm test` as root | 100 of 101 fail. The Electron Draco integration test fails because Electron refuses to run as root without `--no-sandbox`, then without a D-Bus or display. Environment only, not a code defect. | 1 |
+| TypeScript typecheck | `npx tsc --noEmit` | no errors | 0 |
+| Vite production build | `npm run build` | built in 2.0 s. Chunk-size warning only. | 0 |
+| Python pipeline and orchestrator tests | `python -m pytest apps/pipeline apps/orchestrator -q` (Python 3.13, editable installs) | 435 passed, 1 skipped (fixture `results/test7.glb` absent, as documented) | 0 |
+| Relative links in all Markdown | script over 61 `.md` files, 84 relative links | 0 broken, case checked on the Linux filesystem | 0 |
+| Secret pattern scan over tracked files | regex for AWS, GitHub, Slack, private key and generic API key forms | no match | n/a |
+| Tracked binary and generated files | `git ls-files` against build, cache, log and media patterns | 3 test fixtures found, all intentional (see inventory) | n/a |
+
+### Not run yet
+
+- Installed `npm run dist` (NSIS build) and the Windows Python lock install (`requirements-windows.lock`): Windows only. The CI workflow builds them on `windows-latest`.
+- Clean clone install from scratch on Windows.
+- Lint: the repository defines no lint command.
+- Dependency audit (`npm audit` reports vulnerabilities at install; not triaged here).
+- Dead-code audit across Python and TypeScript.
+
+### Changes in this milestone
+
+- `README.md`: release badge v0.1.9 changed to v1.0.0. The release section now describes the stable 1.0.0 installer with its SHA-256 from the GitHub release digest. "Electron 32" changed to Electron 45, which matches `apps/desktop/package.json`. The GPU row now states that processing runs on the CPU, and that the GPU image is used only when an NVIDIA GPU and container runtime are detected.
+- `.gitignore`: exception for the two history test fixtures, which are intentionally tracked.
+- `Docs/REPOSITORY_INVENTORY_2026-12-28.md`: added. Branch, PR, tag and tracked-file inventory.
+- `Docs/ENGINEERING_LOG.md`: added (this file).
+
+### Verified
+
+- Desktop tests, typecheck and build pass on the source SHA above (Linux, non-root, virtual display).
+- Python tests pass on the source SHA above (Linux, Python 3.13).
+- All relative links in Markdown resolve.
+- The v1.0.0 installer digest in the README is copied from the GitHub release asset digest. The file itself was not downloaded, so the hash is not checked against the bytes.
+
+### Unverified
+
+- The NSIS installer and the Windows Python lock install. These need a Windows runner or the maintainer's PC.
+- The README "Electron 45" and "Python 3.11" statements against the packaged binary. They match the configuration files only.
+
+### Blockers
+
+- Deleting branches and changing protections: no explicit policy. Branch deletion is left as a reviewable list for the owner.
+- Creating or editing GitHub releases: cloud sessions are refused with HTTP 403. Release work needs the owner's PC or the owner.
+- Clean Windows 11 first-launch test (#13) and signing (#15): need Windows hardware and credentials.
+
+### Regression risks
+
+- None from this milestone. The changes are documentation and `.gitignore` only; no code changed.
+- Python 3.13 here versus 3.11 in CI could hide version-specific failures.
+
+### Next 3 tasks
+
+1. Run the Windows CI lane for this branch and confirm the packaged build, then record the run in the release matrix.
+2. Owner decision on the 14 merged branch deletion candidates and the unmerged closed PR branches (see inventory).
+3. Audit dead code and unused dependencies (section 3, item 4) in separate commits, starting with Python modules that have no importers.
+
+---
+
+## Release matrix
+
+| Version | Tag | Pre-release | Platform and hardware | Test method | Artifact and evidence | Status |
+|---|---|---|---|---|---|---|
+| 1.0.0 | v1.0.0 | no (stable) | Windows 11 x64, developer PC (16 threads, 48 GB RAM, Intel UHD 730, Docker 29.10.1) | Packaged app on developer PC, Path5 flight (per RELEASE_PLAN_1.0.md). Clean Windows 11 install waived by owner, not run. | `posEye.Setup.1.0.0.exe`, SHA-256 `521dcc70ae8dd67c9b8cd9961fe2602fe8f5dfd2f4ad762f354171876b22b9a6`. Notes: [RELEASE_NOTES_v1.0.0.md](RELEASE_NOTES_v1.0.0.md). | Published, unsigned, clean install not verified (#13, #15). |
+| 1.1.0-beta.1 | none | n/a | Linux source (this milestone). Windows CI not yet run on this branch. | Desktop 101 of 101, Python 435 passed, typecheck and build pass (Linux) | none | In development, not released. |
+| 0.1.9 and older | v0.1.0 to v0.1.9 | yes | Windows 10/11 x64 | Per release notes and artifact audits | per `RELEASE_ARTIFACT_AUDIT_v0.1.N.md` | Published as pre-release. Old notes overstated some features; see the release notes. |
+
+Supported hardware: Windows 11 x64 with Docker Desktop and WSL2. Windows 10 and GPU-only processing are not supported claims. GPU runs are not separately qualified.

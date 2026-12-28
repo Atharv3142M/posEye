@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
-import { apiBaseSync } from "../api";
-import { formatPosition, contourLayer, framePosition, heightZoom, mapExtent, viewTarget, type HeightLayer, type Heights, type MapData, type Selection, type XY } from "../utils/map";
+import { apiBaseSync, apiTokenSync } from "../api";
+import { formatPosition, contourLayer, framePosition, heightZoom, mapExtent, outsideHeights, viewTarget, type HeightLayer, type Heights, type MapData, type Selection, type XY } from "../utils/map";
 import type { Drawing, Kind } from "../utils/measure";
 import Button from "./Button";
 
@@ -72,8 +72,17 @@ export default function MapView({ jobId, data, layers, selected, fitKey, items, 
   const box = useRef<HTMLDivElement>(null);
   const [map, setMap] = useState<L.Map | null>(null);
   const [far, setFar] = useState(true); // frames are drawn small while they would hide the path
-  const [tileError, setTileError] = useState(false);
+  const [tileError, setTileError] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
+  /** Names the failed tile and the status the server answered, so the warning says what went wrong. */
+  const reportTileError = (name: string, e: L.TileErrorEvent) => {
+    const url = (e.tile as HTMLImageElement).src;
+    console.warn(`Map ${name} tile failed: ${url}`);
+    const token = apiTokenSync();
+    void fetch(url, { headers: token ? { Authorization: `Bearer ${token}` } : undefined })
+      .then((res) => setTileError(`The ${name} tile answered HTTP ${res.status}.`))
+      .catch(() => setTileError(`The ${name} tile could not be reached.`));
+  };
   const click = useRef<(selection: Selection, e: L.LeafletMouseEvent) => void>(() => {});
   const finish = useRef(onFinish);
   finish.current = () => { if (tool) onFinish(); };
@@ -119,12 +128,12 @@ export default function MapView({ jobId, data, layers, selected, fitKey, items, 
       bounds: L.latLngBounds(latLng([o.left, o.top - o.height * o.pixelHeight]), latLng([o.left + o.width * o.pixelWidth, o.top])),
     });
     layer.getTileUrl = ({ x, y, z }: L.Coords) => `${apiBaseSync()}/jobs/${jobId}/map/tiles/${o.levels - finer - z}/${x}/${y}`;
-    layer.on("tileerror", () => setTileError(true));
+    layer.on("tileerror", (e) => reportTileError("picture", e));
     layer.addTo(map);
     return () => { layer.remove(); };
   }, [map, data, jobId, layers.picture, attempt]);
 
-  useEffect(() => setTileError(false), [layers.picture, layers.contours]);
+  useEffect(() => setTileError(null), [layers.picture, layers.contours]);
 
   useEffect(() => {
     const { picture, slope, shaded, contours, interval } = layers;
@@ -145,7 +154,7 @@ export default function MapView({ jobId, data, layers, selected, fitKey, items, 
         const query = new URLSearchParams(Object.entries({ left: left + x * width, top: top - y * height, width, height, low: data.heights.low, high: data.heights.high, interval }).map(([k, v]) => [k, String(v)]));
         return `${apiBaseSync()}/jobs/${jobId}/map/heights/${file}/${style}?${query}`;
       };
-      layer.on("tileerror", () => setTileError(true));
+      layer.on("tileerror", (e) => reportTileError(file === "dsm" || file === "dtm" ? (above ? "contour" : file.toUpperCase()) : "height", e));
       shown.push(layer.addTo(map));
     };
     if (picture === "dsm" || picture === "dtm") show(picture, slope ? "slope" : shaded ? "shaded" : "height", false);
@@ -256,11 +265,15 @@ export default function MapView({ jobId, data, layers, selected, fitKey, items, 
         Grid N
       </div>
       {(layers.picture === "dsm" || layers.picture === "dtm") && data.heights[layers.picture] && <Legend heights={data.heights} layer={layers.picture} slope={layers.slope} />}
+      {data.heightAgreement?.status === "warn" && data.heightAgreement.message && <div className="float" role="alert">{data.heightAgreement.message}</div>}
       {data.orthophotoProblem && layers.picture === "none" && <div className="float" role="status">{data.orthophotoProblem} The map shows positions only.</div>}
+      {tool && points.length > 0 && outsideHeights(points, data.heights) && (
+        <div className="float" role="status">Part of this outline is outside the height data, so a volume or height over it will not be known.</div>
+      )}
       {(layers.picture !== "none" || layers.contours) && tileError && (
         <div className="float" role="alert">
-          <p style={{ marginBottom: 8 }}>Part of the picture could not be read.</p>
-          <Button onClick={() => { setTileError(false); setAttempt(attempt + 1); }}>Try again</Button>
+          <p style={{ marginBottom: 8 }}>Part of the picture could not be read. {tileError}</p>
+          <Button onClick={() => { setTileError(null); setAttempt(attempt + 1); }}>Try again</Button>
         </div>
       )}
     </>

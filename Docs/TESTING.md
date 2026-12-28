@@ -1,6 +1,6 @@
 # posEye — Testing & Quality Assurance Guide
 
-This document details the automated test suites, manual verification workflows, test fixtures, and quality assurance gates for **posEye** (1.0.0-rc.1).
+This document details the automated test suites, manual verification workflows, test fixtures, and quality assurance gates for **posEye** (1.0.0).
 
 ---
 

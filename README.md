@@ -5,7 +5,7 @@
   <p><strong>Offline Drone Video Photogrammetry & 3D Reconstruction System for Windows</strong></p>
 
   [![CI Pipeline](https://github.com/Atharv3142M/posEye/actions/workflows/ci.yml/badge.svg)](https://github.com/Atharv3142M/posEye/actions/workflows/ci.yml)
-  [![Release](https://img.shields.io/badge/release-v0.1.9-blue.svg)](https://github.com/Atharv3142M/posEye/releases/tag/v0.1.9)
+  [![Release](https://img.shields.io/badge/release-v1.0.0-blue.svg)](https://github.com/Atharv3142M/posEye/releases/tag/v1.0.0)
   [![Platform](https://img.shields.io/badge/platform-Windows%2010%20%7C%2011%20x64-lightgrey.svg)](https://github.com/Atharv3142M/posEye)
   [![License](https://img.shields.io/badge/license-GPLv3-blue.svg)](LICENSE)
   [![Python](https://img.shields.io/badge/python-3.11%2B-blue.svg)](https://www.python.org/)
@@ -74,15 +74,16 @@ flowchart TD
 
 ---
 
-## Release v0.1.9: Distribution & Verification
+## Stable release v1.0.0: Distribution & Verification
 
-The current release is **posEye v0.1.9**, packaged as a standard Windows 10/11 x64 NSIS installer.
+The current stable release is **posEye v1.0.0**, packaged as a Windows 10/11 x64 NSIS installer. Version 1.1.0-beta.1 is in development on `main` and is not released.
 
-- **Installer Executable:** `posEye.Setup.0.1.9.exe`
-- **Architecture:** Windows x64 (Electron 32 + Python 3.11 standalone runtime)
-- **Release Documentation:** [Docs/RELEASE_NOTES_v0.1.9.md](Docs/RELEASE_NOTES_v0.1.9.md)
-- **Artifact Verification:** [Docs/RELEASE_ARTIFACT_AUDIT_v0.1.9.md](Docs/RELEASE_ARTIFACT_AUDIT_v0.1.9.md)
-- **Previous Releases:** [v0.1.8](Docs/RELEASE_NOTES_v0.1.8.md) | [v0.1.7](Docs/RELEASE_NOTES_v0.1.7.md) | [v0.1.6](Docs/RELEASE_NOTES_v0.1.6.md)
+- **Installer Executable:** `posEye.Setup.1.0.0.exe` (SHA-256 `521dcc70ae8dd67c9b8cd9961fe2602fe8f5dfd2f4ad762f354171876b22b9a6`, as published on the [v1.0.0 release](https://github.com/Atharv3142M/posEye/releases/tag/v1.0.0))
+- **Architecture:** Windows x64 (Electron 45 + Python 3.11 standalone runtime)
+- **Signing:** unsigned. Windows Smart App Control or SmartScreen may warn on first run. The clean Windows 11 install test was waived by the maintainer and has not been run. See [Docs/RELEASE_NOTES_v1.0.0.md](Docs/RELEASE_NOTES_v1.0.0.md).
+- **Release Documentation:** [Docs/RELEASE_NOTES_v1.0.0.md](Docs/RELEASE_NOTES_v1.0.0.md)
+- **Engineering log and release matrix:** [Docs/ENGINEERING_LOG.md](Docs/ENGINEERING_LOG.md)
+- **Earlier releases:** [v0.1.9](Docs/RELEASE_NOTES_v0.1.9.md) | [v0.1.8](Docs/RELEASE_NOTES_v0.1.8.md) | [v0.1.7](Docs/RELEASE_NOTES_v0.1.7.md)
 
 > [!NOTE]
 > The installer binary contains the standalone `posEye.Orchestrator.exe` (PyInstaller) and static FFmpeg binary. Docker Desktop and the NodeODM Docker image are managed locally on the host machine.
@@ -92,8 +93,8 @@ The current release is **posEye v0.1.9**, packaged as a standard Windows 10/11 x
 Prior to executing the installer, verify the integrity of the binary using PowerShell:
 
 ```powershell
-$expectedHash = "<EXPECTED_SHA256_HASH>"
-$actualHash = (Get-FileHash -Path .\posEye.Setup.0.1.9.exe -Algorithm SHA256).Hash
+$expectedHash = "521dcc70ae8dd67c9b8cd9961fe2602fe8f5dfd2f4ad762f354171876b22b9a6"
+$actualHash = (Get-FileHash -Path .\posEye.Setup.1.0.0.exe -Algorithm SHA256).Hash
 if ($actualHash -eq $expectedHash) {
     Write-Host "[OK] Cryptographic verification passed: $actualHash" -ForegroundColor Green
 } else {
@@ -148,7 +149,7 @@ On launch posEye starts Docker Desktop if it is installed but stopped, waits for
 | **Processor** | 6-core x86_64 CPU (Intel i5/i7 10th Gen+ or AMD Ryzen 5000+) | 16+ core x86_64 CPU (AMD Ryzen 9 / Threadripper, Intel i9) |
 | **System Memory** | 16 GB DDR4/DDR5 RAM | 32 GB–64 GB RAM (prevents OOM during OpenMVS dense meshing) |
 | **Local Storage** | 25 GB free space on SSD | 100+ GB high-speed NVMe SSD (scratch frame extraction & outputs) |
-| **GPU / Graphics** | DirectX 11 / WebGL 2.0 compatible GPU | NVIDIA GeForce RTX 3060+ / RTX 4000 Ada with CUDA capability |
+| **GPU / Graphics** | Not required. Processing runs on the CPU. The 3D viewer needs WebGL 2.0. | An NVIDIA GPU with a working container runtime lets the engine use the GPU image; otherwise the CPU image is used. GPU runs are not separately qualified. |
 | **Firmware** | Virtualization enabled in BIOS/UEFI (VT-x / AMD-V) | Hyper-V / Virtual Machine Platform active |
 
 ### Software Prerequisites
@@ -353,6 +354,9 @@ posEye/
 | [Docs/MVP_Spec.md](Docs/MVP_Spec.md) | Canonical architectural specification and success criteria. |
 | [Docs/GEOREFERENCING_AND_ACCURACY.md](Docs/GEOREFERENCING_AND_ACCURACY.md) | In-depth mathematical analysis of GPS parsing, EXIF tags, and coordinate projections. |
 | [Docs/VIEWER_ARCHITECTURE.md](Docs/VIEWER_ARCHITECTURE.md) | Technical design of the Three.js viewport, geometry centering, and measurement HUD. |
+| [Docs/ENGINEERING_LOG.md](Docs/ENGINEERING_LOG.md) | Engineering execution log, baseline checks and release matrix. |
+| [Docs/REPOSITORY_INVENTORY_2026-12-28.md](Docs/REPOSITORY_INVENTORY_2026-12-28.md) | Branches, pull requests, tags and tracked-file inventory. |
+| [Docs/RELEASE_NOTES_v1.0.0.md](Docs/RELEASE_NOTES_v1.0.0.md) | Release notes for stable release v1.0.0. |
 | [Docs/RELEASE_NOTES_v0.1.9.md](Docs/RELEASE_NOTES_v0.1.9.md) | Full changelog, bug fixes, and upgrade notes for release v0.1.9. |
 | [Docs/RELEASE_NOTES_v0.1.8.md](Docs/RELEASE_NOTES_v0.1.8.md) | Full changelog, bug fixes, and upgrade notes for release v0.1.8. |
 | [Docs/RELEASE_NOTES_v0.1.7.md](Docs/RELEASE_NOTES_v0.1.7.md) | Full changelog, bug fixes, and upgrade notes for release v0.1.7. |

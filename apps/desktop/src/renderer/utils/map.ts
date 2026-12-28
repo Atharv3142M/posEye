@@ -9,6 +9,7 @@ export type MapData = {
   crs: { name: string | null; epsg: number | null; unit: string; unitToMetre: number; trueNorthDeg: number; gpsDatum: boolean };
   orthophoto: { width: number; height: number; pixelWidth: number; pixelHeight: number; left: number; top: number; tileSize: number; levels: number } | null;
   orthophotoProblem: string | null;
+  heightAgreement?: { status: "ok" | "warn" | "unknown"; message: string | null; reason?: string } | null; // solved cameras against GPS altitude
   modelOffset: XY | null; // what the engine subtracted from the 3D model's coordinates
   track: XY[][];
   frames: MapFrame[];
@@ -113,4 +114,11 @@ export const formatDirection = (headingDeg: number, pitchDeg: number) =>
 export function northStatement(deg: number): string {
   if (Math.abs(deg) < 0.05) return "Up is grid north, which is also true north here.";
   return `Up is grid north. True north is ${Math.abs(deg).toFixed(1)}° ${deg > 0 ? "clockwise" : "anticlockwise"} from it.`;
+}
+
+/** True when a point lies outside every height file of the project, so a volume over it cannot be known. */
+export function outsideHeights(points: XY[], heights: Heights): boolean {
+  const areas = [heights.dsm, heights.dtm].filter((a): a is HeightArea => a != null);
+  if (areas.length === 0) return false;
+  return points.some(([x, y]) => !areas.some((a) => x >= a.left && x <= a.right && y >= a.bottom && y <= a.top));
 }
