@@ -233,3 +233,14 @@ Supported hardware: Windows 11 x64 with Docker Desktop and WSL2. Windows 10 and 
 1. Capture Processing (queued, running, cancelled, failed) and Compare with fixture jobs, and check their empty and error states against the UX plan in `Docs/DESKTOP_UX_1.0.md`.
 2. Give the viewer a page heading, and check keyboard order across the toolbar at 1280 px.
 3. Run the Draco test as a non-root user, so the desktop suite is 101 of 101 in this container.
+
+---
+
+## 2026-12-28, section 5 pass 2 (project CRS in the map header)
+
+- **Source SHA at start:** `77a4096` (main). Branch `claude/project-thread-t96u56-crs`.
+- **Data:** a fixture project, not a new reconstruction. `repeat-runs/run-a` (Path5, first 14 s, EPSG:32652) linked into the app's job folder as orthophoto, DSM and DTM. The 3D model is a test box. The fixture is marked georeferenced so the Map tab opens.
+- **Audit:** the Map view works with real orthophoto data. The coordinate system was only in the inspector, under "Scale and position". On the map the header said only "Approximate scale from drone GPS", so the CRS and its unit were not visible while working.
+- **Change:** the map header adds the project's coordinate system and unit under the scale note (`EPSG:32652, m`). `crsLabel` is a pure helper with tests for an EPSG code, a named system without one, and an unnamed system.
+- **Checks:** `tsc --noEmit` exit 0, `vite build` exit 0, `node --test tests/crs_label.test.cjs` 2 of 2 pass. Screenshots at 1280 and 960 px, before (`geo-map`) and after (`geo-map-crs`).
+- **Not done:** the status bar still shows the coordinate readout without the CRS while hovering, and measurement validity is still described in the inspector only.
