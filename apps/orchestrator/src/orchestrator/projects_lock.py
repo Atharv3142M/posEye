@@ -15,11 +15,13 @@ from __future__ import annotations
 import json
 import os
 import sys
+import time
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import IO
 
 LOCK_NAME = ".posEye.lock"
+_OPEN_TRIES = 5
 _INFO_OFFSET = 1024  # the lock is on byte 0; the holder record sits beyond it, readable while locked
 
 
@@ -115,7 +117,7 @@ def acquire(folder: Path, owner: str) -> ProjectsLock:
     """Lock a projects folder for writing. Raises ``ProjectsFolderBusy`` if another process holds it."""
     folder.mkdir(parents=True, exist_ok=True)
     path = folder / LOCK_NAME
-    fh = path.open("r+b") if path.exists() else path.open("w+b")
+    fh = _open_lock_file(path, "r+b" if path.exists() else "w+b")
     if not _lock(fh):
         fh.close()
         raise ProjectsFolderBusy(folder, read_holder(folder))
@@ -133,12 +135,30 @@ def acquire(folder: Path, owner: str) -> ProjectsLock:
     return ProjectsLock(folder, fh)
 
 
+def _open_lock_file(path: Path, mode: str) -> IO[bytes]:
+    """Open the lock file, retrying briefly. Windows can refuse an open for a moment right after another
+    handle closes the file (for example while a virus scanner reads it), so one refusal is not a verdict."""
+    for attempt in range(_OPEN_TRIES):
+        try:
+            return path.open(mode)
+        except PermissionError:
+            if attempt == _OPEN_TRIES - 1:
+                raise
+            time.sleep(0.05)
+    raise AssertionError("unreachable")  # pragma: no cover
+
+
 def is_held(folder: Path) -> bool:
-    """Whether another process holds the folder lock now. Reads only: it never writes the holder record."""
+    """Whether another process holds the folder lock now. Reads only: it never writes the holder record.
+    If the file cannot be opened at all it is reported as held: the folder is in use by something we cannot see."""
     path = folder / LOCK_NAME
     if not path.exists():
         return False
-    with path.open("rb") as fh:
+    try:
+        fh = _open_lock_file(path, "rb")
+    except OSError:
+        return True
+    with fh:
         if not _lock(fh):
             return True
         _unlock(fh)

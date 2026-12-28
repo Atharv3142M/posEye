@@ -120,3 +120,33 @@ def test_run_is_refused_while_the_folder_is_held(tmp_path: Path, monkeypatch):
         assert "in use by posEye app" in err.getvalue()
     finally:
         holder.release()
+
+
+def test_a_refused_open_is_retried_not_taken_as_a_verdict(tmp_path: Path, monkeypatch):
+    """Windows can refuse an open for a moment after another handle closes the file (virus scanners do this)."""
+    pl.acquire(tmp_path, "a").release()  # the file exists
+    real_open = Path.open
+    refusals = {"left": 2}
+
+    def flaky_open(self, *args, **kwargs):
+        if self.name == pl.LOCK_NAME and refusals["left"] > 0:
+            refusals["left"] -= 1
+            raise PermissionError(13, "Permission denied")
+        return real_open(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "open", flaky_open)
+    assert pl.is_held(tmp_path) is False
+    assert refusals["left"] == 0
+
+
+def test_a_file_that_stays_refused_is_reported_as_held(tmp_path: Path, monkeypatch):
+    pl.acquire(tmp_path, "a").release()
+    real_open = Path.open
+
+    def refuse(self, *args, **kwargs):
+        if self.name == pl.LOCK_NAME:
+            raise PermissionError(13, "Permission denied")
+        return real_open(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "open", refuse)
+    assert pl.is_held(tmp_path) is True
