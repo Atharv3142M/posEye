@@ -12,14 +12,13 @@ $sha = "1A4D394AE63D190A526CD052EB4415C156B5C5E2DF37EFAB41A7DE0B8FDE2433"
 $keyFpr = "FCF986EA15E6E293A5644F10B4322F04D67658D8"
 
 New-Item -ItemType Directory -Force -Path $Destination | Out-Null
-$archive = Join-Path $Destination "ffmpeg-9.1.tar.xz"
+$archive = "$Destination/ffmpeg-9.1.tar.xz"
 $asc = "$archive.asc"
-# gpg (Git for Windows) reads paths with forward slashes; backslashes fail with "General error".
-$keyFile = (Join-Path $env:RUNNER_TEMP "ffmpeg-devel.asc") -replace '\\', '/'
-$gnupg = (Join-Path $env:RUNNER_TEMP "gnupg-ffmpeg") -replace '\\', '/'
+# gpg (Git for Windows) mangles absolute Windows paths and backslashes, so every gpg path is relative
+# to the working directory and uses forward slashes.
+$keyFile = "$Destination/ffmpeg-devel.asc"
+$gnupg = "$Destination/gnupg-ffmpeg"
 New-Item -ItemType Directory -Force -Path $gnupg | Out-Null
-$archive = $archive -replace '\\', '/'
-$asc = $asc -replace '\\', '/'
 
 Invoke-WebRequest -Uri $url -OutFile $archive -UseBasicParsing
 Invoke-WebRequest -Uri $sig -OutFile $asc -UseBasicParsing
@@ -31,11 +30,12 @@ if ($actual -ne $sha) {
   throw "FFmpeg source archive SHA-256 is $actual, expected $sha"
 }
 
-$env:GNUPGHOME = $gnupg
-gpg --batch --import $keyFile
+$gpg = @("--homedir", $gnupg, "--batch")
+gpg @gpg --import $keyFile
 if ($LASTEXITCODE -ne 0) { throw "Could not import the FFmpeg release key" }
-$fpr = (gpg --batch --with-colons --fingerprint | Select-String -Pattern '^fpr' | Select-Object -First 1).Line.Split(':')[9]
+$fpr = (gpg @gpg --with-colons --fingerprint | Select-String -Pattern '^fpr' | Select-Object -First 1).Line.Split(':')[9]
 if ($fpr -ne $keyFpr) { throw "FFmpeg release key fingerprint is $fpr, expected $keyFpr" }
-gpg --batch --verify $asc $archive
+gpg @gpg --verify $asc $archive
 if ($LASTEXITCODE -ne 0) { throw "FFmpeg source archive signature does not verify" }
+Remove-Item -Recurse -Force $gnupg, $keyFile
 Write-Host "FFmpeg 9.1 source archive verified: SHA-256 $actual, signed by $keyFpr"

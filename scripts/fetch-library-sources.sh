@@ -31,6 +31,7 @@ src="$out/library-sources"
 rm -rf "$src"
 mkdir -p "$src"
 notobtained="$src/NOT_OBTAINED.txt"
+: > "$src/PROBE.txt"
 : > "$notobtained"
 
 obtained=0
@@ -51,6 +52,21 @@ while IFS=$'\t' read -r name gpl version status url sha note; do
       fi
       printf '%-16s %-4s %-44s %s\n' "$name" "$gpl" "$version" "verified $actual"
       obtained=$((obtained + 1))
+      ;;
+    probe)
+      # Official URL with no pin yet: download and record the hash for review, never fail the run.
+      # A probed archive is not bundled until its hash and version are pinned in the manifest.
+      probe_file="$src/$name.probe"
+      if curl -fsSL --retry 2 -m 900 -o "$probe_file" "$url"; then
+        printf '%s\t%s\t%s\t%s\n' "$name" "$version" "$(sha256sum "$probe_file" | cut -d' ' -f1)" "$url" >> "$src/PROBE.txt"
+        printf '%-16s %-4s %-44s %s\n' "$name" "$gpl" "$version" "probed (not pinned, not bundled)"
+      else
+        printf '%s\t%s\t%s\n' "$name" "$version" "$url" >> "$src/PROBE.txt"
+        printf '%-16s %-4s %-44s %s\n' "$name" "$gpl" "$version" "probe failed (not pinned)"
+      fi
+      rm -f "$probe_file"
+      printf '%s\t%s\t%s\n' "$name" "$version" "$note" >> "$notobtained"
+      missing=$((missing + 1))
       ;;
     not-obtained)
       printf '%s\t%s\t%s\n' "$name" "$version" "$note" >> "$notobtained"
