@@ -38,7 +38,6 @@ Source: "..\apps\desktop\release\win-unpacked\*"; DestDir: "{app}"; Flags: recur
 Source: "..\apps\desktop\electron\posEye.ico"; DestDir: "{app}"; DestName: "posEye.ico"
 ; Bundled minimal FFmpeg 9.1 build (LGPL 2.1 or later), built by scripts\build-ffmpeg-windows.sh
 Source: "..\third_party\ffmpeg.exe"; DestDir: "{app}\resources"; Flags: ignoreversion
-Source: "..\third_party\ffprobe.exe"; DestDir: "{app}\resources"; Flags: ignoreversion
 ; Licence, source offer and build record for the FFmpeg binaries
 Source: "..\third_party\ffmpeg-notices\*"; DestDir: "{app}\resources\ffmpeg-notices"; Flags: ignoreversion
 ; Standalone Orchestrator API binary (Python PyInstaller)

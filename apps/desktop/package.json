@@ -65,7 +65,6 @@
         "to": ".",
         "filter": [
           "ffmpeg.exe",
-          "ffprobe.exe",
           "posEye.Orchestrator.exe"
         ]
       }

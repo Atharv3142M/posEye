@@ -7,7 +7,7 @@ posEye incorporates, bundles, or interfaces with several open-source and third-p
 ## 1. Bundled Binary Distributions
 
 ### FFmpeg 9.1 (Minimal Windows x64 Build, LGPL)
-- **Component:** `ffmpeg.exe` and `ffprobe.exe` (bundled in application `resources/`)
+- **Component:** `ffmpeg.exe` (bundled in application `resources/`)
 - **License:** GNU Lesser General Public License v2.1 or later. The build is configured with `--disable-everything` and links no GPL library, so the GPL does not apply to it. zlib is linked under the zlib licence.
 - **Origin / Source:** Built by posEye from the FFmpeg 9.1 source archive with `scripts/build-ffmpeg-windows.sh`, in the posEye repository. The source archive is [ffmpeg-9.1.tar.xz](https://ffmpeg.org/releases/ffmpeg-9.1.tar.xz) (SHA-256 `1A4D394AE63D190A526CD052EB4415C156B5C5E2DF37EFAB41A7DE0B8FDE2433`), with its [signature](https://ffmpeg.org/releases/ffmpeg-9.1.tar.xz.asc) checked against the FFmpeg release key `FCF986EA15E6E293A5644F10B4322F04D67658D8`. zlib 1.3.1 is pinned in the same script.
 - **Notice:** FFmpeg is a trademark of Fabrice Bellard, originator of the FFmpeg project.

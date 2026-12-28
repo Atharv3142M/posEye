@@ -3,8 +3,8 @@ FFmpeg in posEye: licence, exact build and source (minimal build)
 
 This folder is packaged in the installer as resources\ffmpeg-notices\.
 
-Component    ffmpeg.exe and ffprobe.exe (resources\ffmpeg.exe, resources\ffprobe.exe). posEye runs
-             ffmpeg.exe. ffprobe.exe is built from the same source and shipped beside it.
+Component    ffmpeg.exe (resources\ffmpeg.exe). posEye runs ffmpeg.exe. The build also produces
+             ffprobe.exe, which is not shipped: posEye does not call it.
 Version      FFmpeg 9.1
 Build        Built by posEye from the FFmpeg 9.1 source archive, with the script
              scripts/build-ffmpeg-windows.sh in the posEye repository. The script fixes the
