@@ -37,9 +37,15 @@ def test_is_held_reads_without_taking_the_lock(tmp_path: Path):
     assert pl.is_held(tmp_path) is False
     holder = pl.acquire(tmp_path, "held")
     try:
-        before = (tmp_path / pl.LOCK_NAME).read_bytes()
+        # On Windows the locked byte 0 cannot be read by another handle, so compare the holder record beyond it.
+        def record() -> bytes:
+            with (tmp_path / pl.LOCK_NAME).open("rb") as fh:
+                fh.seek(pl._INFO_OFFSET)
+                return fh.read(4096)
+
+        before = record()
         assert pl.is_held(tmp_path) is True
-        assert (tmp_path / pl.LOCK_NAME).read_bytes() == before  # the holder record is untouched
+        assert record() == before  # the holder record is untouched
     finally:
         holder.release()
     assert pl.is_held(tmp_path) is False
