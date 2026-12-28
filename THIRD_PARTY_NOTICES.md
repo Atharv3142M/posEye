@@ -6,13 +6,13 @@ posEye incorporates, bundles, or interfaces with several open-source and third-p
 
 ## 1. Bundled Binary Distributions
 
-### FFmpeg (Static Windows x64 Binary)
-- **Component:** `ffmpeg.exe` (bundled in application `resources/`)
-- **License:** GNU General Public License v3.0. The bundled gyan.dev "essentials" build is configured with `--enable-gpl --enable-version3`, so the LGPL does not apply to it.
-- **Origin / Source:** Compiled from official sources via [gyan.dev](https://www.gyan.dev/ffmpeg/builds/) / [FFmpeg Project](https://ffmpeg.org).
-- **Notice:** FFmpeg is a trademark of Fabrice Bellard, originator of the FFmpeg project. Source code and compilation scripts for the distributed build are available at the links below.
-- **Exact build:** [`ffmpeg-9.1-essentials_build.zip`](https://www.gyan.dev/ffmpeg/builds/packages/ffmpeg-9.1-essentials_build.zip), `ffmpeg.exe` SHA-256 `ED8F66CB877087A96F5BBB40A2944F0E764F2AD8870D5CB647360D912E62BC07`. Its source is [FFmpeg commit 74e4393595](https://github.com/FFmpeg/FFmpeg/commit/74e4393595); the build's own README lists its configuration and libraries.
-- **When the build changes:** update this entry together with `FFMPEG_VERSION` and `FFMPEG_SHA256` in `.github/workflows/ci.yml`.
+### FFmpeg 9.1 (Minimal Windows x64 Build, LGPL)
+- **Component:** `ffmpeg.exe` and `ffprobe.exe` (bundled in application `resources/`)
+- **License:** GNU Lesser General Public License v2.1 or later. The build is configured with `--disable-everything` and links no GPL library, so the GPL does not apply to it. zlib is linked under the zlib licence.
+- **Origin / Source:** Built by posEye from the FFmpeg 9.1 source archive with `scripts/build-ffmpeg-windows.sh`, in the posEye repository. The source archive is [ffmpeg-9.1.tar.xz](https://ffmpeg.org/releases/ffmpeg-9.1.tar.xz) (SHA-256 `1A4D394AE63D190A526CD052EB4415C156B5C5E2DF37EFAB41A7DE0B8FDE2433`), with its [signature](https://ffmpeg.org/releases/ffmpeg-9.1.tar.xz.asc) checked against the FFmpeg release key `FCF986EA15E6E293A5644F10B4322F04D67658D8`. zlib 1.3.1 is pinned in the same script.
+- **Notice:** FFmpeg is a trademark of Fabrice Bellard, originator of the FFmpeg project.
+- **Licence text, build configuration and source offer:** packaged as `resources/ffmpeg-notices/` (`README.txt`, `LGPL-2.1.txt`, `ZLIB-LICENCE.txt`, `ffmpeg-buildconf.txt`, `ffmpeg-binary.txt`). See `third_party/ffmpeg-notices/README.txt`, which also lists what is not verified.
+- **When the build changes:** update the pins in `scripts/build-ffmpeg-windows.sh` and this entry together, and the `ffmpeg-min-v2-` cache key in `.github/workflows/ci.yml`.
 
 ### PyInstaller Bootloader (Compiled Orchestrator)
 - **Component:** `posEye.Orchestrator.exe` (bundled in application `resources/`)

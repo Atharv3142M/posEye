@@ -57,10 +57,15 @@
         "to": "THIRD_PARTY_NOTICES.md"
       },
       {
+        "from": "../../third_party/ffmpeg-notices",
+        "to": "ffmpeg-notices"
+      },
+      {
         "from": "../../third_party",
         "to": ".",
         "filter": [
           "ffmpeg.exe",
+          "ffprobe.exe",
           "posEye.Orchestrator.exe"
         ]
       }

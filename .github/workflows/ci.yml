@@ -10,13 +10,60 @@ on:
 permissions:
   contents: read
 
-env:
-  FFMPEG_VERSION: '9.1.0'
-  FFMPEG_SHA256: 'ED8F66CB877087A96F5BBB40A2944F0E764F2AD8870D5CB647360D912E62BC07'
-
 jobs:
+  # Builds ffmpeg.exe and ffprobe.exe from the verified FFmpeg 9.1 source with the pinned zlib. The output
+  # is cached by the script's hash, so an unchanged script costs one cache restore.
+  ffmpeg-minimal:
+    name: FFmpeg minimal build (Windows x64)
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: Restore the FFmpeg build cache
+        id: ffcache
+        uses: actions/cache@v4
+        with:
+          path: ffbuild-out
+          key: ffmpeg-min-v2-${{ hashFiles('scripts/build-ffmpeg-windows.sh') }}
+
+      - name: Install the mingw-w64 cross-compiler and nasm
+        if: steps.ffcache.outputs.cache-hit != 'true'
+        # Retried with a time limit per attempt, because the package mirror can stall.
+        timeout-minutes: 15
+        run: |
+          for attempt in 1 2 3; do
+            if timeout 300 sudo apt-get -o Acquire::Retries=3 update -q && \
+               timeout 600 sudo apt-get -o Acquire::Retries=3 install -y -q --no-install-recommends mingw-w64 nasm; then
+              exit 0
+            fi
+            echo "apt attempt $attempt failed; retrying"
+            sleep 15
+          done
+          exit 1
+
+      - name: Build ffmpeg.exe and ffprobe.exe
+        if: steps.ffcache.outputs.cache-hit != 'true'
+        run: bash scripts/build-ffmpeg-windows.sh "$RUNNER_TEMP/ffbuild" "$PWD/ffbuild-out"
+
+      - name: Check the build output
+        run: |
+          test -s ffbuild-out/ffmpeg.exe
+          test -s ffbuild-out/ffprobe.exe
+          test -s ffbuild-out/BUILD-INFO.txt
+          cat ffbuild-out/BUILD-INFO.txt
+
+      - name: Upload the FFmpeg build
+        uses: actions/upload-artifact@v4
+        with:
+          name: ffmpeg-minimal
+          path: ffbuild-out
+          if-no-files-found: error
+
   python-test:
     name: Pipeline & Orchestrator Tests (Windows)
+    needs: ffmpeg-minimal
     runs-on: windows-latest
     steps:
       - name: Checkout repository
@@ -35,10 +82,24 @@ jobs:
           python -m pip install --require-hashes -r scripts/requirements-windows.lock
           pip install --no-deps --no-build-isolation -e apps/pipeline -e apps/orchestrator
 
-      - name: Provision FFmpeg
+      - name: Install the test-clip generator (full FFmpeg, not shipped)
+        # Tests build clips with libx264 and lavfi sources, which the minimal build leaves out.
+        # This build only makes fixtures; the app under test runs the minimal build below.
         run: |
-          choco install ffmpeg --version=$env:FFMPEG_VERSION --no-progress
-          powershell -ExecutionPolicy Bypass -File scripts/fetch-ffmpeg.ps1
+          choco install ffmpeg --version=9.1.0 --no-progress
+          $gen = (Get-Command ffmpeg).Source
+          "POSEYE_TEST_FFMPEG=$gen" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+
+      - name: Provision FFmpeg
+        uses: actions/download-artifact@v4
+        with:
+          name: ffmpeg-minimal
+          path: third_party/ffmpeg-build
+
+      - name: Install FFmpeg into third_party
+        run: |
+          Copy-Item third_party\ffmpeg-build\ffmpeg.exe third_party\ffmpeg.exe -Force
+          Copy-Item third_party\ffmpeg-build\ffprobe.exe third_party\ffprobe.exe -Force
           $ffmpegDir = (Resolve-Path "third_party").Path
           $ffmpegExe = (Resolve-Path "third_party\ffmpeg.exe").Path
           echo "$ffmpegDir" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
@@ -52,14 +113,16 @@ jobs:
             exit 1
           }
           Write-Host "FFmpeg successfully provisioned at: third_party\ffmpeg.exe"
-          if ((Get-FileHash third_party\ffmpeg.exe).Hash -ne $env:FFMPEG_SHA256) { throw "ffmpeg.exe is not the pinned build" }
+          $built = (Select-String -Path third_party\ffmpeg-build\BUILD-INFO.txt -Pattern '^ffmpeg.exe SHA-256: (\w+)').Matches[0].Groups[1].Value
+          if ((Get-FileHash third_party\ffmpeg.exe).Hash -ne $built) { throw "ffmpeg.exe does not match the hash its build recorded" }
 
       - name: Run Pytest Suite
         run: |
-          pytest apps/pipeline apps/orchestrator -v --durations=10
+          pytest apps/pipeline apps/orchestrator -v -rs --durations=10
 
   desktop-build:
     name: Desktop TypeScript, Vite & Electron NSIS Package
+    needs: ffmpeg-minimal
     runs-on: windows-latest
     steps:
       - name: Checkout repository
@@ -85,14 +148,34 @@ jobs:
           Write-Host "Verified posEye.Orchestrator.exe build at: third_party\posEye.Orchestrator.exe"
 
       - name: Provision FFmpeg for Packaging
+        uses: actions/download-artifact@v4
+        with:
+          name: ffmpeg-minimal
+          path: third_party/ffmpeg-build
+
+      - name: Install FFmpeg for Packaging
         run: |
-          choco install ffmpeg --version=$env:FFMPEG_VERSION --no-progress
-          powershell -ExecutionPolicy Bypass -File scripts/fetch-ffmpeg.ps1
+          Copy-Item third_party\ffmpeg-build\ffmpeg.exe third_party\ffmpeg.exe -Force
+          Copy-Item third_party\ffmpeg-build\ffprobe.exe third_party\ffprobe.exe -Force
           if (-not (Test-Path "third_party\ffmpeg.exe")) {
             Write-Error "CRITICAL: ffmpeg.exe was not provisioned in third_party/"
             exit 1
           }
-          if ((Get-FileHash third_party\ffmpeg.exe).Hash -ne $env:FFMPEG_SHA256) { throw "ffmpeg.exe is not the pinned build" }
+          $built = (Select-String -Path third_party\ffmpeg-build\BUILD-INFO.txt -Pattern '^ffmpeg.exe SHA-256: (\w+)').Matches[0].Groups[1].Value
+          if ((Get-FileHash third_party\ffmpeg.exe).Hash -ne $built) { throw "ffmpeg.exe does not match the hash its build recorded" }
+          # The installer records the exact binary it ships, so its notices name the hash in the package.
+          $hash = (Get-FileHash third_party\ffmpeg.exe -Algorithm SHA256).Hash
+          "ffmpeg.exe SHA-256 in this installer: $hash" | Set-Content -Path third_party\ffmpeg-notices\ffmpeg-binary.txt -Encoding utf8
+
+      - name: Record FFmpeg build configuration and licence
+        run: |
+          New-Item -ItemType Directory -Force -Path sbom | Out-Null
+          $out = "sbom\ffmpeg-buildconf.txt"
+          & third_party\ffmpeg.exe -version 2>&1 | Out-File -FilePath $out -Encoding utf8
+          & third_party\ffmpeg.exe -buildconf 2>&1 | Out-File -FilePath $out -Encoding utf8 -Append
+          & third_party\ffmpeg.exe -L 2>&1 | Out-File -FilePath $out -Encoding utf8 -Append
+          Copy-Item $out "third_party\ffmpeg-notices\ffmpeg-buildconf.txt" -Force
+          Get-Content $out | Select-Object -First 60
 
       - name: Set up Node.js 24
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
@@ -124,6 +207,25 @@ jobs:
       - name: Build Production NSIS Installer
         working-directory: apps/desktop
         run: npm run dist
+
+      - name: Verify FFmpeg notices are packaged
+        working-directory: apps/desktop
+        run: |
+          $res = "release\win-unpacked\resources"
+          $need = @("ffmpeg.exe", "ffprobe.exe", "THIRD_PARTY_NOTICES.md", "LICENSE.txt",
+                    "ffmpeg-notices\README.txt", "ffmpeg-notices\ffmpeg-buildconf.txt",
+                    "ffmpeg-notices\LGPL-2.1.txt", "ffmpeg-notices\ZLIB-LICENCE.txt", "ffmpeg-notices\ffmpeg-binary.txt")
+          foreach ($f in $need) {
+            if (-not (Test-Path (Join-Path $res $f))) { throw "Missing from the packaged app: $f" }
+          }
+          $conf = Get-Content (Join-Path $res "ffmpeg-notices\ffmpeg-buildconf.txt") -Raw
+          if ($conf -notmatch "--disable-everything" -or $conf -match "--enable-gpl") {
+            throw "Packaged FFmpeg is not the minimal LGPL build the notice describes"
+          }
+          $bin = Get-Content (Join-Path $res "ffmpeg-notices\ffmpeg-binary.txt") -Raw
+          $actual = (Get-FileHash (Join-Path $res "ffmpeg.exe") -Algorithm SHA256).Hash
+          if ($bin -notmatch $actual) { throw "Notice does not name the SHA-256 of the ffmpeg.exe in this installer" }
+          Write-Host "FFmpeg licence, build configuration and source offer are packaged"
 
       - name: Verify Installer Artifact
         id: verify_installer
@@ -177,6 +279,11 @@ jobs:
           curl -sSfL -o prev.exe "https://github.com/Atharv3142M/posEye/releases/download/v1.0.0/posEye.Setup.1.0.0.exe"
           node scripts/smoke-upgrade.cjs "${{ steps.verify_installer.outputs.installer_path }}" prev.exe 521dcc70ae8dd67c9b8cd9961fe2602fe8f5dfd2f4ad762f354171876b22b9a6
 
+      - name: Fetch and verify the FFmpeg 9.1 source archive
+        # Checks the archive's SHA-256 and its FFmpeg release-key signature, the same pins as the notices.
+        working-directory: apps/desktop
+        run: powershell -ExecutionPolicy Bypass -File ../../scripts/fetch-ffmpeg-source.ps1 -Destination release
+
       - name: Upload NSIS Installer Artifact
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
@@ -187,4 +294,5 @@ jobs:
             apps/desktop/release/SHA256SUMS.txt
             apps/desktop/release/sbom-desktop.cdx.json
             apps/desktop/release/requirements-windows.lock
+            sbom/ffmpeg-buildconf.txt
           if-no-files-found: error
