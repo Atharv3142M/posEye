@@ -37,7 +37,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ffbuild-out
-          key: ffmpeg-min-${{ hashFiles('scripts/build-ffmpeg-windows.sh') }}
+          key: ffmpeg-min-v2-${{ hashFiles('scripts/build-ffmpeg-windows.sh') }}
       - name: Install the cross toolchain
         if: steps.cache.outputs.cache-hit != 'true'
         run: |

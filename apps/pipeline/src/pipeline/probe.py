@@ -25,7 +25,7 @@ class VideoInfo:
 UNSUPPORTED_CODEC_MESSAGES = {
     "av1": (
         "This video is AV1, which posEye cannot read yet. "
-        "Convert it to H.264 or HEVC (for example with HandBrake or ffmpeg -c:v libx264) and try again."
+        "Convert it to H.264 or HEVC, for example with HandBrake, and try again."
     ),
 }
 
@@ -85,7 +85,11 @@ def probe_video(path: str | Path) -> VideoInfo:
             creation_time = None
 
     if duration is None and width is None:
-        raise VideoUnreadable(text.strip()[:400] or f"Unreadable video: {video}")
+        detail = text.strip()[:400]
+        message = (
+            "This video could not be read. It may be damaged or in a format posEye doesn't support."
+        )
+        raise VideoUnreadable(f"{message}\n\nFFmpeg said:\n{detail}" if detail else message)
     unsupported = unsupported_video_codec(text)
     if unsupported:
         raise VideoUnreadable(UNSUPPORTED_CODEC_MESSAGES[unsupported])
