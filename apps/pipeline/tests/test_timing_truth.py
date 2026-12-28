@@ -10,7 +10,7 @@ import numpy as np
 import pytest
 
 from pipeline.extract import _run_ffmpeg
-from pipeline.ffmpeg import resolve_ffmpeg
+from pipeline.ffmpeg import generator_ffmpeg, resolve_ffmpeg
 from pipeline.probe import probe_video
 
 pytestmark = pytest.mark.skipif(shutil.which("ffmpeg") is None, reason="needs ffmpeg on PATH")
@@ -39,7 +39,7 @@ def _build_vfr_clip(folder: Path) -> Path:
     (folder / "list.txt").write_text(body + f"\nfile '{TIMELINE[-1][0]}.png'\n", encoding="utf-8")
     out = folder / "vfr.mp4"
     subprocess.run(
-        [resolve_ffmpeg(), "-hide_banner", "-loglevel", "error", "-y", "-f", "concat", "-safe", "0",
+        [generator_ffmpeg(), "-hide_banner", "-loglevel", "error", "-y", "-f", "concat", "-safe", "0",
          "-i", str(folder / "list.txt"), "-vf", "format=yuv420p", "-fps_mode", "vfr", str(out)],
         check=True,
     )
@@ -82,7 +82,7 @@ def test_a_rotated_clip_gives_upright_stills(tmp_path: Path):
     clip = _build_vfr_clip(tmp_path)
     rotated = tmp_path / "rotated.mp4"
     subprocess.run(
-        [resolve_ffmpeg(), "-hide_banner", "-loglevel", "error", "-y", "-display_rotation", "90", "-i", str(clip),
+        [generator_ffmpeg(), "-hide_banner", "-loglevel", "error", "-y", "-display_rotation", "90", "-i", str(clip),
          "-c", "copy", str(rotated)],
         check=True,
     )

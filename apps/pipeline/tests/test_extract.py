@@ -48,7 +48,7 @@ def _write_srt(path: Path) -> None:
 
 
 def _make_video(path: Path, seconds: float = 3.0, fps: int = 10) -> None:
-    ffmpeg = resolve_ffmpeg()
+    ffmpeg = generator_ffmpeg()
     frames_dir = path.parent / "_src_frames"
     frames_dir.mkdir(exist_ok=True)
     n = int(seconds * fps)
