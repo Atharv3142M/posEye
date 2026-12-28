@@ -59,7 +59,7 @@ Test PC: Windows 11 Home 10.0.26200, 16 threads, 48 GB RAM (23 GB available to D
 
 ### Repeat of the real flight on current code (2026-12-26)
 
-Path5 again, Balanced at 3 fps, commit `28bb38b` run from source on Linux: 4 cores, 16 GB, CPU only, engine downloaded by the pinned digest. Not the packaged app.
+Path5 again, Balanced at 3 fps, commit `28bb38b` run from source on Linux: 4 cores, 16 GB, CPU only, engine downloaded by tag (opendronemap/nodeodm:3.6.2); digest pinning is not done yet, see Docs/PINNED_INPUTS.md. Not the packaged app.
 
 - 192 frames sampled, 96 kept, 96 with GPS, 96 cameras aligned in one connected model. 33 min 52 s.
 - WGS 84 / UTM 52N; the outputs cover the flight's own positions. 200,613 triangles, 6,240,239 points, 5 cm orthophoto and surface model. Read with Rasterio (GDAL) and laspy.
@@ -76,7 +76,7 @@ The real app and backend, run from source on Linux with Docker 29.10.2, an empty
 
 | Case | Result |
 | --- | --- |
-| Image absent | Downloaded by digest with progress shown, ready 53 s after launch. |
+| Image absent | Downloaded by tag (not digest) with progress shown, ready 53 s after launch. |
 | Network cut partway, restored, **Retry setup** pressed | Failure shown with its reason; ready 22 s after Retry, same app session. |
 | Second launch, image and container present | Ready in 1.3 s. The interface shows it about 4 s later. |
 
