@@ -1,13 +1,9 @@
 FFmpeg in posEye: licence, exact build and source (minimal build)
 =================================================================
 
-DRAFT. This replaces README.txt and gyan-build-README.txt once the minimal build passes the
-comparison in CI and the installer smoke test. Until then the shipped binary is the gyan build
-described in README.txt.
-
 This folder is packaged in the installer as resources\ffmpeg-notices\.
 
-Component    ffmpeg.exe and ffprobe.exe (resources\ffmpeg.exe, resources\ffprobe.exe)
+Component    ffmpeg.exe (resources\ffmpeg.exe). ffprobe.exe is built but not shipped: posEye runs only ffmpeg.
 Version      FFmpeg 9.1
 Build        Built by posEye from the FFmpeg 9.1 source archive, with the script
              scripts/build-ffmpeg-windows.sh in the posEye repository. The script fixes the
@@ -20,6 +16,7 @@ Licence      GNU Lesser General Public License, version 2.1 or later, for FFmpeg
              zlib licence, which is in ZLIB-LICENCE.txt in this folder.
              The full LGPL 2.1 text is LGPL-2.1.txt in this folder, copied from the FFmpeg 9.1 source.
 Configuration  BUILD-INFO.txt, written by the build script, with the exact configure line.
+Installed    ffmpeg-binary.txt in this folder names the SHA-256 of the ffmpeg.exe in this installer.
 
 Source
 ------
