@@ -356,6 +356,20 @@ Supported hardware: Windows 11 x64 with Docker Desktop and WSL2. Windows 10 and 
 
 ---
 
+## 2026-12-28, section 5 verification (contrast, focus order, WebGL off, reduced motion)
+
+Checked in the real app (Electron, 1280 px, fixture projects). Records are in `/mnt/project-files/desktop-workspace/a11y-verify/`.
+
+- **Contrast, text:** measured from rendered colours (computed colour blended over the real background), WCAG 4.5:1 for body text, 3:1 for large text. Light: projects 5.12, settings 6.96, viewer 3D 5.12, viewer map 5.12, Compare 6.96 (minimum ratio per screen). Dark: projects 5.66, settings 7.72, viewer 3D 5.91, viewer map 5.91, Compare 8.39. No failures. Text inside disabled controls is exempt under WCAG 1.4.3 and was left out of the count. One example is the disabled "Not generated" reason in the Export menu, which Chromium dims to 50% opacity. Not measured: the open Export menu, dialogs, and non-text UI contrast (input borders, focus rings against their backgrounds).
+- **Focus order, viewer 3D:** Projects, 3D, Map, Compare, Orbit, Measure, Fit, Wireframe, Inspector, Export, Resize the inspector, layer checkboxes, Save this view, Run again and compare. Order follows the visual layout. Fine.
+- **Focus order, viewer map:** Projects, 3D, Map, Compare, Select, Note, Line, Area, Fit, Inspector, Export, map (named application), Zoom in, Zoom out, Resize the inspector, layer checkboxes. Fine.
+- **Focus order, Compare:** Back to project, Later project, Change shown from, Same colour range, Show volumes, then each of the three maps with its zoom buttons. **Fault found:** the three map containers took focus with no name. Fixed: each is now `role="application"` with a label ("Earlier map…", "Later map…", "Change map…"), as the viewer's map already was.
+- **WebGL disabled** (`--disable-webgl2 --disable-software-rasterizer --disable-gpu`; `webglContext` reads false): the viewer shows "The model could not be shown … 3D graphics are not available on this computer … (Error creating WebGL context.)", with "Try again" and "You can still export the files." Measurement status and layers still appear. Fine. Note: `--disable-webgl` alone did not switch WebGL off in Electron here.
+- **Reduced motion** (`emulateMedia` reducedMotion reduce): the media query matches, no element on the viewer has an animation, and no element has a transition. The unknown-progress slide on the Processing page is covered by the existing rule in `components.css`; not re-run on that page in this pass.
+- **Checks:** `tsc --noEmit` exit 0, `vite build` exit 0 on the Compare change, desktop tests as before (Draco fails only as root).
+
+---
+
 ## 2026-12-28, section 5 pass 7 (remaining list: running notice, heading, WebGL release)
 
 - **Running projects in the Viewer and Compare headers:** the running and queued projects check moved to `hooks/useRunningJobs.ts`, shared by the sidebar and the two screens that have no sidebar. The header shows one short notice, "Live check: Reconstruct 57%" for one running project or "N projects running" for more, and links to its Processing page. Checked in Electron with a real running job from the stand-in engine (`scripts/smoke-resume.cjs`), 1280 px: `section5-final-viewer-running-1280.png`, `section5-final-compare-running-1280.png`.
