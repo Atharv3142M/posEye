@@ -178,7 +178,22 @@ async function checkResume({ launch, ffmpeg, folder, until, enginePort = 3000 })
     await app.evaluate(`location.hash = "#/viewer/${a.id}"`);
     await until("Map button", 20000, () => app.evaluate(
       `(() => { const b = [...document.querySelectorAll("button")].find((x) => x.innerText === "Map" && !x.disabled); b?.click(); return Boolean(b); })()`));
-    await until("orthophoto on the map", 30000, () => app.evaluate(`[...document.querySelectorAll(".leaflet-tile-loaded")].some((t) => t.naturalWidth === 256)`));
+    try {
+      await until("orthophoto on the map", 30000, () => app.evaluate(`[...document.querySelectorAll(".leaflet-tile-loaded")].some((t) => t.naturalWidth === 256)`));
+    } catch (err) {
+      // Diagnostics for a timeout: the map's size, every tile's state and what the page reports about itself.
+      const state = await app.evaluate(`(() => {
+        const box = (sel) => { const el = document.querySelector(sel); if (!el) return null; const r = el.getBoundingClientRect(); return [Math.round(r.width), Math.round(r.height)]; };
+        return {
+          map: box(".map"), viewport: box(".map-column .viewport"), column: box(".map-column"), replay: box(".flight-replay"),
+          tiles: [...document.querySelectorAll(".leaflet-tile")].map((t) => [t.complete, t.naturalWidth, t.className]).slice(0, 8),
+          tileCount: document.querySelectorAll(".leaflet-tile").length,
+          picture: [...document.querySelectorAll(".map, .map-column")].length,
+          hash: location.hash, text: (document.querySelector(".viewer-body")?.innerText ?? "").slice(0, 300),
+        };
+      })()`).catch((e) => ({ evaluateFailed: e.message }));
+      throw new Error(`${err.message}; map state ${JSON.stringify(state)}`);
+    }
     const map = await api("GET", `/jobs/${a.id}/map`);
     assert.equal(map.crs.epsg, 32632);
     assert.equal(map.track.length, 1);

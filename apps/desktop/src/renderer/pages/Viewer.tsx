@@ -11,6 +11,7 @@ import ShareRecord from "../components/ShareRecord";
 import { FEWEST, formatArea, formatLength, type Drawing, type Kind, type Measurement } from "../utils/measure";
 import { INTERVALS, defaultInterval } from "../utils/profile";
 import MapView, { type MapLayers, type MapPicture } from "../components/MapView";
+import FlightReplay from "../components/FlightReplay";
 import ThreeViewer, { type MeasureResult, type ModelStats, type ModelLoadPhase, type PointSelection, type ThreeViewerHandle } from "../components/ThreeViewer";
 import { useProject } from "../hooks/useProject";
 import { checkResult, shortStatement } from "../utils/checkpoints";
@@ -558,6 +559,7 @@ function ProjectViewer({ id }: { id: string }) {
                 </div>
               )}
             </div>
+            {onMap && id && <FlightReplay jobId={id} onSelect={setSelection} />}
             {kind === "line" && shape && map && hasHeights && <ProfilePanel name={open ? `${name}-${open.name}` : name} epsg={map.crs.epsg} line={shape} profile={measured?.result?.profile ?? null} error={measured?.error} onHover={setMark} />}
           </div>
         )}
@@ -619,6 +621,7 @@ function ProjectViewer({ id }: { id: string }) {
             </div>
           ) : null}
 
+          {!onMap && id && <div className="replay-dock"><FlightReplay jobId={id} onSelect={setSelection} open /></div>}
           {measuring && (
             <div className="float row" role="status">
               {!measure ? "Click the model to place the first point."
