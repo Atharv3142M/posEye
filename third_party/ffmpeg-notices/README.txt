@@ -57,7 +57,8 @@ not verified:
 - The build is not repeated in CI, so reproducibility (identical bytes from a second build) is
   not shown by CI.
 - The shipped binaries have not been run on a Windows PC outside CI.
-- The FFmpeg comparison (scripts/compare-ffmpeg.sh, .github/workflows/ffmpeg-compare.yml) compares
-  this build with the gyan 9.1 binary on frames. It runs only when its own files change, or by hand.
+- The FFmpeg comparison (scripts/compare-ffmpeg.sh, .github/workflows/ffmpeg-compare.yml) checks this
+  build against the gyan 9.1 binary on frames. It passed in CI on this branch (job "compare", run 52398599562). It
+  checks outputs on test footage and synthetic clips, not every file type posEye accepts.
 - The AV1 message is covered by unit tests for detection and wording. It has not been seen in the
   installed app.

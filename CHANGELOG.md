@@ -13,6 +13,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 Patch to 1.0.0. See [release notes](Docs/RELEASE_NOTES_v1.0.1.md).
 
+### Changed
+- The bundled FFmpeg is a minimal LGPL 2.1-or-later build of FFmpeg 9.1 (`ffmpeg.exe` and `ffprobe.exe`), replacing the gyan.dev GPLv3 build.
+- AV1 files no longer open (1.0.0 read them). posEye shows a message for them; the minimal build has no AV1 decoder.
+
 ### Fixed
 - A cut-off engine download is no longer kept under its final name.
 - A coordinate written in exponent form (such as `1e308`) is no longer read as its prefix.
@@ -21,7 +25,7 @@ Patch to 1.0.0. See [release notes](Docs/RELEASE_NOTES_v1.0.1.md).
 - A JPEG whose existing EXIF block cannot be read is no longer overwritten with a blank one; it is left unchanged and a warning is logged.
 
 ### Added
-- Source offer for the GPLv3 FFmpeg build, with the 9.1 source archive and its hash. Other library sources are still being collected.
+- Source offer for the minimal LGPL FFmpeg build: the 9.1 source archive and its hash, the zlib pin, the build script, and the licence and build record in the installer.
 
 ---
 
