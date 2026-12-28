@@ -102,3 +102,13 @@ What this supports, with run counts:
 Synthetic results do not change the default. They can only justify a change after real footage agrees.
 
 An earlier version of this study had a conversion error in the GPS coordinates: it used 110,574 m per degree of latitude where the correct value at this latitude is about 111,412 m. That made the scenes about 0.75% out of scale. The runs were redone after the fix, and the old runs are not used.
+
+## Real footage
+
+Three datasets, all run with the pinned engine and the prevention-test options. Results and run counts are in `/mnt/project-files/v1.2-check/height-benchmark/real-p4rtk` and `real-path5`.
+
+- **Phantom 4 RTK, first 60 s (zenodo 23249633, 9 surveyed GCPs).** `prepare_p4rtk.py` geotags 60 frames from RTK. `score_p4rtk_gcp.py` compares the model's height at each GCP with its surveyed Z, after one fitted datum offset. 4 runs (2 defaults, 2 gps-accuracy 1): all 9 GCPs used. The two settings agree (scatter 14.1 to 14.4 cm, tilt 28 to 30 mm/m east). Neither is closer to the surveyed field.
+- **Path5, first 14 s (zenodo 17990832, no surveyed truth).** `prepare_path5.py` geotags 28 frames at 2 fps from the SRT. `score_path5.py` compares camera height with the SRT absolute altitude and measures repeatability. 8 runs (4 each). Defaults: vertical RMSE 1.86 to 1.87 m in every run (the bad mode). gps-accuracy 1: 0.131 to 0.133 m in every run.
+- The east RMSE of about 0.57 m is the same in every run of both settings and probably comes from a frame-to-SRT timing mismatch. It is not used as evidence.
+
+Neither real dataset has a truth for the vertical error, so the Path5 result shows agreement with GPS, not which setting is closer to the true heights. The P4 GCPs are the only surveyed check, and they show no difference.
