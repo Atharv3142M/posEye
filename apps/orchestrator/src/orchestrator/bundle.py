@@ -17,6 +17,7 @@ import json
 import os
 import tempfile
 import threading
+import uuid
 import zipfile
 from pathlib import Path
 from typing import Any
@@ -35,6 +36,23 @@ _KEYS: dict[str, frozenset[str]] = {
     "sensors": frozenset({"altitudeReference", "altitudeReferences", "cameras", "models", "platform", "parser"}),
 }
 BUNDLE_NAME = "posEye-project-record.zip"
+RECORD_PREFIX = "posEye-project-record-"
+
+
+def new_record_path(shared_dir: Path) -> Path:
+    """A file name no other export uses. A download can be streaming an older record, and Windows refuses to replace a file that is open."""
+    return shared_dir / f"{RECORD_PREFIX}{uuid.uuid4().hex}.zip"
+
+
+def clear_old_records(shared_dir: Path, keep: Path) -> None:
+    """Delete earlier records except `keep`. A file a download still has open cannot be deleted on Windows; it is left for the next export."""
+    for old in shared_dir.glob(f"{RECORD_PREFIX}*.zip"):
+        if old == keep:
+            continue
+        try:
+            old.unlink()
+        except OSError:
+            pass
 
 
 def _strip(node: Any, keys: frozenset[str], path: str, removed: list[str]) -> Any:
