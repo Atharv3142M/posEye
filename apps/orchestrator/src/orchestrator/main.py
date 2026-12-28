@@ -883,6 +883,23 @@ def probe_capture(body: CaptureProbeBody) -> dict:
     return {**result, "sampledFrames": len(sample["sharpness"]), "blurThreshold": threshold}
 
 
+class DiskCheckBody(BaseModel):
+    videoPath: str
+    fps: float = 3.0
+
+
+@app.post("/probe/disk", dependencies=[Depends(verify_api_token)])
+def probe_disk_endpoint(body: DiskCheckBody) -> dict:
+    """Approximate disk space a project from this video needs, against the free space on the projects drive.
+    Returns null as the estimate when the video cannot be probed, so the screen says so rather than guessing."""
+    video = _import(body.videoPath)
+    if not video.is_file():
+        raise HTTPException(400, f"Video not found: {video}")
+    fps = body.fps if body.fps and body.fps > 0 else 3.0
+    plan = disk_estimate.project_disk(video, fps, JOBS_ROOT)
+    return {"estimate": plan}
+
+
 @app.get("/presets/default", dependencies=[Depends(verify_api_token)])
 
 def default_preset() -> dict:

@@ -479,3 +479,19 @@ Memory stayed flat, so the frame count does not raise memory here. Disk is the c
 - **Known over-estimate:** all sampled frames are counted as kept. Measured keep rates were 71 percent (14 s repeat run, 3 fps) to 86 percent (Path5 4K, 3 fps), and 29 percent at 10 fps.
 - **Not measured:** outputs for low and medium presets (the same 5 MB per frame is used for all presets); large-area outputs; a real engine run that fills the disk.
 - **Tests:** `tests/test_disk_estimate.py` (9): calibration sanity against the measured Path5 run, monotonic in length, fps and picture size, refusal of unknown inputs, floor, refuse and warn thresholds, a real clip probed, and the CLI exit 3.
+
+### Follow-up: the estimate on the New project screen
+
+- **Refusal now uses the low end.** The estimate gives two figures: the high end (every sampled frame kept) and the low end (29 percent of frames kept, the lowest keep rate measured). The run is refused only when free space is below the low end, so an ordinary video that fits after filtering is not refused. Free space between the low and high ends is a warning, and the run can go on. The 5 GB floor is unchanged.
+- **Endpoint:** `POST /probe/disk` (authenticated) takes `videoPath` and `fps`, and returns the low and high estimates, free space, the verdict and a plain message. It returns `estimate: null` when the video cannot be probed.
+- **Screen:** New project shows a "Disk space" section in the Before you start panel, with the estimate range, free space on the projects drive, the warning or the refusal in plain words, and says the estimate is approximate. It refreshes when the video or the frame rate changes. Start is disabled on a refusal; the backend still refuses too.
+- **Checked in the real Electron app** (Linux, Xvfb, Playwright, dev server; free space 52.8 GB):
+
+| Clip | Estimate | Result on screen |
+|---|---|---|
+| Path5 4K, 64 s, 3 fps | 0.8 to 2.6 GB | No warning; the approximate note only |
+| 4K black, 1 h, 3 fps | 41 to 142 GB | Warning: may need up to 142 GB, you can go on |
+| 4K black, 2 h, 3 fps | 83 to 284 GB | Refused in plain words: needs about 83 to 284 GB, only 52.8 GB free |
+
+  Start processing stayed disabled in all three runs because this container's Docker engine is not running ("Starting Docker" is red), so the Start path itself was not exercised here.
+- **Tests:** orchestrator suite 576 passed, 1 skipped; `test_disk_estimate.py` 16 passed. Desktop `tsc --noEmit` and `vite build` pass. `node tests/run.cjs` has one failure, the Draco test, which runs Electron as root without `--no-sandbox`; it is outside this change.
