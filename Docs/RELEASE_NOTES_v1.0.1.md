@@ -36,5 +36,7 @@ Not verified:
 
 ## Testing
 
-- The download test passes on this release's base.
-- The new telemetry regression test fails without the fix and passes with it.
+- Each fix has a test that fails on the 1.0.0 code and passes with the fix: the download test (`apps/orchestrator/tests/test_download_integrity.py`), the exponent-coordinate test (`apps/pipeline/tests/test_exponent_coordinates.py`), and the extraction tests (`apps/pipeline/tests/test_extract_hardening.py`).
+- Pipeline and orchestrator tests on Windows in CI: 191 passed, 1 skipped.
+- The installer is installed, run and uninstalled in CI, and the upgrade over the published 1.0.0 installer is checked in CI.
+- Not tested: a clean Windows 11 machine, and the installed app opening an AV1 file.
