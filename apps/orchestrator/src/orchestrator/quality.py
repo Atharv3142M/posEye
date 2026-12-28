@@ -141,6 +141,11 @@ def build(job: Any, manifest: dict[str, Any], frames: list[dict[str, Any]] | Non
             checkpoint_problem=bool(checkpoint.get("problem")), heights=heights, gps=offsets, coverage=coverage),
         "warnings": warnings,
         "exports": manifest.get("outputs") or [],
+        # What the project's own record says about the flight and the run. Only names, hashes and sizes: no paths.
+        "captureCheck": manifest.get("captureCheck"),
+        "alignment": manifest.get("alignment"),
+        "inputs": {key: {"sha256": value.get("sha256"), "bytes": value.get("bytes")}
+                   for key, value in (manifest.get("inputs") or {}).items() if isinstance(value, dict)},
     }
 
 
@@ -163,6 +168,18 @@ def render_html(report: dict[str, Any]) -> str:
         for m in ca.get("models") or [])
     exports = "".join(f"<tr><td>{e(x['name'])}</td><td>{x.get('bytes')}</td><td><code>{e(x.get('sha256'))}</code></td></tr>" for x in report["exports"])
     cp = ac.get("checkpoints") or {}
+    eligibility = report.get("measurementEligibility") or {}
+    kind_rows = "".join(f"<tr><th scope='row'>{e(k)}</th><td>{e(v)}</td></tr>" for k, v in (eligibility.get("measurements") or {}).items())
+    reasons = "".join(f"<li>{e(r)}</li>" for r in eligibility.get("reasons") or []) or "<li>None</li>"
+    capture = report.get("captureCheck") or {}
+    capture_rows = "".join(
+        f"<tr><th scope='row'>{e(c.get('label'))}</th><td>{e(c.get('status'))}</td><td>{e(c.get('detail'))}</td></tr>"
+        for c in capture.get("checks") or []) or "<tr><td colspan='3'>Not recorded for this project</td></tr>"
+    alignment = report.get("alignment") or {}
+    heights = alignment.get("heightAgreement") or {}
+    align_rows = rows([(k, heights[k]) for k in ("status", "reason", "medianM", "spreadM", "cameras") if k in heights]) or "<tr><td>Not recorded</td></tr>"
+    inputs = "".join(f"<tr><td>{e(k)}</td><td>{e(v.get('bytes'))}</td><td><code>{e(v.get('sha256'))}</code></td></tr>"
+                     for k, v in (report.get("inputs") or {}).items()) or "<tr><td colspan='3'>None</td></tr>"
     return f"""<!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><title>Quality summary: {e(report['name'])}</title>
 <style>body{{font:15px/1.5 system-ui,sans-serif;max-width:52rem;margin:2rem auto;padding:0 1rem;color:#1a1a1a}}
@@ -177,6 +194,12 @@ th[scope=row]{{width:14rem;font-weight:600}}h2{{font-size:1.1rem;margin-top:1.8r
 <section><h2>Cameras</h2><p>Frames by camera model. The lens values were estimated by the engine; they are not a calibration.</p>
 <table><tr><th>Model</th><th>Frames</th><th>Projection</th><th>Size (px)</th><th>Focal</th><th>Distortion</th></tr>{models or "<tr><td colspan='6'>None</td></tr>"}</table></section>
 {table('Camera to GPS', [('Cameras compared', ga.get('count')), ('Median (m)', ga.get('medianM')), ('95th percentile (m)', ga.get('p95M')), ('Largest (m)', ga.get('maxM')), (f'Beyond {DRIFT_M:g} m', ga.get('beyondThresholdCount'))])}
+<section><h2>Measurement status</h2><p>What the quality report lets each measurement claim. A withheld kind has no numbers in the app or the exports.</p>
+<table>{kind_rows or "<tr><td colspan='2'>Not known</td></tr>"}</table><h3>Why</h3><ul>{reasons}</ul></section>
+<section><h2>Capture check</h2><p class="note">{e(capture.get('confidence') or 'Measured before processing, on the frames sampled.')}</p>
+<table><tr><th>Check</th><th>Status</th><th>What was measured</th></tr>{capture_rows}</table></section>
+<section><h2>Alignment</h2><table>{align_rows}</table></section>
+<section><h2>Inputs</h2><table><tr><th>Input</th><th>Bytes</th><th>SHA-256</th></tr>{inputs}</table></section>
 {table('Coverage', [('Picture area (m²)', cv.get('areaM2')), ('Share of its bounding box', None if cv.get('fractionOfBounds') is None else f"{cv['fractionOfBounds']:.1%}")])}
 {table('Accuracy at checkpoints', [('Checkpoints submitted', ac.get('submittedCheckpoints')), ('Measured', cp.get('count')), ('Horizontal RMS (m)', cp.get('rmsXY')), ('Height RMS (m)', cp.get('rmsZ')), ('Together RMS (m)', cp.get('rms3D')), ('Largest (m)', cp.get('max3D'))])}
 <section><h2>Files</h2><table><tr><th>Name</th><th>Bytes</th><th>SHA-256</th></tr>{exports or "<tr><td colspan='3'>None</td></tr>"}</table></section>
