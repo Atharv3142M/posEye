@@ -62,3 +62,6 @@ skills-lock.json
 
 # User test artifacts
 testing results/
+
+# Small test fixtures tracked on purpose (see Docs/REPOSITORY_INVENTORY_2026-12-28.md)
+!apps/orchestrator/tests/fixtures/history/**/*.tif
