@@ -46,6 +46,32 @@ The build links these libraries (from `ffmpeg -buildconf`). The GPL-licensed one
 
 Not verified here: each library's own licence text and whether its source is in the archive.
 
+## Library sources: fetched, hashed and bundled
+
+`third_party/ffmpeg-notices/LIBRARY_SOURCES.tsv` lists every linked library with the version from the build,
+the exact source fetched (a commit or a release tarball), and its SHA-256. `scripts/fetch-library-sources.sh`
+downloads each archive, fails if any hash differs from its pin, and bundles the result with the FFmpeg 9.1
+archive and signature as one file: `posEye-ffmpeg-9.1-sources.tar`, with a `.sha256` next to it. CI runs the
+script after the FFmpeg fetch, and uploads the bundle with the installer.
+
+Checked on 2026-12-28 (GPL-linked libraries are listed first in the manifest):
+
+- **Obtained, 30 archives**, each at the exact commit or tag: vidstab, rubberband and avisynth+ (GPL); amf-headers,
+  curl, ffnvcodec, freetype, fribidi, game-music-emu, harfbuzz, libass, libssh, libvpl, libwebp, openal-soft,
+  opencore-amr, openjpeg, openmpt, opus, SDL, speex, srt, theora, vaapi, vapoursynth, vmaf, vorbis, vpx, zeromq,
+  zimg. Each one's `git describe` at that commit reproduces the build's version string. Where the build's string
+  is a snapshot, the count from the tag was checked too (vidstab 291, game-music-emu 250, theora 224, harfbuzz 143).
+  Some differ only in the abbreviation length or in a packaging suffix (`-1`, `-2`, `-5`); the commit is the
+  tag's commit in those cases.
+- **Not obtained, 16 libraries**, listed in the bundle as `library-sources/NOT_OBTAINED.txt`:
+  - GPL: **x264 0.165.3223** (mirrors stop at build 164; the official host is refused), **x265 4.3-107-g0aa41217**
+    (mirrors stop at tag 4.2), **xvidcore 1.3.7-5** (no reachable 1.3.7 archive).
+  - Others: aom (its host is refused), cairo (refused), gsm, lame 4.0 (only 3.100 is reachable, not this build),
+    libvo-amrwbenc snapshot (only v0.1.3 is reachable), and bzip2, fontconfig, gmp, gnutls, iconv, libxml2, zlib,
+    lzma (their versions are not in `LIBRARY_VERSIONS.txt`).
+- **Size:** the bundle is about 806 MB, mostly the AMF archive (625 MB: the whole AMF repository, of which only the
+  headers are compiled in). It is one file, but it is large.
+
 ## v1.0.0: same gap, checked
 
 - The v1.0.0 tag packages `ffmpeg.exe` (same 9.1.0 pin) and `THIRD_PARTY_NOTICES.md`.
@@ -88,7 +114,15 @@ Recommendation: keep the GPL build for 1.1, because it is the one that's pinned 
 
 ## Still missing
 
-1. Confirming that commit `74e4393595` matches the 9.1 tarball, and that gyan.dev applies no patches. Needs GitHub's FFmpeg repository, which this session cannot reach.
-2. Licence text and source for each library listed above. The versions are in `LIBRARY_VERSIONS.txt`, from the build's own readme; the licences still need confirming from each library's source.
-3. An in-app licence view. The renderer has none; a Licences page belongs to the desktop UI work, so it is not added here.
-4. The installer wrapper difference between two builds of one commit: CI logs the unpacked-file comparison (`sbom/repeat-build-diff.txt`), which showed no differing files. The NSIS wrapper is not compared yet.
+1. **GPL source for x264, x265 and xvidcore.** The exact versions in the build are not reachable from this environment
+   (see above). Until they are bundled, the bundle does not fully meet the GPL source offer for this build. Fix: a
+   source copy at those versions, or the official host allowed in the environment, then pin them in
+   `LIBRARY_SOURCES.tsv`.
+2. Confirming that commit `74e4393595` matches the 9.1 tarball, and that gyan.dev applies no patches. Needs GitHub's
+   FFmpeg repository, which this session cannot reach.
+3. The other 13 libraries listed as not obtained (`library-sources/NOT_OBTAINED.txt` in the bundle), and the licence text
+   of each library. The versions are in `LIBRARY_VERSIONS.txt`; the licences still need confirming from each source.
+4. An in-app licence view. In progress on its own branch (`claude/licences-view`).
+5. Build provenance attestation (not pinned: the action's commit could not be verified from this session).
+6. The installer wrapper difference between two builds of one commit: CI logs the unpacked-file comparison
+   (`sbom/repeat-build-diff.txt`), which showed no differing files. The NSIS wrapper is not compared yet.

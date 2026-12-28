@@ -283,6 +283,13 @@ jobs:
         working-directory: apps/desktop
         run: powershell -ExecutionPolicy Bypass -File ../../scripts/fetch-ffmpeg-source.ps1 -Destination release
 
+      - name: Fetch and hash the linked library sources, then bundle with FFmpeg
+        # Every archive must match its SHA-256 pinned in third_party/ffmpeg-notices/LIBRARY_SOURCES.tsv.
+        # Libraries whose exact source could not be fetched are listed in NOT_OBTAINED.txt in the bundle.
+        working-directory: apps/desktop
+        shell: bash
+        run: bash ../../scripts/fetch-library-sources.sh release
+
       - name: Generate Python SBOM from hash-pinned lock
         run: |
           New-Item -ItemType Directory -Force -Path sbom | Out-Null
@@ -303,6 +310,7 @@ jobs:
             sbom/repeat-build.txt
             sbom/repeat-build-diff.txt
             sbom/ffmpeg-source-probe.txt
-            apps/desktop/release/ffmpeg-9.1.tar.xz
-            apps/desktop/release/ffmpeg-9.1.tar.xz.asc
+            apps/desktop/release/posEye-ffmpeg-9.1-sources.tar
+            apps/desktop/release/posEye-ffmpeg-9.1-sources.tar.sha256
+            apps/desktop/release/library-sources/NOT_OBTAINED.txt
           if-no-files-found: error

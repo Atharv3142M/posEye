@@ -14,9 +14,12 @@ $keyFpr = "FCF986EA15E6E293A5644F10B4322F04D67658D8"
 New-Item -ItemType Directory -Force -Path $Destination | Out-Null
 $archive = Join-Path $Destination "ffmpeg-9.1.tar.xz"
 $asc = "$archive.asc"
-$keyFile = Join-Path $env:RUNNER_TEMP "ffmpeg-devel.asc"
-$gnupg = Join-Path $env:RUNNER_TEMP "gnupg-ffmpeg"
+# gpg (Git for Windows) reads paths with forward slashes; backslashes fail with "General error".
+$keyFile = (Join-Path $env:RUNNER_TEMP "ffmpeg-devel.asc") -replace '\\', '/'
+$gnupg = (Join-Path $env:RUNNER_TEMP "gnupg-ffmpeg") -replace '\\', '/'
 New-Item -ItemType Directory -Force -Path $gnupg | Out-Null
+$archive = $archive -replace '\\', '/'
+$asc = $asc -replace '\\', '/'
 
 Invoke-WebRequest -Uri $url -OutFile $archive -UseBasicParsing
 Invoke-WebRequest -Uri $sig -OutFile $asc -UseBasicParsing
