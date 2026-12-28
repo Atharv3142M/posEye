@@ -32,3 +32,18 @@ The engine's own **Quality report** (PDF) is a different file. It is still expor
 - **No calibration claim.** The lens values are the engine's estimates from the same frames, not a lab calibration.
 - **No resource numbers beyond time.** Peak memory is not recorded per project.
 - **Coverage is not hole-free.** The alpha band marks empty pixels, not gaps the engine filled in.
+
+## Measurement eligibility
+
+The `measurementEligibility` section of the quality report (`orchestrator/eligibility.py`, schema `poseye.measurement-eligibility`) gives one status each for distances, areas and volumes:
+
+| Status | When |
+|---|---|
+| `relative` | No position on Earth. Values are in model units. |
+| `invalid` | A known fault withholds metric values: camera heights disagree with GPS altitude, or more than 10% of cameras lie beyond the GPS drift limit. |
+| `georeferenced-unverified` | Placed on Earth, but no checkpoint check, fewer than 30 checkpoints, no vertical error, or sparse picture coverage (volumes only). |
+| `checkpoint-validated` | Placed on Earth and at least 30 independent checkpoints with a vertical error. It states what was measured for this project only, not a general accuracy. |
+
+`overall` is the least supported status of the three. `reasons` says why each limit applies. `checkpointError` repeats the independent checkpoint residuals. No percentage or "survey-grade" label is given.
+
+Not done: the volume endpoint does not refuse work yet, so the labels are shown in the report only; per-output status in the map and the export; the residual outlier list and the spatial spread of checkpoints.

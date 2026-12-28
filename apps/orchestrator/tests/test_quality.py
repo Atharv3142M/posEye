@@ -114,3 +114,11 @@ def test_an_unplaced_frame_with_gps_is_counted(odm, tmp_path):
 def test_a_project_without_position_is_named_as_such(odm, tmp_path):
     report = quality.build(_job(tmp_path, is_georeferenced=False), {"frames": None, "outputs": []}, None)
     assert report["warnings"][0].startswith("This project has no position on Earth")
+
+
+def test_the_quality_report_states_which_measurements_are_checked(odm, tmp_path):
+    job = _job(tmp_path, accuracy={"checkpoints": {"count": 3, "rms3D": 0.4, "rmsZ": 0.2}, "checkpointReport": {"submitted": 3, "warnings": []}})
+    eligibility = quality.build(job, {"frames": None, "outputs": []}, None)["measurementEligibility"]
+    assert eligibility["schema"] == "poseye.measurement-eligibility"
+    assert eligibility["overall"] == "georeferenced-unverified"
+    assert eligibility["checkpointError"]["count"] == 3

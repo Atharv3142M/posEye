@@ -16,6 +16,7 @@ import rasterio
 from rasterio.errors import RasterioError
 
 from orchestrator.cameras import height_agreement
+from orchestrator.eligibility import assess
 from orchestrator.geomap import DRIVER, _orthophoto_file
 
 DRIFT_M = 6.0  # the frame benchmark counts a camera further than this from its GPS position as a bent path
@@ -135,6 +136,9 @@ def build(job: Any, manifest: dict[str, Any], frames: list[dict[str, Any]] | Non
             "checkpointValidation": job.accuracy.get("checkpointValidation"),
             "submittedCheckpoints": checkpoint.get("submitted"),
         },
+        "measurementEligibility": assess(
+            georeferenced=bool(job.is_georeferenced), checkpoints=job.accuracy.get("checkpoints"),
+            checkpoint_problem=bool(checkpoint.get("problem")), heights=heights, gps=offsets, coverage=coverage),
         "warnings": warnings,
         "exports": manifest.get("outputs") or [],
     }

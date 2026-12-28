@@ -233,3 +233,13 @@ Supported hardware: Windows 11 x64 with Docker Desktop and WSL2. Windows 10 and 
 1. Capture Processing (queued, running, cancelled, failed) and Compare with fixture jobs, and check their empty and error states against the UX plan in `Docs/DESKTOP_UX_1.0.md`.
 2. Give the viewer a page heading, and check keyboard order across the toolbar at 1280 px.
 3. Run the Draco test as a non-root user, so the desktop suite is 101 of 101 in this container.
+
+---
+
+## 2026-12-28, FlightProof slice D (measurement eligibility)
+
+- **Source SHA at start:** `75d9e54` (main after PR #65). Branch `claude/project-thread-xfz0nm`.
+- **Change:** `orchestrator/eligibility.py` gives each project a status for distance, area and volume (`relative`, `invalid`, `georeferenced-unverified`, `checkpoint-validated`) and the reasons. It is added to the quality report as `measurementEligibility`. Rules and thresholds are in `Docs/QUALITY_REPORT.md`.
+- **Choices made here, not yet reviewed by the owner:** 30 checkpoints as the threshold for validation (ASPRS 2023, the same figure the quality report already uses); more than 10% of cameras beyond the drift limit counts as bent; coverage below 50% only limits volumes.
+- **Tests:** `apps/orchestrator/tests/test_eligibility.py` (11 cases) and one quality report case. Full Python suites: orchestrator and pipeline, 471 passed, 1 skipped, exit 0 (`python -m pytest apps/orchestrator/tests apps/pipeline/tests`).
+- **Not done:** the volume endpoint and the map do not yet refuse or label by this status; no residual outliers or checkpoint spatial spread; no HTML row. Slices A, C and E are not started in this pass.
