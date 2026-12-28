@@ -27,6 +27,15 @@ function findDockerDesktop(env, exists = fs.existsSync) {
   return dockerInstallDirs(env).map((root) => path.win32.join(root, "Docker Desktop.exe")).find((p) => exists(p)) || null;
 }
 
+/** The user cancelled setup. Retry is always offered afterwards, and finished parts are kept. */
+function cancelledError() {
+  return Object.assign(new Error("Engine setup was cancelled. Select Retry setup to continue; finished parts are kept."), { phase: "setup_cancelled" });
+}
+
+function throwIfCancelled(signal) {
+  if (signal?.aborted) throw cancelledError();
+}
+
 /** Fold one Docker pull event into `layers`. The percentage stays null until every layer has reported its size. */
 function trackPull(layers, event) {
   const { id, status = "", progressDetail } = event;
@@ -60,8 +69,9 @@ function trackPull(layers, event) {
  * Pull through the Docker Engine API: `docker pull` prints no byte counts without a terminal, so a slow
  * download could not be told from a stalled one. Docker cancels the pull when this connection closes.
  */
-function pullImage({ endpoint, image, digest, onProgress = () => {}, stallMs = 300000 }) {
+function pullImage({ endpoint, image, digest, onProgress = () => {}, stallMs = 300000, signal }) {
   return new Promise((resolve, reject) => {
+    if (signal?.aborted) { reject(cancelledError()); return; }
     const url = new URL(endpoint);
     const target = url.protocol === "npipe:" ? { socketPath: endpoint.replace(/^npipe:\/\//i, "") }
       : url.protocol === "tcp:" ? { host: url.hostname, port: url.port }
@@ -77,8 +87,11 @@ function pullImage({ endpoint, image, digest, onProgress = () => {}, stallMs = 3
     const req = http.request({ ...target, method: "POST", path: `/images/create?fromImage=${encodeURIComponent(name)}&tag=${encodeURIComponent(digest || tag)}` });
     const settle = (err) => {
       clearTimeout(stall);
+      signal?.removeEventListener("abort", onAbort);
       if (err) { req.destroy(); reject(err); } else resolve();
     };
+    const onAbort = () => settle(cancelledError());
+    signal?.addEventListener("abort", onAbort, { once: true });
     const alive = () => {
       clearTimeout(stall);
       stall = setTimeout(() => settle(new Error(`The engine download received no data for ${Math.round(stallMs / 1000)} seconds (timeout)`)), stallMs);
@@ -130,9 +143,10 @@ function explainEngineError(err) {
 
 // Desktop/WSL may take minutes on the first run. A successful probe, not the
 // Desktop process launch, is what allows image provisioning to proceed.
-async function waitForDocker({ probe, sleep, now = Date.now, timeoutMs = 240000 }) {
+async function waitForDocker({ probe, sleep, now = Date.now, timeoutMs = 240000, signal }) {
   const deadline = now() + timeoutMs;
   while (now() < deadline) {
+    throwIfCancelled(signal);
     if (await probe(Math.min(8000, deadline - now()))) return true;
     const remaining = deadline - now();
     if (remaining > 0) await sleep(Math.min(3000, remaining));
@@ -140,25 +154,39 @@ async function waitForDocker({ probe, sleep, now = Date.now, timeoutMs = 240000 
   return false;
 }
 
+/**
+ * Returns the start function, with `start.cancel()` attached. Cancelling aborts the running attempt at its
+ * next checkpoint: a Docker pull is stopped by closing its connection, so Docker drops the partial download.
+ */
 function createEngineSetup({ provision, updateStatus, onError = () => {} }) {
   let attempt = null;
-  return () => {
+  let controller = null;
+  const start = () => {
     if (attempt) return attempt;
+    controller = new AbortController();
+    const { signal } = controller;
     attempt = Promise.resolve().then(async () => {
       updateStatus("setup_checking", "Checking the reconstruction engine…");
       try {
-        await provision();
+        throwIfCancelled(signal); // cancel() may run before this deferred attempt starts
+        await provision({ signal });
         updateStatus("ready", "Reconstruction engine ready");
         return { ok: true };
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
+        if (error?.phase === "setup_cancelled") {
+          updateStatus("setup_cancelled", message);
+          return { ok: false, error: message, cancelled: true };
+        }
         onError(message);
         updateStatus(error?.phase || "nodeodm_offline", message);
         return { ok: false, error: message };
       }
-    }).finally(() => { attempt = null; });
+    }).finally(() => { attempt = null; controller = null; });
     return attempt;
   };
+  start.cancel = () => { controller?.abort(); };
+  return start;
 }
 
-module.exports = { waitForDocker, createEngineSetup, withDockerOnPath, findDockerDesktop, trackPull, pullImage, explainEngineError };
+module.exports = { waitForDocker, createEngineSetup, withDockerOnPath, findDockerDesktop, trackPull, pullImage, explainEngineError, cancelledError, throwIfCancelled };

@@ -16,6 +16,10 @@ export default function EngineSetup({ engine }: { engine: ReturnType<typeof useE
     setRetrying(false);
   }
 
+  async function cancel() {
+    await window.dt?.cancelEngineSetup?.().catch(() => {});
+  }
+
   return (
     <section className="setup" aria-label="Engine setup">
       {engine.step >= 0 && (
@@ -34,6 +38,11 @@ export default function EngineSetup({ engine }: { engine: ReturnType<typeof useE
           <h2>{engine.title}</h2>
           <p className="muted path">{engine.message}</p>
         </div>
+        {!failed && engine.state === "working" && engine.step >= 0 && (
+          <div className="row" style={{ flexShrink: 0 }}>
+            <Button onClick={() => void cancel()}>Cancel setup</Button>
+          </div>
+        )}
         {failed && (
           <div className="row" style={{ flexShrink: 0 }}>
             {engine.phase === "docker_missing" && (

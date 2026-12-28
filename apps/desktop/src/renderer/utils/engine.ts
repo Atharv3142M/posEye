@@ -17,6 +17,7 @@ const PHASES: Record<string, Phase> = {
   nodeodm_waiting: { step: 2, title: "Starting the reconstruction engine" },
   port_conflict: { step: 2, title: "Port 3000 is in use", failed: true },
   nodeodm_error: { step: 2, title: "The reconstruction engine did not start", failed: true },
+  setup_cancelled: { step: 0, title: "Engine setup was cancelled", failed: true },
   api_error: { step: -1, title: "The processing service is not running", failed: true },
 };
 

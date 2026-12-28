@@ -41,6 +41,7 @@ contextBridge.exposeInMainWorld("dt", {
   getLogs:      () => ipcRenderer.invoke("get:logs"),
   getStatus:    () => ipcRenderer.invoke("get:status"),
   retryEngineSetup: () => ipcRenderer.invoke("retry:engine-setup"),
+  cancelEngineSetup: () => ipcRenderer.invoke("cancel:engine-setup"),
   getPrefs:     () => ipcRenderer.invoke("prefs:get"),
   setPrefs:     (partial) => ipcRenderer.invoke("prefs:set", partial),
 

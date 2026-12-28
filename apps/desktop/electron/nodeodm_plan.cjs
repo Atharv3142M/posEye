@@ -109,6 +109,7 @@ async function planNodeOdm(ops, opts = {}) {
     try {
       await ensureImageAvailable(ops, gpuImage);
     } catch (pullErr) {
+      if (pullErr?.phase === "setup_cancelled") throw pullErr;
       fallbackReason = `Failed to pull GPU image ${gpuImage}: ${pullErr && pullErr.message ? pullErr.message : pullErr}`;
       log("warn", `${fallbackReason}; falling back to CPU image ${cpuImage}`);
       useGpu = false;
@@ -168,7 +169,7 @@ async function provisionNodeOdm(ops, opts = {}) {
     await ops.waitReady(plan);
     return plan;
   } catch (err) {
-    if (plan.action !== "reused") throw err;
+    if (plan.action !== "reused" || err?.phase === "setup_cancelled") throw err;
     if (ops.log) ops.log("warn", `Running NodeODM container did not respond (${err.message}); recreating it`);
   }
   await ops.removeContainer(opts.containerName || DEFAULT_CONTAINER_NAME);
