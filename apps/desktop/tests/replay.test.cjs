@@ -45,3 +45,20 @@ test("times read as minutes and seconds", () => {
   assert.equal(formatReplayTime(65), "1:05.0");
   assert.equal(formatReplayTime(null), "—");
 });
+
+test("the replay offers undo, leave out or put back, by what the frame is", () => {
+  const src = path.resolve(__dirname, "../src/renderer/utils/replay.ts");
+  const built = esbuild.buildSync({ entryPoints: [src], bundle: true, write: false, format: "cjs" });
+  const m = { exports: {} };
+  new Function("module", "exports", built.outputFiles[0].text)(m, m.exports);
+  const { rowAction } = m.exports;
+  const kept = { index: 4, timeS: 1, outcome: "kept" };
+  const dropped = { index: 5, timeS: 2, outcome: "little-movement" };
+  const noTime = { index: 6, timeS: null, outcome: "blurred" };
+  const left = { index: 7, timeS: 3, outcome: "left-out" };
+  assert.deepEqual(rowAction(kept, undefined), { kind: "exclude" });
+  assert.deepEqual(rowAction(dropped, undefined), { kind: "include" });
+  assert.equal(rowAction(noTime, undefined), null, "a dropped frame with no time cannot be put back");
+  assert.deepEqual(rowAction(left, undefined), { kind: "exclude" });
+  assert.deepEqual(rowAction(kept, { index: 4, action: "exclude", reason: "x" }), { kind: "undo" }, "a changed frame offers undo first");
+});

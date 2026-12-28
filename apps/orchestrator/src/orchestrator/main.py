@@ -51,7 +51,7 @@ from orchestrator import tagdraft
 from orchestrator.checkpoints import check_independent
 from orchestrator.gcp import CHECK_FILE_NAME, GCP_FILE_NAME, MANIFEST_NAME, build_gcp_text, read_manifest, validate_gcp_file
 from orchestrator.geomap import MapUnavailable, describe_map, flight_position, project_grid, tile
-from orchestrator.overrides import OverrideError, clear_override, engine_frames, overrides, set_override, stale_outputs
+from orchestrator.overrides import OverrideError, clear_override, engine_frames, overrides, pending_changes, set_override, stale_outputs
 from orchestrator.replay import FRAME_NAME, ReplayUnavailable, describe_replay, video_response
 
 from orchestrator.jobs import GcpSubmissionConflict, JobStore, ResumeConflict, export_files, point_cloud_file
@@ -1532,7 +1532,8 @@ def _overrides_view(job) -> dict:
         manifest = store.save_manifest(job)
     except (ManifestError, OSError) as exc:
         raise HTTPException(409, "The project manifest cannot be read, so frame overrides cannot be recorded.") from exc
-    return {"overrides": overrides(manifest), "staleOutputs": stale_outputs(manifest), "engineFrames": len(engine_frames(manifest))}
+    return {"overrides": overrides(manifest), "staleOutputs": stale_outputs(manifest), "engineFrames": len(engine_frames(manifest)),
+            "pendingChanges": pending_changes(manifest)}
 
 
 def _override_job(job_id: str):

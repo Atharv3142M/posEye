@@ -67,3 +67,26 @@ export function formatReplayTime(seconds: number | null): string {
   const rest = (seconds - minutes * 60).toFixed(1).padStart(4, "0");
   return `${minutes}:${rest}`;
 }
+
+/** A frame a person changed for the next run, as the project stores it. */
+export type FrameOverride = { index: number; action: "exclude" | "include"; reason: string; at?: string };
+
+/** The project's overrides, and how far they are from the outputs. */
+export type OverrideView = {
+  overrides: FrameOverride[];
+  staleOutputs: { reason: string; added: number[]; removed: number[] } | null;
+  engineFrames: number;
+  pendingChanges: number;
+};
+
+/**
+ * What the replay offers for a row. A frame already changed for the next run can be undone. A kept frame can be left out.
+ * A dropped frame with a time can be put back from the video. Nothing else is offered.
+ */
+export function rowAction(row: ReplayRow, changed: FrameOverride | undefined): { kind: "undo" } | { kind: "exclude" } | { kind: "include" } | null {
+  if (changed) return { kind: "undo" };
+  if (row.index == null) return null;
+  if (row.outcome === "kept" || row.outcome === "left-out") return { kind: "exclude" };
+  if (row.timeS != null) return { kind: "include" };
+  return null;
+}

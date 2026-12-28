@@ -84,6 +84,13 @@ def engine_frames(manifest: dict[str, Any]) -> list[dict[str, Any]]:
     return [s for s in _samples(manifest) if (s.get("outcome") == "kept" and s.get("index") not in out) or s.get("index") in back]
 
 
+def pending_changes(manifest: dict[str, Any]) -> int:
+    """How many frames differ from the last run: each frame whose override was added, removed or changed since."""
+    now = {o["index"]: o.get("action") for o in overrides(manifest)}
+    made = {o["index"]: o.get("action") for o in (manifest.get("overridesAtRun") or [])}
+    return sum(1 for i in set(now) | set(made) if now.get(i) != made.get(i))
+
+
 def stale_outputs(manifest: dict[str, Any]) -> dict[str, Any] | None:
     """None when the outputs match the overrides they were made with; otherwise what differs."""
     now = {(o["index"], o.get("action")) for o in overrides(manifest)}

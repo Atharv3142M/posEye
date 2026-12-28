@@ -100,3 +100,15 @@ def test_the_service_records_overrides_only_while_a_project_is_not_running(tmp_p
     assert refused.status_code == 409 and "frame filter" in refused.json()["detail"]
     assert client.delete(f"{url}/2").status_code == 200
     assert client.delete(f"{url}/2").status_code == 409
+
+
+def test_pending_changes_count_frames_that_differ_from_the_last_run():
+    from orchestrator.overrides import pending_changes
+
+    manifest = _manifest()
+    manifest["overrides"] = [{"index": 2, "action": "include", "reason": "a"}, {"index": 5, "action": "exclude", "reason": "b"}]
+    manifest["overridesAtRun"] = [{"index": 5, "action": "exclude", "reason": "b"}, {"index": 7, "action": "exclude", "reason": "c"}]
+    # 2 is new, 7 was cleared since the run, 5 is the same as the run
+    assert pending_changes(manifest) == 2
+    manifest["overridesAtRun"] = manifest["overrides"]
+    assert pending_changes(manifest) == 0
