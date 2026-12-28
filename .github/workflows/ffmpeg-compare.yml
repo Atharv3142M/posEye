@@ -82,7 +82,7 @@ jobs:
         run: |
           "$REF" -hide_banner -loglevel error -y -f lavfi -i testsrc2=size=640x360:rate=30 -t 3 -c:v libx264 -pix_fmt yuv420p syn_h264.mp4
           "$REF" -hide_banner -loglevel error -y -f lavfi -i testsrc2=size=640x360:rate=30 -t 3 -c:v libx265 -pix_fmt yuv420p10le syn_hevc10.mp4
-          "$REF" -hide_banner -loglevel error -y -f lavfi -i testsrc2=size=640x360:rate=30 -t 3 -c:v libx264 -pix_fmt yuv420p -display_rotation 90 syn_rot90.mp4
+          "$REF" -hide_banner -loglevel error -y -f lavfi -i testsrc2=size=640x360:rate=30 -t 3 -c:v libx264 -pix_fmt yuv420p -metadata:s:v:0 rotate=90 syn_rot90.mp4
       - name: Compare the two builds
         run: |
           CAND="$PWD/minimal/ffmpeg.exe"
