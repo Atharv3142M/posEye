@@ -64,8 +64,8 @@ CONFIGURE_ARGS=(
   --enable-zlib
   "--extra-cflags=-I$work/zlib"
   "--extra-ldflags=-L$work/zlib"
-  --enable-decoder=h264,hevc,mjpeg,png,aac,mp3,pcm_s16le
-  --enable-demuxer=mov,matroska
+  --enable-decoder=h264,hevc,mjpeg,mpeg4,png,aac,mp3,pcm_s16le
+  --enable-demuxer=mov,matroska,avi,mpegts
   --enable-muxer=image2,image2pipe,framecrc,null
   --enable-encoder=mjpeg,png
   --enable-parser=h264,hevc,mjpeg,aac
