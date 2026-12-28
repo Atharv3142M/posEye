@@ -396,3 +396,14 @@ Checked in the real app (Electron, 1280 px, fixture projects). Records are in `/
 - **Shared colour range:** `utils/height-range.ts` returns one range for both surfaces by default, or each project's own range when the option is off. Compare's Compare-page wiring follows once PR #78 is on main, because both change the same file.
 - **Checks:** `tsc --noEmit` exit 0, `vite build` exit 0, `node --test tests/shared_ranges.test.cjs` 4 of 4 pass.
 - **Viewer and Compare screens:** they have no sidebar, so the indicator is not shown there. Adding it to their header is the next step.
+
+---
+
+## 2026-12-28, section 8 step 1: engine adapter contract (no behaviour change)
+
+- **Base:** main at 0037352. Baseline `pytest apps/pipeline apps/orchestrator` for the orchestrator: 516 passed, 1 skipped before this change (Python 3.13, Linux, no GPU).
+- **Change:** `apps/orchestrator/src/orchestrator/engine.py` names the operations posEye needs from a processing engine (capabilities, health, submit, status, output lines, wait, cancel, fetch output) as `ProcessingEngine`. `NodeODMEngine` implements it by delegating each call to the existing `NodeODMClient`, so requests and errors are unchanged.
+- **Not changed yet:** `jobs.py`, `system.py` and `main.py` still construct `NodeODMClient` directly. Their tests patch `jobs_mod.NodeODMClient`, so switching them to the adapter is a separate step that changes those patch targets.
+- **Tests:** `tests/test_engine_contract.py` runs the same contract checks against `NodeODMEngine` (mocked NodeODM HTTP, including an unknown task answered with HTTP 200 and an error body) and against an in-memory fake engine. 24 passed.
+- **Not verified:** a real NodeODM container run through the adapter. The mock covers the routes used; the real engine was not started in this step.
+- **Next:** the command line (`dt-nodeodm`, currently a single-folder upload helper), then scaling.
