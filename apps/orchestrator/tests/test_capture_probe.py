@@ -10,7 +10,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from orchestrator.main import app
-from pipeline.ffmpeg import resolve_ffmpeg
+from pipeline.ffmpeg import generator_ffmpeg
 
 pytestmark = pytest.mark.skipif(shutil.which("ffmpeg") is None, reason="needs ffmpeg")
 
@@ -18,7 +18,7 @@ pytestmark = pytest.mark.skipif(shutil.which("ffmpeg") is None, reason="needs ff
 @pytest.fixture
 def video(tmp_path: Path) -> Path:
     path = tmp_path / "flight.mp4"
-    subprocess.run([resolve_ffmpeg(), "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc2=size=640x360:rate=10",
+    subprocess.run([generator_ffmpeg(), "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc2=size=640x360:rate=10",
                     "-t", "25", "-r", "10", "-pix_fmt", "yuv420p", str(path)], check=True, timeout=120)
     return path
 

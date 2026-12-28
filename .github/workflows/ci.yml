@@ -118,6 +118,14 @@ jobs:
           python -m pip install --require-hashes -r scripts/requirements-windows.lock
           pip install --no-deps --no-build-isolation -e apps/pipeline -e apps/orchestrator
 
+      - name: Install the test-clip generator (full FFmpeg, not shipped)
+        # Tests build clips with libx264 and lavfi sources, which the minimal build leaves out.
+        # This build only makes fixtures; the app under test runs the minimal build below.
+        run: |
+          choco install ffmpeg --version=9.1.0 --no-progress
+          $gen = (Get-Command ffmpeg).Source
+          "POSEYE_TEST_FFMPEG=$gen" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+
       - name: Provision FFmpeg
         uses: actions/download-artifact@v4
         with:

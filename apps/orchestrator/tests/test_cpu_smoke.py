@@ -3,6 +3,8 @@ from __future__ import annotations
 
 import shutil
 import subprocess
+
+from pipeline.ffmpeg import generator_ffmpeg
 import zipfile
 from pathlib import Path
 from types import SimpleNamespace
@@ -20,7 +22,7 @@ OBJ = "v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n"
 
 def _make_clip(path: Path, seconds: int = 16) -> None:
     subprocess.run(
-        ["ffmpeg", "-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi",
+        [generator_ffmpeg(), "-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi",
          "-i", f"testsrc2=size=640x480:rate=5:duration={seconds}", "-pix_fmt", "yuv420p", str(path)],
         check=True,
     )
