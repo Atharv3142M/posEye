@@ -230,6 +230,10 @@ export default function Compare() {
       <section aria-label="Volumes">
         {result && (
           <>
+            {(() => {
+              const measured = result.validation.find((c) => c.name === "steepRoughAndEdges");
+              return measured && measured.status !== "ok" ? <p role="status" style={{ margin: 0 }}><strong>{Math.round((result.cells.notMeasuredM2 / result.overlapM2) * 100)}% not measured:</strong> {measured.detail}</p> : null;
+            })()}
             {result.provisional && <p role="status" style={{ margin: 0 }}><strong>Provisional.</strong> Ground that should not change is still over the threshold in places, so these changes are not yet trusted.</p>}
             {result.change.caution && <p role="status" style={{ margin: 0 }}>Caution: {result.change.caution}</p>}
             {result.change.withheldReason ? (

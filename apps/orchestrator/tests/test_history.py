@@ -375,15 +375,64 @@ def test_a_series_needs_two_projects(tmp_path):
         history.series([work])
 
 
-def test_steep_rough_ground_is_not_measured_and_its_volumes_are_withheld(tmp_path):
+def test_rough_ground_is_not_measured_and_its_volumes_are_withheld(tmp_path):
     x, y = _grid()
-    rugged = _rugged(x, y)  # slopes of about 0.4 m per m: over the steep limit everywhere
     rng = np.random.default_rng(3)
+    bumps = np.kron(rng.normal(0, 0.8, (ROWS // 2, COLUMNS // 2)), np.ones((2, 2)))  # 1 m bumps of 0.8 m: rough, not just steep
+    rugged = _rugged(x, y) + bumps
     before, after = _pair(tmp_path, rugged, rugged + rng.normal(0, 0.05, rugged.shape))
     found = history.compare(before, after)
-    assert found["cells"]["notMeasuredM2"] > 0.9 * found["overlapM2"]
+    assert found["cells"]["notMeasuredM2"] > 0.5 * found["overlapM2"]
     assert found["cells"]["raisedM2"] + found["cells"]["loweredM2"] == 0, "no change is stated on ground that cannot be measured"
     assert found["change"]["volumes"] == "withheld" and "not measured" in found["change"]["withheldReason"]
+
+
+def _plane(x, y, slope=0.7):
+    """Ground that rises at `slope` metres per metre along x: steep, but smooth, so a plane has no roughness."""
+    return 100 + slope * (x - LEFT)
+
+
+def _stockpile_with_steep_sides(x, y, height=3.0, side=0.7):
+    """A 20 m by 20 m top, `height` high, whose sides fall at `side` metres per metre to the ground."""
+    dx = np.maximum(np.abs(x - (LEFT + 100)) - 10, 0)
+    dy = np.maximum(np.abs(y - (TOP - 75)) - 10, 0)
+    return np.maximum(height - side * np.maximum(dx, dy), 0.0)
+
+
+def test_a_stockpile_with_steep_sides_is_found_with_its_volume(tmp_path):
+    x, y = _grid()
+    added = _stockpile_with_steep_sides(x, y)
+    before, after = _pair(tmp_path, _plane(x, y), _plane(x, y) + added)
+    found = history.compare(before, after, threshold=0.5)
+    per_metre = added.reshape(ROWS // 2, 2, COLUMNS // 2, 2).mean(axis=(1, 3))  # the 1 m squares the comparison measures
+    truth = per_metre[per_metre >= 0.5].sum()  # each 1 m square of at least the threshold, times 1 m2
+    assert found["change"]["volumes"] == "shown"
+    assert found["change"]["fillM3"] == pytest.approx(truth, rel=0.05), "the sides count, not just the top"
+    # On this slope the limit grows to about 0.6 m (0.7 m per m times the 0.5 m line-up cell, plus the 14 cm spread), so squares that
+    # rise 0.5 to 0.6 m stay indeterminate; that is the designed behaviour, and the rest of the rise is counted.
+    raised = found["cells"]["raisedM2"]
+    assert float((per_metre >= 0.6).sum()) <= raised <= float((per_metre >= 0.5).sum()), \
+        "the squares found lie between those that rose past the steepest limit and those that rose past the threshold"
+
+
+def test_a_cut_face_on_steep_ground_is_found(tmp_path):
+    x, y = _grid()
+    dug = _plane(x, y).copy()
+    block = (np.abs(x - (LEFT + 120)) < 10) & (np.abs(y - (TOP - 60)) < 10)
+    dug[block] -= 4.0  # a 20 m by 20 m pit, 4 m deep, cut into a slope of 0.7
+    before, after = _pair(tmp_path, _plane(x, y), dug)
+    found = history.compare(before, after)
+    assert found["cells"]["loweredM2"] == pytest.approx(400.0, rel=0.02)
+    assert found["change"]["cutM3"] == pytest.approx(1600.0, rel=0.02)
+
+
+def test_an_unchanged_steep_surface_with_a_small_shift_is_not_flagged(tmp_path):
+    x, y = _grid()
+    z = _plane(x, y)
+    before, after = _pair(tmp_path, z, z + 0.2)  # the whole slope 20 cm higher in the later flight
+    found = history.compare(before, after)
+    assert found["cells"]["raisedM2"] == 0 and found["cells"]["loweredM2"] == 0
+    assert found["cells"]["indeterminateM2"] > 0.9 * found["overlapM2"]
 
 
 def test_a_stable_ground_check_that_fails_makes_the_result_provisional(tmp_path):
