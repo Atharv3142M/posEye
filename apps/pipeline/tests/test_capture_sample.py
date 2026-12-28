@@ -1,16 +1,15 @@
 """Sampling a real (generated) video: a sharp moving picture and a blank one give different numbers."""
 from __future__ import annotations
 
-import shutil
 import subprocess
 from pathlib import Path
 
 import pytest
 
 from pipeline import capture_sample
-from pipeline.ffmpeg import resolve_ffmpeg
+from pipeline.ffmpeg import ffmpeg_for_tests, resolve_ffmpeg
 
-pytestmark = pytest.mark.skipif(shutil.which("ffmpeg") is None, reason="needs ffmpeg")
+pytestmark = pytest.mark.skipif(ffmpeg_for_tests() is None, reason="needs ffmpeg (FFMPEG_PATH or PATH)")
 
 
 def _video(path: Path, source: str) -> Path:
