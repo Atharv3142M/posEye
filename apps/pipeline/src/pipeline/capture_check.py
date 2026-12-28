@@ -56,14 +56,15 @@ def assess(*, video: dict[str, Any], timing: dict[str, Any] | None, telemetry: d
 
     pitch = (telemetry or {}).get("gimbalPitch")
     if not pitch or not pitch.get("samples"):
-        checks.append(_check("orientation", "Camera angle", "unknown", "The telemetry does not record the camera's pitch."))
+        checks.append(_check("orientation", "Camera angle", "unknown", "The telemetry does not record the camera's tilt."))
     else:
         oblique = pitch.get("shareOblique") or 0.0
         status = "warn" if oblique > OBLIQUE_SHARE else "ok"
         checks.append(_check("orientation", "Camera angle", status,
-                             f"{oblique:.0%} of {pitch['samples']} samples have the camera pitched more than 20° from straight down "
-                             f"(pitch from {pitch['minDeg']:g}° to {pitch['maxDeg']:g}°).",
-                             "Point the camera straight down for a map; keep oblique passes for facades." if status == "warn" else None))
+                             f"{oblique:.0%} of {pitch['samples']} samples have the camera tilted more than 20° from straight down "
+                             f"(pitch from {pitch['minDeg']:g}° to {pitch['maxDeg']:g}°). This is a fact about the flight, not a fault.",
+                             ("A tilted camera suits facades, orbits and 3D models. For a flat map and volumes, fly straight down, "
+                              "because a tilted pass gives less even ground coverage.") if status == "warn" else None))
 
     values = list(sharpness)
     if len(values) < MIN_SAMPLE:
