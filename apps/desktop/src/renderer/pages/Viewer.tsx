@@ -14,7 +14,7 @@ import ThreeViewer, { type MeasureResult, type ModelStats, type ModelLoadPhase, 
 import { useProject } from "../hooks/useProject";
 import { checkResult, shortStatement } from "../utils/checkpoints";
 import { comparisonRows, comparisonSummary, type Comparison } from "../utils/comparison";
-import { formatDirection, formatPixelSize, contourLayer, formatPosition, framePosition, heightStatement, modelShift, northStatement, stepFrame, viewTarget, type MapData, type PlaceHeights, type Selection, type XY } from "../utils/map";
+import { crsLabel, formatDirection, formatPixelSize, contourLayer, formatPosition, framePosition, heightStatement, modelShift, northStatement, stepFrame, viewTarget, type MapData, type PlaceHeights, type Selection, type XY } from "../utils/map";
 import { QUALITY } from "../utils/stages";
 
 const LOADING: Partial<Record<ModelLoadPhase, string>> = {
@@ -401,7 +401,7 @@ function ProjectViewer({ id }: { id: string }) {
         </Button>
         <div className="viewer-title">
           <strong title={job?.name}>{job?.name || id}</strong>
-          <span>{job?.hasModel && scale?.short}</span>
+          <span>{[job?.hasModel && scale?.short, onMap && map && crsLabel(map.crs)].filter(Boolean).join(" · ")}</span>
         </div>
         <div className="segmented" role="group" aria-label="View">
           <button type="button" aria-pressed={!onMap} onClick={() => setView("3d")}>3D</button>

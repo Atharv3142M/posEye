@@ -108,3 +108,14 @@ Supported hardware: Windows 11 x64 with Docker Desktop and WSL2. Windows 10 and 
 - **Ignored and tracked files:** `.gitignore` now explicitly allows the two history fixtures. No secret pattern found. Binary fixtures are listed in the inventory.
 - **License notices:** `THIRD_PARTY_NOTICES.md` covers FFmpeg (GPL build, source commit), ODM and NodeODM (AGPL, downloaded separately), Electron, Three.js, Python packages and Rasterio. Not verified against upstream license files in this pass.
 - **Not done in section 3:** dependency versions and advisories (owned by the "Secure dependencies and builds" thread). Lint (no command exists). Clean-clone build on Windows.
+
+---
+
+## 2026-12-28, section 5 pass 2 (project CRS in the map header)
+
+- **Source SHA at start:** `77a4096` (main). Branch `claude/project-thread-t96u56-crs`.
+- **Data:** a fixture project, not a new reconstruction. `repeat-runs/run-a` (Path5, first 14 s, EPSG:32652) linked into the app's job folder as orthophoto, DSM and DTM. The 3D model is a test box. The fixture is marked georeferenced so the Map tab opens.
+- **Audit:** the Map view works with real orthophoto data. The coordinate system was only in the inspector, under "Scale and position". On the map the header said only "Approximate scale from drone GPS", so the CRS and its unit were not visible while working.
+- **Change:** the map header adds the project's coordinate system and unit under the scale note (`EPSG:32652, m`). `crsLabel` is a pure helper with tests for an EPSG code, a named system without one, and an unnamed system.
+- **Checks:** `tsc --noEmit` exit 0, `vite build` exit 0, `node --test tests/crs_label.test.cjs` 2 of 2 pass. Screenshots at 1280 and 960 px, before (`geo-map`) and after (`geo-map-crs`).
+- **Not done:** the status bar still shows the coordinate readout without the CRS while hovering, and measurement validity is still described in the inspector only.
