@@ -10,9 +10,9 @@ Security updates and patches are actively provided for the following versions:
 
 | Version | Supported | Status |
 | :--- | :---: | :--- |
-| `0.1.9` | **Yes** | Latest published version (pre-release) |
-| `1.0.0-rc.*` | Testing only | Release candidates. Report problems, do not rely on them |
-| `< 0.1.9` | **No** | Update to the latest published version |
+| `1.0.0` | **Yes** | Latest stable release (unsigned installer) |
+| `1.1.0-beta.1` | Testing only | Development beta, not a release. Report problems, do not rely on it |
+| `0.x` and `1.0.0-rc.*` | **No** | Update to the latest stable release |
 
 ---
 
