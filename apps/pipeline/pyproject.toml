@@ -3,6 +3,7 @@ requires = ["setuptools>=68", "wheel"]
 build-backend = "setuptools.build_meta"
 
 [project]
+license = "GPL-3.0-only"
 name = "digitaltwin-pipeline"
 version = "0.1.0"
 description = "Stage 1: drone video frame extraction, filtering, and EXIF geotagging"
