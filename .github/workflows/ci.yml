@@ -206,6 +206,12 @@ jobs:
           name: ffmpeg-minimal
           path: third_party/ffmpeg-build
 
+      - name: Install the test-clip generator (full FFmpeg, not shipped)
+        run: |
+          choco install ffmpeg --version=9.1.0 --no-progress
+          $gen = (Get-Command ffmpeg).Source
+          "POSEYE_TEST_FFMPEG=$gen" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+
       - name: Install FFmpeg for Packaging
         run: |
           Copy-Item third_party\ffmpeg-build\ffmpeg.exe third_party\ffmpeg.exe -Force

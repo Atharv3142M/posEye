@@ -88,7 +88,8 @@ async function launch() {
   console.log("closed, no process left");
 
   await checkResume({
-    ffmpeg: path.join(dir, "resources", "ffmpeg.exe"), folder: path.join(process.env.TEMP, "poseye-smoke-input"), until,
+    // The test clip is made by the full test-generator build when CI sets it; the app itself runs the packaged ffmpeg.
+    ffmpeg: process.env.POSEYE_TEST_FFMPEG || path.join(dir, "resources", "ffmpeg.exe"), folder: path.join(process.env.TEMP, "poseye-smoke-input"), until,
     launch: async () => {
       const { app, evaluate } = await launch();
       const kill = async () => {
