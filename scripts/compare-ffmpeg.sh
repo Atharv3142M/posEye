@@ -21,9 +21,9 @@ for clip in "$@"; do
     rm -rf "$d"; mkdir -p "$d/jpg"
     # Extraction, the same filter and quality posEye uses.
     "$bin" -hide_banner -loglevel error -y -i "$clip" -vf fps=3:round=up -qscale:v 2 "$d/jpg/f_%03d.jpg"
-    # Speed: decode the whole clip with no output.
+    # Speed: decode and MJPEG-encode the whole clip (both builds have the encoder).
     start=$(date +%s.%N)
-    "$bin" -hide_banner -loglevel error -i "$clip" -map 0:v:0 -f null -
+    "$bin" -hide_banner -loglevel error -y -i "$clip" -map 0:v:0 -c:v mjpeg -qscale:v 2 -f null -
     end=$(date +%s.%N)
     echo "$name $which decode_seconds=$(python -c "print(round($end-$start,2))")" >> "$REPORT"
   done
