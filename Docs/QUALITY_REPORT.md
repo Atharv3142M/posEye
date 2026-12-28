@@ -48,6 +48,12 @@ The `measurementEligibility` section of the quality report (`orchestrator/eligib
 
 Withholding is enforced on the server. When a kind is `invalid`, its precise numbers are not returned or kept: distance and area drawings in `/map/measure` and `/map/annotations` lose their numbers (the drawing stays, marked `withheld`), a volume request or save returns 409, and the `measurements.*` exports leave those numbers out. Relative and unverified numbers stay viewable and exportable.
 
+`checkpoint-validated` needs more than the count. The checkpoints must sit on at least three sides of their own centre, so a cluster in one corner does not validate the site. Checkpoints with an error far above the rest (more than 3 times the median and at least 5 cm) are named in the report. Without a camera-height check, from the solved cameras or the project's own record, nothing is validated.
+
+The height reference is stated only when the survey's coordinate system names one (a compound system such as EPSG:32632+5773). Otherwise the report says it is unknown. The app does not show this yet.
+
+Not tested: the native save dialog has not been tried in the installed app.
+
 Not done: a per-output status on the map and in the orthophoto and point cloud downloads; the residual outlier list and the spatial spread of checkpoints.
 
 ## Capture preflight (pipeline, not yet in the app)

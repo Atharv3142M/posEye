@@ -38,6 +38,8 @@ def _project(root: Path, z: np.ndarray, *, left=LEFT, top=TOP, cell=CELL, crs=UT
     with rasterio.open(path, "w", driver="GTiff", height=z.shape[0], width=z.shape[1], count=1, dtype="float32", crs=crs,
                        transform=from_origin(left, top, cell, cell), nodata=-9999.0) as dst:
         dst.write(z.astype("float32"), 1)
+    # The project's recorded camera-height check, passing. Without it (or the solved cameras) a comparison cannot confirm heights.
+    (work / "project_manifest.json").write_text(json.dumps({"alignment": {"heightAgreement": {"status": "ok"}}}), encoding="utf-8")
     return work
 
 
@@ -470,3 +472,11 @@ def test_each_series_step_says_whether_it_is_provisional(tmp_path):
     works = [_project(tmp_path / f"p{i}", level) for i in range(3)]
     found = history.series(works)
     assert all(step["provisional"] is False for step in found["steps"])
+
+
+def test_a_comparison_without_any_height_check_does_not_confirm_heights(tmp_path):
+    before, after = _pair(tmp_path, _surface(), _surface())
+    (after / "project_manifest.json").unlink()
+    found = history.compare(before, after)
+    assert found["change"]["volumes"] == "withheld"
+    assert found["change"]["withheldReason"] == "The camera heights of the after project could not be checked, so its heights are not confirmed."
