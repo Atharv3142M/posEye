@@ -6,6 +6,10 @@ recomputed, and no frame is added or removed.
 
 ## What it shows
 
+- The flight video, played in place from where the project was made. Seeking follows the replay, and playback moves the
+  replay. A dropped frame is reached by seeking to its time, so no pictures of dropped frames are kept. If the video has moved,
+  or its format cannot be played, the panel says so and shows the frame pictures only.
+
 - A strip with one cell per extracted frame, coloured by outcome: kept, too blurry, barely moved, unreadable.
 - A time scrubber. Dragging it, or clicking the strip, moves to the nearest frame.
 - For the frame at that time: its outcome and the reason, its sharpness and movement (as recorded), and its position.
@@ -25,14 +29,13 @@ recomputed, and no frame is added or removed.
 
 ## Where it lives
 
-- Backend: `apps/orchestrator/src/orchestrator/replay.py`. Routes `GET /jobs/{id}/replay` and
-  `GET /jobs/{id}/replay/frames/{name}` in `main.py`. The picture route serves only names extraction gives kept frames.
+- Backend: `apps/orchestrator/src/orchestrator/replay.py`. Routes `GET /jobs/{id}/replay`,
+  `GET /jobs/{id}/replay/frames/{name}` and `GET /jobs/{id}/replay/video` (byte ranges, so the player can seek) in `main.py`.
+  The video is read only when the import allowlist accepts the path it was recorded with. The picture route serves only names extraction gives kept frames.
 - Frontend: `components/FlightReplay.tsx` and `utils/replay.ts`. In the viewer it sits under the map in map view, closed by
   default so the map keeps its height and can be opened from its heading, and as a dock over the 3D view, open. It works in both modes because the selection is shared.
 - Requires a finished project (`stage == ready`). A project made before frame records existed has no replay.
 
 ## Not done yet
 
-- Playing the original video. The video file stays where it was recorded, and reading it needs the path allowlist.
-- Pictures of dropped frames, which are deleted after filtering.
 - The dock covers the lower half of the 3D view while it is open. Its heading collapses it.

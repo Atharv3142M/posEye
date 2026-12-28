@@ -14,6 +14,7 @@ from collections import Counter
 from pathlib import Path
 from typing import Any
 
+from fastapi.responses import FileResponse, Response, StreamingResponse
 from pipeline.srt import parse_srt
 from rasterio.warp import transform as reproject
 
@@ -111,3 +112,48 @@ def describe_replay(work_dir: Path, manifest: dict[str, Any] | None, *, srt_path
         "counts": dict(Counter(r["outcome"] for r in rows)),
         "samples": rows,
     }
+
+
+VIDEO_TYPES = {".mp4": "video/mp4", ".m4v": "video/mp4", ".mov": "video/quicktime", ".webm": "video/webm"}
+CHUNK = 1 << 20
+_RANGE = re.compile(r"bytes=(\d*)-(\d*)")
+
+
+def video_media_type(path: Path) -> str:
+    return VIDEO_TYPES.get(path.suffix.lower(), "application/octet-stream")
+
+
+def video_response(path: Path, range_header: str | None) -> Response:
+    """The recorded video, with byte ranges so the player can seek. Only a range is read at a time."""
+    size = path.stat().st_size
+    media = video_media_type(path)
+    base = {"Accept-Ranges": "bytes"}
+    if not range_header:
+        return FileResponse(path, media_type=media, headers=base)
+    match = _RANGE.fullmatch(range_header.strip())
+    if not match or not (match.group(1) or match.group(2)):
+        return Response(status_code=416, headers={**base, "Content-Range": f"bytes */{size}"})
+    if match.group(1):
+        start = int(match.group(1))
+        end = int(match.group(2)) if match.group(2) else size - 1
+    else:  # the last N bytes
+        start = max(0, size - int(match.group(2)))
+        end = size - 1
+    end = min(end, size - 1)
+    if start > end or start >= size:
+        return Response(status_code=416, headers={**base, "Content-Range": f"bytes */{size}"})
+    length = end - start + 1
+
+    def chunks():
+        with path.open("rb") as src:
+            src.seek(start)
+            left = length
+            while left:
+                data = src.read(min(CHUNK, left))
+                if not data:
+                    break
+                left -= len(data)
+                yield data
+
+    return StreamingResponse(chunks(), status_code=206, media_type=media, headers={
+        **base, "Content-Range": f"bytes {start}-{end}/{size}", "Content-Length": str(length)})
