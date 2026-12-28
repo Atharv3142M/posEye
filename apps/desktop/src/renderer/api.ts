@@ -158,6 +158,7 @@ declare global {
       getLogs:      () => Promise<Array<{ ts: string; level: string; message: string }>>;
       getStatus:    () => Promise<EngineStatus>;
       retryEngineSetup?: () => Promise<{ ok: boolean; error?: string }>;
+      cancelEngineSetup?: () => Promise<{ ok: boolean; error?: string }>;
       getPrefs?:    () => Promise<{ gpu: boolean }>;
       setPrefs?:    (partial: { gpu?: boolean }) => Promise<{ gpu: boolean }>;
       // Events (returns unsubscribe fn)

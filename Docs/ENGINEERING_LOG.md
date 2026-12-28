@@ -70,6 +70,15 @@ This is the single living log for engineering work. Add an entry for each milest
 
 ---
 
+## 2026-12-28, engine setup cancellation (P0 section 4.1, issue #13)
+
+- **Source SHA at start:** `fddc602`; branch merged with `origin/main` at `7bfda47` (PR #54) before the PR.
+- **Objective:** let the user cancel the Docker and NodeODM setup at any step; keep Retry safe afterwards. Audit of the existing lifecycle showed single-flight provisioning, port and foreign-container checks, a bounded Docker wait and a pull stall timeout already exist, so this change adds only the missing cancellation.
+- **Checks:** `npm test` in `apps/desktop`: 108 of 109 pass. The one failure is the Draco Electron test, which fails the same way on the unchanged base (Electron refuses to run as root without `--no-sandbox`). The new `tests/engine_cancel.test.cjs` has 8 tests, all passing. `npx tsc --noEmit`: no errors.
+- **Not verified:** real Docker Desktop cancel on Windows (stop mid-pull, daemon restart) and the packaged app. Needs a clean Windows PC (#13). Cancel during `docker load` waits for the load to finish.
+- **Blockers for #13:** no clean Windows 11 machine. The Windows dev PC is not to be used for installs without Atharv's OK.
+- **Next:** the one-launch lifecycle still needs the mocked state-machine matrix from section 4.1 (stopped, absent, port busy, offline, restart) beyond what the existing tests cover.
+
 ## Release matrix
 
 | Version | Tag | Pre-release | Platform and hardware | Test method | Artifact and evidence | Status |

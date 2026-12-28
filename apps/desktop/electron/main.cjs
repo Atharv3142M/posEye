@@ -32,7 +32,7 @@ const os = require("node:os");
 const crypto = require("node:crypto");
 const { Readable } = require("node:stream");
 const { pipeline } = require("node:stream/promises");
-const { waitForDocker, createEngineSetup, withDockerOnPath, findDockerDesktop, pullImage, explainEngineError } = require("./docker_startup.cjs");
+const { waitForDocker, createEngineSetup, withDockerOnPath, findDockerDesktop, pullImage, explainEngineError, throwIfCancelled } = require("./docker_startup.cjs");
 const { planNodeOdm, provisionNodeOdm, isPosEyeManaged, buildDockerRunArgs, IMAGE_DIGESTS } = require("./nodeodm_plan.cjs");
 
 // Also inherited by the orchestrator, which looks for docker on PATH too.
@@ -288,7 +288,8 @@ function tryStartDockerDesktop() {
   child.unref();
 }
 
-async function ensureDocker() {
+async function ensureDocker(signal) {
+  throwIfCancelled(signal);
   if (!findOnPath("docker")) {
     throw Object.assign(new Error("Install Docker Desktop, then select Retry setup."), { phase: "docker_missing" });
   }
@@ -299,6 +300,7 @@ async function ensureDocker() {
     const ready = await waitForDocker({
       probe: isDockerLinuxEngineReady,
       sleep,
+      signal,
       ...(virtualization ? {} : { timeoutMs: 45000 }),
     });
     if (!ready && !virtualization) {
@@ -510,10 +512,11 @@ function validateSender(e, { targetWebContentsId, targetMainFrame, isPackaged } 
 }
 
 // ─── NodeODM management ───────────────────────────────────────────────────────
-async function waitForUrl(url, ms = 60000, label = "service") {
+async function waitForUrl(url, ms = 60000, label = "service", signal) {
   const start = Date.now();
   let lastError = "";
   while (Date.now() - start < ms) {
+    throwIfCancelled(signal);
     try {
       const res = await fetch(url, { signal: AbortSignal.timeout(4000) });
       if (res.ok) return;
@@ -528,13 +531,13 @@ async function waitForUrl(url, ms = 60000, label = "service") {
   );
 }
 
-async function ensureNodeOdm() {
+async function ensureNodeOdm(signal) {
   if (nodeOdmProvisionPromise) {
     return nodeOdmProvisionPromise;
   }
   nodeOdmProvisionPromise = (async () => {
     try {
-      return await _ensureNodeOdmInternal();
+      return await _ensureNodeOdmInternal(signal);
     } finally {
       nodeOdmProvisionPromise = null;
     }
@@ -564,7 +567,7 @@ async function inspectDockerContainer(name) {
   }
 }
 
-async function _ensureNodeOdmInternal() {
+async function _ensureNodeOdmInternal(signal) {
   log("info", `Checking NodeODM container (pinned CPU: ${PINNED_CPU_IMAGE}, GPU: ${PINNED_GPU_IMAGE})...`);
 
   // 1. If an external or non-poseye-nodeodm instance is already responding on NODEODM_URL, reuse it
@@ -590,7 +593,8 @@ async function _ensureNodeOdmInternal() {
     }
   } catch { /* not running yet */ }
 
-  await ensureDocker();
+  await ensureDocker(signal);
+  throwIfCancelled(signal);
   updateStatus("nodeodm_starting", "Checking the pinned NodeODM image…");
 
   // Find a port conflict before a multi-gigabyte download, not after it.
@@ -619,6 +623,7 @@ async function _ensureNodeOdmInternal() {
       }
     },
     loadOfflineTar: async (image) => {
+      throwIfCancelled(signal);
       if (tarAttempted || image !== PINNED_CPU_IMAGE) return false;
       tarAttempted = true;
       const tarPaths = [
@@ -643,6 +648,7 @@ async function _ensureNodeOdmInternal() {
       return false;
     },
     pullImage: async (image) => {
+      throwIfCancelled(signal);
       log("info", `NodeODM image not found locally. Downloading ${image}...`);
       const endpoint = await run("docker", ["context", "inspect", "--format", "{{.Endpoints.docker.Host}}"]);
       const disk = fs.statfsSync(process.env.LOCALAPPDATA || os.homedir());
@@ -653,6 +659,7 @@ async function _ensureNodeOdmInternal() {
       await pullImage({
         endpoint,
         image,
+        signal,
         digest: IMAGE_DIGESTS[image],
         onProgress: ({ downloaded, total, percent }) => {
           if (Date.now() - lastUpdate < 500) return;
@@ -680,13 +687,14 @@ async function _ensureNodeOdmInternal() {
       }
     },
     createContainer: async ({ image, gpu, args }) => {
+      throwIfCancelled(signal);
       log("info", `Starting NodeODM container using ${image} (${gpu ? "GPU" : "CPU"})...`);
       updateStatus("nodeodm_starting", `Starting NodeODM container using ${image}...`);
       await run("docker", args);
     },
     waitReady: async ({ action }) => {
       updateStatus("nodeodm_waiting", "Waiting for the reconstruction engine to respond…");
-      await waitForUrl(`${NODEODM_URL}/info`, action === "reused" ? NODEODM_REUSE_TIMEOUT_MS : NODEODM_TIMEOUT_MS, "NodeODM");
+      await waitForUrl(`${NODEODM_URL}/info`, action === "reused" ? NODEODM_REUSE_TIMEOUT_MS : NODEODM_TIMEOUT_MS, "NodeODM", signal);
       const info = await (await fetch(`${NODEODM_URL}/info`)).json().catch(() => null);
       if (!verifyNodeOdmInfo(info)) {
         throw new Error(`NodeODM container ready but returned invalid or incompatible version: ${JSON.stringify(info)}`);
@@ -1081,7 +1089,7 @@ async function confirmQuit() {
 
 // ─── Background Service Initialization ────────────────────────────────────────
 const setupEngine = createEngineSetup({
-  provision: () => ensureNodeOdm().catch((err) => { throw explainEngineError(err); }),
+  provision: ({ signal } = {}) => ensureNodeOdm(signal).catch((err) => { throw explainEngineError(err); }),
   updateStatus,
   onError: (message) => log("warn", `Engine setup: ${message}`),
 });
@@ -1321,6 +1329,12 @@ app.whenReady().then(async () => {
   ipcMain.handle("retry:engine-setup", (e) => {
     if (!isTrustedSender(e)) return { ok: false, error: "Unauthorized" };
     return apiReadyForSetup ? setupEngine() : initializeServices();
+  });
+
+  ipcMain.handle("cancel:engine-setup", (e) => {
+    if (!isTrustedSender(e)) return { ok: false, error: "Unauthorized" };
+    setupEngine.cancel();
+    return { ok: true };
   });
 
   // Create UI window immediately without waiting for heavy background tasks
