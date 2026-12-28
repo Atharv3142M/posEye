@@ -66,7 +66,7 @@ async function launch() {
   // 90 s for it to settle. Before this bound, a runner without Docker held the run for the whole
   // 300 s while the app worked through its own Docker start attempts.
   const status = await (async () => {
-    const end = Date.now() + 90000;
+    const end = Date.now() + 20000;
     let s = null;
     while (Date.now() < end) {
       try {
