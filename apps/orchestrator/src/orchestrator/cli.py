@@ -33,7 +33,7 @@ import time
 from pathlib import Path
 from typing import Any, Sequence, TextIO
 
-from orchestrator import projects_lock
+from orchestrator import disk_estimate, projects_lock
 
 EXIT_READY = 0
 EXIT_NOT_READY = 1
@@ -138,6 +138,13 @@ def cmd_run(args: argparse.Namespace, out: TextIO, err: TextIO) -> int:
     reason = _preflight(projects_dir)
     if reason:
         print(f"refused: {reason}. Free space or memory, then try again.", file=err)
+        return EXIT_REFUSED
+
+    disk_problem, disk_warning = disk_estimate.check_project_disk(video, args.fps, projects_dir)
+    if disk_warning:
+        print(f"warning: {disk_warning}", file=err)
+    if disk_problem:
+        print(f"refused: {disk_problem}", file=err)
         return EXIT_REFUSED
 
     try:

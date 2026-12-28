@@ -57,7 +57,7 @@ from orchestrator.jobs import GcpSubmissionConflict, JobStore, ResumeConflict, e
 
 from orchestrator.manifest import ManifestError, compare
 
-from orchestrator import projects_lock, quality
+from orchestrator import disk_estimate, projects_lock, quality
 from orchestrator.presets import detect_preset
 
 from orchestrator.system import jobs_root, system_diagnostics_report, system_status
@@ -998,6 +998,11 @@ def _start_job(body: CreateJob, reproduces: dict | None = None) -> JobOut:
 
 
     _require_free_space()
+    disk_problem, disk_warning = disk_estimate.check_project_disk(video, body.fps if body.fps and body.fps > 0 else 3.0, JOBS_ROOT)
+    if disk_problem:
+        raise HTTPException(507, disk_problem)
+    if disk_warning:
+        _app_log("WARNING", disk_warning)
 
     if body.captureStart and body.captureEnd:
 
