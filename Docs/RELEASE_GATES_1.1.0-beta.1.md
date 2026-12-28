@@ -1,6 +1,6 @@
 # Release gates: 1.1.0-beta.1
 
-Checked 2026-12-28 on main at 7fe1989 (plus the docs PR that adds this file). Nothing is tagged, built for release or published. Publishing is the owner's decision.
+Rehearsal checked 2026-12-28 on main at 1f3bc26. The first checks ran on 7fe1989. Nothing is tagged or built for release. Nothing is tagged, built for release or published. Publishing is the owner's decision.
 
 Section numbers refer to the engineering mandate, section 10 (1.0.1, 1.1.0-beta.N, 1.1.0-rc.N).
 
@@ -11,12 +11,12 @@ A beta may be published when package and test checks pass and known gaps are dis
 | Gate | State | Evidence |
 | --- | --- | --- |
 | Version strings agree | **Pass** | `apps/orchestrator/tests/test_release_versions.py` checks package-lock, pyproject, `ORCHESTRATOR_VERSION`, `posEye.iss` and the version resource. Run on 7fe1989: passes. |
-| Python tests | **Pass** | `pytest apps/pipeline apps/orchestrator`: 555 passed, 1 skipped, 34 s, Linux, Python 3.13 (7fe1989). |
-| Desktop tests and build | **Not run here** | `npm test` and `npm run build` in `apps/desktop` need Windows CI. To be confirmed on the release PR. |
-| Real engine, CPU, current main | **Pass, source run** | `scripts/benchmark/reconstruct.py`, first 20 s of Path5 (zenodo 17990832), `--preset fast`, NodeODM `3.6.2` (digest `sha256:fcd99eb23d8db194a7d1dc95f029f518283b3d6be32dd64422395f4e7af56720`). 61 sampled, 13 duplicates, 48 kept, 48 aligned, 1 component, engine exit 0, engine time 238 s, engine peak 3.83 GB, GPS RMSE 0.71 m, max 1.95 m. Linux, 4 cores, 15 GB. Not the packaged app. |
+| Python tests | **Pass** | `pytest apps/pipeline apps/orchestrator` on 1f3bc26: 606 passed, 1 skipped, 39 s, Linux, Python 3.13. |
+| Desktop tests and build | **Pass, Linux** | `npm test` as a non-root user under xvfb on 1f3bc26: 156 passed, 2 skipped, 0 failed. `npm run build` passes. Windows CI covers the packaged build. |
+| Real engine, CPU, current main | **Pass, source run (1f3bc26 rehearsal)** | Orchestrator API on 1f3bc26, NodeODM 3.6.2, 20 s Path5 at Fast, submitted through the API: ready, 48 kept and placed. Quality report, map, assets and cloud endpoints answer. Measurement is withheld because the camera heights warn (1.19 m spread). The height retry produced a linked project with spread 0.10 m; the comparison endpoint answers and reports the engine options as different. The earlier run on 7fe1989 is below. | `scripts/benchmark/reconstruct.py`, first 20 s of Path5 (zenodo 17990832), `--preset fast`, NodeODM `3.6.2` (digest `sha256:fcd99eb23d8db194a7d1dc95f029f518283b3d6be32dd64422395f4e7af56720`). 61 sampled, 13 duplicates, 48 kept, 48 aligned, 1 component, engine exit 0, engine time 238 s, engine peak 3.83 GB, GPS RMSE 0.71 m, max 1.95 m. Linux, 4 cores, 15 GB. Not the packaged app. |
 | Packaged app installs, runs and removes | **Not run** | CI installs and smoke-tests the installer (`smoke-installed.cjs`). Needs the release build. |
 | Clean Windows 11 install | **Not done** | Issue 13. Waived for 1.0.0 by the owner; still open for 1.1. |
-| Upgrade from 1.0.0 | **Partly** | Regression test: a project saved by v1.0.0 opens, lists, serves its model and records its manifest as made by an earlier version (commit 5c9b5c2). A packaged install-over-1.0.0 test with a saved project is **not run**. |
+| Upgrade from 1.0.0 | **Partly, extended** | On 1f3bc26 the project made by the v1.0.0 source opens as ready and serves its model (9.5 MB). The packaged install-over-1.0.0 test is in CI (`smoke-upgrade.cjs`). A packaged run with a real saved project on a clean PC is **not run**. | Regression test: a project saved by v1.0.0 opens, lists, serves its model and records its manifest as made by an earlier version (commit 5c9b5c2). A packaged install-over-1.0.0 test with a saved project is **not run**. |
 | Open 1.0.0 projects | **Pass, test** | Same regression test. Finished 1.0.0-era projects open and export. |
 | Offline and retry | **Partly** | Docker lifecycle matrix (`f3d4a50`, PR 56, 63) with real local Docker where it answered; mocked where it only drove the state machine. Clean-PC run missing (issue 13). |
 | Resume and queue with the real engine in the packaged app | **Not done** | Stand-in engine in CI (`smoke-resume.cjs`). Real-engine run on a Windows Docker host still needed. |
@@ -25,7 +25,7 @@ A beta may be published when package and test checks pass and known gaps are dis
 | No new P0 or P1 regression | **Open** | Desktop UI audit and polish merged (PR 60, 87, 90). No unresolved P0 is known. |
 | Docs reliable | **Fixed here** | `SECURITY.md` supported-version table and `installer/README.md` artifact name corrected in this PR. |
 
-**Result: the beta can be published when the owner approves and the release build records checksums and the FFmpeg source link. Clean-PC and packaged real-engine tests are not done, and the beta must say so.**
+**Result (rehearsal on 1f3bc26): all suites pass and the real-engine path works end to end. The beta can be published when the owner approves and the release build records checksums and the FFmpeg source link. Clean-PC and packaged real-engine tests are not done, and the beta must say so.**
 
 ## 2. Known limitations (disclosed in the release notes)
 
@@ -71,3 +71,13 @@ Backport work is not started. It is the next task if the owner approves the 1.0.
 3. Record `SHA256SUMS.txt`, installer size and the source commit in the release notes.
 4. Tag `v1.1.0-beta.1` on that commit. Publish as a pre-release. Do not mark it "latest".
 5. Cloud sessions cannot create releases. Publish from the owner's PC.
+
+## 6. Rehearsal log, 1f3bc26
+
+- Python: 606 passed, 1 skipped.
+- Desktop: `npm test` 156 passed, 2 skipped, 0 failed, as a non-root user under xvfb; `npm run build` passes.
+- Real engine, video to finished project: one API job on 20 s of Path5 at Fast. Result: 61 sampled, 13 rejected for little movement, 48 kept, 48 placed by the engine, 299 s processing.
+- Heights: camera heights differ from GPS by 1.19 m (spread), so the app warns and withholds the measurement. The retry (GPS accuracy 1) gives 0.10 m spread, and it is a linked project; the original is kept.
+- Comparison endpoint for the two projects answers. It reports the engine options as different, so the two runs are not repeats.
+- The v1.0.0 project opens and serves its model on 1f3bc26.
+- Not done in the rehearsal: the packaged app, the desktop UI clicks, and the clean Windows 11 run. The FFmpeg switch is still open; after it, repeat the FFmpeg-related checks and the final installer.
