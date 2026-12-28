@@ -16,6 +16,9 @@ Patch to 1.0.0. See [release notes](Docs/RELEASE_NOTES_v1.0.1.md).
 ### Fixed
 - A cut-off engine download is no longer kept under its final name.
 - A coordinate written in exponent form (such as `1e308`) is no longer read as its prefix.
+- FFmpeg's error output no longer goes to a pipe nobody reads during extraction, which could stop extraction partway through.
+- Clearing an output folder now removes only posEye's own `raw` and `frames` folders, not everything in it.
+- A JPEG whose existing EXIF block cannot be read is no longer overwritten with a blank one; it is left unchanged and a warning is logged.
 
 ### Added
 - Source offer for the GPLv3 FFmpeg build, with the 9.1 source archive and its hash. Other library sources are still being collected.
