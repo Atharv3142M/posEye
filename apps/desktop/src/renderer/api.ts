@@ -152,6 +152,7 @@ declare global {
       envSync:      () => { apiBase: string; apiToken?: string; isPackaged: boolean; version?: string } | null;
       saveAsset?:   (opts: { jobId: string; asset: string; defaultFilename?: string }) => Promise<{ ok: boolean; path?: string; canceled?: boolean; error?: string }>;
       pathForFile:  (file: File) => string;
+      grantImports?: (paths: string[]) => Promise<{ ok: boolean; error?: string }>;
       // Shell
       openExternal: (url: string) => Promise<void>;
       // Backend control
