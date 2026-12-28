@@ -12,7 +12,7 @@ for gps in gps0 gps15; do
         extra=()
         [ "$setting" = gps1 ] && extra=(--gps-accuracy 1)
         "$here/run_engine.sh" "$data" "$root/runs/$name" "${extra[@]}" > "$root/runs/$name.out" 2>&1
-        python3 "$here/synthetic_flights.py" score "$data" "$root/runs/$name/odm/code/opensfm/reconstruction.json" \
+        python3 "$here/synthetic_flights.py" score "$data" "$root/runs/$name/odm/code/opensfm/reconstruction.json" "$root/runs/$name/odm/code/opensfm/reconstruction.topocentric.json" \
           --out-json "$root/runs/$name/score.json" >> "$root/runs/$name.out" 2>&1 || echo "score failed" >> "$root/runs/$name.out"
         echo "$name done $(date +%H:%M:%S)" >> "$root/matrix.log"
       done

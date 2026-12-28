@@ -73,26 +73,32 @@ What this supports and what it doesn't:
 
 ## Synthetic flights with known camera positions
 
-`synthetic_flights.py` renders nadir images of a textured terrain (flat, or mixed relief) along a 30-frame straight line, with EXIF GPS from the true pose plus controlled noise. These are rendered images, not real footage. `run_matrix.sh` runs the pinned engine on each set, twice per setting, and `score` aligns the solved camera centres to the true ones with one similarity transform.
+`synthetic_flights.py` renders nadir images of a textured terrain (flat, or mixed relief) along a 30-frame straight line, with EXIF GPS from the true pose plus controlled noise. These are rendered images, not real footage. `run_matrix.sh` runs the pinned engine on each set, twice per setting, and scores each run two ways:
 
-Results (`summarise_matrix.py`, 16 engine runs: 2 terrains x 2 GPS noise levels (0 and 1.5 m) x 2 settings (defaults and `gps-accuracy 1`) x 2 repeats):
+- **Unaligned** (the main result): the engine's own topocentric frame (east, north, up from its reference point) against the true positions. It reports offset, RMSE, vertical tilt (mm per m along the track) and scale.
+- **Aligned** (shape only): one similarity transform fitted to the true positions. It hides offset, tilt and scale, so it is reported only as a check on the path shape.
 
-| Terrain | GPS noise | Settings | True RMSE 3D (m) | True RMSE Z (m) |
-| --- | --- | --- | --- | --- |
-| flat | 0 | defaults | 0.001 | 0.000 |
-| flat | 0 | gps-accuracy 1 | 0.001 | 0.000 |
-| flat | 1.5 | defaults | 0.004 | 0.000 to 0.001 |
-| flat | 1.5 | gps-accuracy 1 | 0.119 | 0.049 |
-| mixed | 0 | defaults | 0.029 to 0.031 | 0.027 to 0.029 |
-| mixed | 0 | gps-accuracy 1 | 0.021 to 0.022 | 0.020 to 0.021 |
-| mixed | 1.5 | defaults | 0.028 to 0.030 | 0.026 |
-| mixed | 1.5 | gps-accuracy 1 | 0.098 | 0.066 |
+Results (16 engine runs: 2 terrains x 2 GPS noise levels (0 and 1.5 m) x 2 settings (defaults and `gps-accuracy 1`) x 2 repeats). Values are the two repeats, which agree closely:
 
-What this supports, with the run count behind each line:
+| Terrain | GPS noise | Settings | Offset, mean (m) | Unaligned RMSE 3D (m) | Vertical tilt (mm/m) | Scale |
+| --- | --- | --- | --- | --- | --- | --- |
+| flat | 0 | defaults | ~0.002 | 0.003 to 0.007 | 0.03 to 0.05 | 1.000 |
+| flat | 0 | gps-accuracy 1 | ~0.001 | 0.002 | 0 | 1.000 |
+| flat | 1.5 | defaults | (0.17, 0.28, 0.14) | 0.58 | 0.28 to 0.29 | 0.992 |
+| flat | 1.5 | gps-accuracy 1 | (0.17, 0.28, 0.14) | 0.60 | 2.10 | 0.991 |
+| mixed | 0 | defaults | ~0.002 | 0.033 to 0.056 | -0.19 to 0.04 | 1.000 |
+| mixed | 0 | gps-accuracy 1 | ~0.001 | 0.021 to 0.023 | 0 | 1.000 |
+| mixed | 1.5 | defaults | (0.16, 0.28, 0.14) | 0.60 to 0.61 | 3.3 to 3.4 | 0.991 |
+| mixed | 1.5 | gps-accuracy 1 | (0.17, 0.28, 0.14) | 0.61 | 3.4 | 0.991 |
 
-- Under noisy GPS (1.5 m), `gps-accuracy 1` gave larger true height error than the default in both terrains (2 runs each). The default is kept.
-- Repeats of each setting agreed within about 1 mm. The engine was repeatable on these images, unlike real flights.
-- The default scale was off by 0.6% (1.0065) with noisy GPS and 0.2% (0.998) with clean GPS, in every run.
-- No run here reproduced the real-footage bad mode, where the solved heights were off by about 1.7 m. Synthetic textures are too easy, so this study does not show that the real fault is absent.
+What this supports, with run counts:
+
+- With 1.5 m GPS noise, both settings solve about 0.3 m away from the true positions, with a 0.6 m 3D error, and a scale 0.9% low, in every run (8 runs). The offset is the same for both settings, so `gps-accuracy 1` does not remove it.
+- The aligned shape error was 3 to 12 cm in the same runs, which is why an aligned check alone would have looked good. The 1.5 m noisy `gps-accuracy 1` runs show a 10 to 12 cm shape error, against 3 to 4 cm for defaults (4 runs).
+- With clean GPS, both settings are within about 2 cm of truth in every run (8 runs). `gps-accuracy 1` was slightly better on mixed terrain (2 cm against 3 to 6 cm, 2 runs each).
+- Repeats agreed within about 1 mm, so the engine was repeatable on these images. Real flights were not.
+- No run here reproduced the bad mode seen on real footage (solved heights off by about 1.7 m). The synthetic textures are too easy, so this study does not show that the real fault is absent.
 
 Synthetic results do not change the default. They can only justify a change after real footage agrees.
+
+An earlier version of this study had a conversion error in the GPS coordinates: it used 110,574 m per degree of latitude where the correct value at this latitude is about 111,412 m. That made the scenes about 0.75% out of scale. The runs were redone after the fix, and the old runs are not used.

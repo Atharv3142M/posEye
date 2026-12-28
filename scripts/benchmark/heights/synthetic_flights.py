@@ -24,6 +24,10 @@ import numpy as np
 from PIL import Image, ExifTags
 
 LAT0, LON0 = 51.5, -4.1        # origin of the synthetic site (only sets the GPS numbers)
+_A, _E2 = 6378137.0, 0.00669437999014
+_S = math.sin(math.radians(LAT0)) ** 2
+M_PER_DEG_LAT = math.radians(1) * _A * (1 - _E2) / (1 - _E2 * _S) ** 1.5    # meridian radius
+M_PER_DEG_LON = math.radians(1) * _A * math.cos(math.radians(LAT0)) / math.sqrt(1 - _E2 * _S)
 ABS_BASE = 150.0               # absolute altitude of world z = 0, as in the Path5 flight
 WORLD_M = 200.0                # side of the square site, metres
 W, H, F = 960, 720, 800.0      # image size and focal length, pixels
@@ -117,8 +121,8 @@ def make(args):
         gx, gy, gz = x + noise[0], y + noise[1], z_true + noise[2]
         name = f"img_{i:03d}.jpg"
         gray = render(tex, args.terrain, (x, y, z_true))
-        lat = LAT0 + gy / 110574.0
-        lon = LON0 + gx / (111320.0 * math.cos(math.radians(LAT0)))
+        lat = LAT0 + gy / M_PER_DEG_LAT
+        lon = LON0 + gx / M_PER_DEG_LON
         write_jpeg(out / "images" / name, gray, lat, lon, ABS_BASE + gz)
         truth["frames"].append({"image": name, "true": [x, y, z_true], "given": [gx, gy, gz]})
     (out / "truth.json").write_text(json.dumps(truth, indent=2) + "\n")
@@ -138,12 +142,15 @@ def similarity(src, dst):
     return scale, rot, shift
 
 
+def topo_centre(shot):
+    r = cv2.Rodrigues(np.array(shot["rotation"], float))[0]
+    return -r.T @ np.array(shot["translation"], float)
+
+
 def camera_centres(recon):
-    import cv2 as _cv2
     out = {}
     for name, shot in recon["shots"].items():
-        r = _cv2.Rodrigues(np.array(shot["rotation"], float))[0]
-        out[name] = -r.T @ np.array(shot["translation"], float)
+        out[name] = topo_centre(shot)
     return out
 
 
@@ -154,9 +161,25 @@ def score(args):
     rows = [f for f in truth["frames"] if f["image"] in solved]
     if len(rows) < 4:
         raise SystemExit(f"only {len(rows)} truth cameras were solved")
-    src = np.array([solved[f["image"]] for f in rows])
-    dst = np.array([f["true"] for f in rows])
     given = np.array([f["given"] for f in rows])
+    dst = np.array([f["true"] for f in rows])
+    # Unaligned: the engine's own topocentric frame (ENU metres from its reference point).
+    topo = json.loads(args.topo.read_text())[0]
+    ref = topo["reference_lla"]
+    ref_x = (ref["longitude"] - LON0) * M_PER_DEG_LON
+    ref_y = (ref["latitude"] - LAT0) * M_PER_DEG_LAT
+    # Truth in the same ENU frame: east, north from the reference point; up = absolute altitude
+    # (the reference altitude is 0 m, so up = ABS_BASE + world z).
+    truth_enu = np.column_stack([dst[:, 0] - ref_x, dst[:, 1] - ref_y, ABS_BASE + dst[:, 2]])
+    solved_enu = np.array([topo_centre(topo["shots"][f["image"]]) for f in rows])
+    off = solved_enu - truth_enu
+    spread_t = truth_enu - truth_enu.mean(0)
+    spread_s = solved_enu - solved_enu.mean(0)
+    unaligned_scale = float((spread_s * spread_t).sum() / (spread_t * spread_t).sum())
+    zx = truth_enu[:, 0] - truth_enu[:, 0].mean()
+    tilt_z = float((zx * (off[:, 2] - off[:, 2].mean())).sum() / (zx * zx).sum())
+    # Aligned: one similarity transform, which measures shape only.
+    src = np.array([solved[f["image"]] for f in rows])
     scale, rot, shift = similarity(src, dst)
     aligned = (scale * (rot @ src.T)).T + shift
     err = aligned - dst
@@ -168,6 +191,14 @@ def score(args):
     result = {
         "solvedCameras": len(rows), "frames": len(truth["frames"]),
         "terrain": truth["terrain"], "gpsNoiseM": truth["gpsNoiseM"],
+        "unaligned": {
+            "offsetMeanM": [round(float(v), 4) for v in off.mean(0)],
+            "rmse3dM": round(float(np.sqrt((off ** 2).sum(1).mean())), 4),
+            "rmseZM": round(float(np.sqrt((off[:, 2] ** 2).mean())), 4),
+            "tiltZMmPerM": round(tilt_z * 1000, 2),
+            "scale": round(unaligned_scale, 6),
+        },
+        "aligned": {"scale": round(scale, 6)},
         "scale": round(scale, 6),
         "rmse3dM": round(float(np.sqrt((err ** 2).sum(1).mean())), 3),
         "rmseZM": round(float(np.sqrt((err[:, 2] ** 2).mean())), 3),
@@ -192,6 +223,7 @@ def main():
     s = sub.add_parser("score")
     s.add_argument("out", type=Path)
     s.add_argument("recon", type=Path, help="opensfm reconstruction.json")
+    s.add_argument("topo", type=Path, help="opensfm reconstruction.topocentric.json")
     s.add_argument("--out-json", type=Path, required=True)
     a = ap.parse_args()
     a.out = a.out.resolve()
@@ -199,6 +231,7 @@ def main():
         make(a)
     else:
         a.recon = a.recon.resolve()
+        a.topo = a.topo.resolve()
         score(a)
 
 
