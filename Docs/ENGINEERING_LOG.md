@@ -79,3 +79,23 @@ This is the single living log for engineering work. Add an entry for each milest
 | 0.1.9 and older | v0.1.0 to v0.1.9 | yes | Windows 10/11 x64 | Per release notes and artifact audits | per `RELEASE_ARTIFACT_AUDIT_v0.1.N.md` | Published as pre-release. Old notes overstated some features; see the release notes. |
 
 Supported hardware: Windows 11 x64 with Docker Desktop and WSL2. Windows 10 and GPU-only processing are not supported claims. GPU runs are not separately qualified.
+
+---
+
+## 2026-12-28, section 3 pass 2 (docs index, dead code, contact, license metadata)
+
+- **Source SHA at start:** `15e1b95` (main after PR #55).
+- **Changes:**
+  - Removed `extract_frames_simple` from `apps/pipeline/src/pipeline/ffmpeg_wrapper.py`. A repository-wide search finds no caller, test or script that uses it. `get_ffmpeg_path` stays, because one test uses it.
+  - `CODE_OF_CONDUCT.md`: replaced `conduct@poseye.local`, a non-functional address, with the GitHub private reporting route. This is the route the mandate asks for. The owner should confirm it.
+  - Added `license = "GPL-3.0-only"` to both Python `pyproject.toml` files, matching the root LICENSE and `apps/desktop/package.json`.
+  - Added `Docs/README.md` as the canonical documentation index. Pages are grouped by audience and labelled current or historical.
+- **Deliberately not done:** moving or merging the release notes, artifact audits and checksum files. GitHub release pages link to them by path, and moving them would break those links. The dated planning pages are labelled rather than merged.
+- **Checks:** relative links, 124 in 64 files, 0 broken. Python tests after the changes: 435 passed, 1 skipped, exit 0. The desktop checks were not re-run because no desktop file changed.
+- **Dead-code review:** `tagdraft.py` and the `dt-extract` entry point (`pipeline.cli`) are used, so they stay. Desktop TypeScript: the only file with no importer is `vite-env.d.ts`, a type declaration.
+- **Standalone scripts with no reference anywhere in the repository:** `scripts/inspect_glb.py`, `scripts/inspect_srt.py`, `scripts/benchmark/volume_check.py`, `scripts/smoke-nodeodm.ps1`, `scripts/test_draco.cjs`, `scripts/test_load_glb.cjs`. These may be manual tools. They are not removed. Owner decision needed.
+- **Stale workflows:** only `.github/workflows/ci.yml` exists. It runs on the Windows lane and references scripts that exist.
+- **Templates and contribution docs:** issue templates, PR template and the security advisory link are present and current. The fast test lane in `CONTRIBUTING.md` was run: `node --test apps/desktop/tests/docker_startup.test.cjs`, 3 pass.
+- **Ignored and tracked files:** `.gitignore` now explicitly allows the two history fixtures. No secret pattern found. Binary fixtures are listed in the inventory.
+- **License notices:** `THIRD_PARTY_NOTICES.md` covers FFmpeg (GPL build, source commit), ODM and NodeODM (AGPL, downloaded separately), Electron, Three.js, Python packages and Rasterio. Not verified against upstream license files in this pass.
+- **Not done in section 3:** dependency versions and advisories (owned by the "Secure dependencies and builds" thread). Lint (no command exists). Clean-clone build on Windows.
