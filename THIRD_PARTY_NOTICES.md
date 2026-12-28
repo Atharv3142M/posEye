@@ -12,6 +12,7 @@ posEye incorporates, bundles, or interfaces with several open-source and third-p
 - **Origin / Source:** Compiled from official sources via [gyan.dev](https://www.gyan.dev/ffmpeg/builds/) / [FFmpeg Project](https://ffmpeg.org).
 - **Notice:** FFmpeg is a trademark of Fabrice Bellard, originator of the FFmpeg project. Source code and compilation scripts for the distributed build are available at the links below.
 - **Exact build:** [`ffmpeg-9.1-essentials_build.zip`](https://www.gyan.dev/ffmpeg/builds/packages/ffmpeg-9.1-essentials_build.zip), `ffmpeg.exe` SHA-256 `ED8F66CB877087A96F5BBB40A2944F0E764F2AD8870D5CB647360D912E62BC07`. Its source is [FFmpeg commit 74e4393595](https://github.com/FFmpeg/FFmpeg/commit/74e4393595); the build's own README lists its configuration and libraries.
+- **FFmpeg 9.1 source archive:** [`ffmpeg-9.1.tar.xz`](https://ffmpeg.org/releases/ffmpeg-9.1.tar.xz) (SHA-256 `1A4D394AE63D190A526CD052EB4415C156B5C5E2DF37EFAB41A7DE0B8FDE2433`), with its [signature](https://ffmpeg.org/releases/ffmpeg-9.1.tar.xz.asc) checked against the FFmpeg release key `FCF986EA15E6E293A5644F10B4322F04D67658D8`.
 - **Licence text, build configuration and source offer:** packaged as `resources/ffmpeg-notices/` (`README.txt`, `COPYING.GPLv3`, `ffmpeg-buildconf.txt`). See `third_party/ffmpeg-notices/README.txt`.
 - **When the build changes:** update this entry together with `FFMPEG_VERSION` and `FFMPEG_SHA256` in `.github/workflows/ci.yml`.
 

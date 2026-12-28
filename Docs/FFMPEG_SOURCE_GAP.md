@@ -21,15 +21,16 @@ From the CI log of PR 76 (`ffmpeg -version`, `-buildconf`, `-L` on the shipped `
 CI step "Verify FFmpeg notices and source offer are packaged" fails the job if any of these is missing,
 if the build configuration is not `--enable-gpl --enable-version3`, or if the notice does not name the pinned SHA-256.
 
-## Source archive
+## Source archive (verified 2026-12-28)
 
-`scripts/fetch-ffmpeg-source.ps1` downloads the FFmpeg 9.1 source archive and checks its SHA-256. It needs
-`FFMPEG_SOURCE_URL` and `FFMPEG_SOURCE_SHA256`, taken from the official FFmpeg release. **Neither is known
-yet.** This environment cannot reach ffmpeg.org or gyan.dev, so the URL and hash can't be confirmed here.
-The GitHub-hosted runner probably can reach them, but the values must still be checked against the
-official release before they are pinned.
+- Archive: `https://ffmpeg.org/releases/ffmpeg-9.1.tar.xz`, SHA-256 `1A4D394AE63D190A526CD052EB4415C156B5C5E2DF37EFAB41A7DE0B8FDE2433`, 12,557,532 bytes.
+- Signature: `https://ffmpeg.org/releases/ffmpeg-9.1.tar.xz.asc` verifies ("Good signature") against the FFmpeg release signing key `FCF986EA15E6E293A5644F10B4322F04D67658D8`, the fingerprint published on `https://ffmpeg.org/download.html`.
+- The archive's own `RELEASE` file says `9.1`.
+- `scripts/fetch-ffmpeg-source.ps1` checks the hash and the signature, and pins both. The desktop CI job runs it and uploads the archive and its signature as artifacts.
 
-Until the archive is attached, the release is not compliant with the GPL source requirement for FFmpeg.
+Binary check: the gyan.dev package `ffmpeg-9.1-essentials_build.zip` (SHA-256 `b9bbbb3a…d658fd`, matching its published `.sha256`) contains `bin/ffmpeg.exe` with SHA-256 `ED8F66CB…62BC07`, the pinned binary. Its own readme (`third_party/ffmpeg-notices/gyan-build-README.txt`) says the source is commit `74e4393595`.
+
+Open: the commit `74e4393595` could not be checked against the tarball, because GitHub's FFmpeg repository is refused to this session (HTTP 403). The tarball is the signed 9.1 release, which the build names. Whether gyan.dev applies patches on top of it is not known from here.
 
 ## Libraries whose source counts
 
@@ -52,20 +53,22 @@ Not verified here: each library's own licence text and whether its source is in 
   licence text, the build configuration, or a source archive.
 - The v1.0.0 release notes (GitHub release `v1.0.0`) do not link FFmpeg source or the licence.
 
-Fix for v1.0.0 (not applied: it changes a published release, so Atharv decides). Add to the release notes:
+Fix for v1.0.0 (not applied: it changes a published release, so Atharv decides). The archive and its hash are verified above. Add to the release notes:
 
-> **FFmpeg (bundled `ffmpeg.exe`):** FFmpeg 9.1, gyan.dev essentials build, SHA-256
+> **FFmpeg (bundled `ffmpeg.exe`):** FFmpeg 9.1, gyan.dev essentials build
+> (https://www.gyan.dev/ffmpeg/builds/packages/ffmpeg-9.1-essentials_build.zip), `ffmpeg.exe` SHA-256
 > `ED8F66CB877087A96F5BBB40A2944F0E764F2AD8870D5CB647360D912E62BC07`. It is licensed under the GNU GPL
-> version 3 or later. Source: https://github.com/FFmpeg/FFmpeg/commit/74e4393595 and the FFmpeg 9.1 source
-> archive attached to this release, with SHA-256 `<to be set from the official release>`. The posEye
+> version 3 or later. Its source: the FFmpeg 9.1 release source archive attached to this release
+> (`ffmpeg-9.1.tar.xz`, SHA-256 `1A4D394AE63D190A526CD052EB4415C156B5C5E2DF37EFAB41A7DE0B8FDE2433`,
+> signed by the FFmpeg release key), also at https://ffmpeg.org/releases/ffmpeg-9.1.tar.xz. The posEye
 > licence (GPLv3) is in LICENSE.txt in the installer.
 
-And attach the FFmpeg 9.1 source archive to the `v1.0.0` release, with the hash above. Both need the
-official archive's URL and hash first.
+And attach `ffmpeg-9.1.tar.xz` (and its `.asc`) to the `v1.0.0` release. Its hash is above and can be
+checked against the official archive.
 
 ## Still missing
 
-1. The official FFmpeg 9.1 source archive URL and SHA-256 (needs a reachable source, or Atharv's copy).
-2. Licence text and source for each library listed above, confirmed from their sources.
+1. Confirming that commit `74e4393595` matches the 9.1 tarball, and that gyan.dev applies no patches. Needs GitHub's FFmpeg repository, which this session cannot reach.
+2. Licence text and source for each library listed above. The versions are in `LIBRARY_VERSIONS.txt`, from the build's own readme; the licences still need confirming from each library's source.
 3. An in-app licence view. The renderer has none; a Licences page belongs to the desktop UI work, so it is not added here.
-4. Unpacking the two CI installers to find what differs: the run artifacts download from a blob host this session cannot reach.
+4. The installer wrapper difference between two builds of one commit: CI logs the unpacked-file comparison (`sbom/repeat-build-diff.txt`), which showed no differing files. The NSIS wrapper is not compared yet.

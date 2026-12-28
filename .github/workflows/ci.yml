@@ -279,6 +279,10 @@ jobs:
       - name: Install, run and uninstall the built installer
         run: node scripts/smoke-installed.cjs "${{ steps.verify_installer.outputs.installer_path }}"
 
+      - name: Fetch and verify the FFmpeg 9.1 source archive
+        working-directory: apps/desktop
+        run: powershell -ExecutionPolicy Bypass -File ../../scripts/fetch-ffmpeg-source.ps1 -Destination release
+
       - name: Generate Python SBOM from hash-pinned lock
         run: |
           New-Item -ItemType Directory -Force -Path sbom | Out-Null
@@ -299,4 +303,6 @@ jobs:
             sbom/repeat-build.txt
             sbom/repeat-build-diff.txt
             sbom/ffmpeg-source-probe.txt
+            apps/desktop/release/ffmpeg-9.1.tar.xz
+            apps/desktop/release/ffmpeg-9.1.tar.xz.asc
           if-no-files-found: error
