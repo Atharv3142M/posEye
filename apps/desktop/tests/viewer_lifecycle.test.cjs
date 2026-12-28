@@ -314,6 +314,7 @@ test("ThreeViewer - changing inline callbacks and modelTransform does not re-tri
     setSize() {}
     compile() {}
     render() {}
+    forceContextLoss() {}
     dispose() {
       rendererDisposed += 1;
     }

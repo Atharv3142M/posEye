@@ -356,6 +356,17 @@ Supported hardware: Windows 11 x64 with Docker Desktop and WSL2. Windows 10 and 
 
 ---
 
+## 2026-12-28, section 5 pass 7 (remaining list: running notice, heading, WebGL release)
+
+- **Running projects in the Viewer and Compare headers:** the running and queued projects check moved to `hooks/useRunningJobs.ts`, shared by the sidebar and the two screens that have no sidebar. The header shows one short notice, "Live check: Reconstruct 57%" for one running project or "N projects running" for more, and links to its Processing page. Checked in Electron with a real running job from the stand-in engine (`scripts/smoke-resume.cjs`), 1280 px: `section5-final-viewer-running-1280.png`, `section5-final-compare-running-1280.png`.
+- **Heading:** the viewer project name is now an `h1` (it was a `strong`), styled to look the same. The page had no heading before.
+- **3D memory:** leaving the 3D view now calls `forceContextLoss()` after `renderer.dispose()`, so the WebGL context is freed at once. Browsers allow only a few contexts per page. The lifecycle test mock gained the method; no assertion changed.
+- **Checked, fine as is:** empty state on the projects page (has a New project button); WebGL failure falls back to a message with "Try again" and export still offered; reduced motion is honoured in `globals.css` and `components.css`; focus rings use `:focus-visible` in `globals.css`.
+- **Not measured:** colour contrast was reviewed from token values, not with a contrast tool. Focus order across the viewer toolbar at 1280 px was not checked key by key.
+- **Checks:** `tsc --noEmit` exit 0, `vite build` exit 0, desktop tests 140 pass, 1 fails (Draco, root only).
+
+---
+
 ## 2026-12-28, section 5 pass 6 (Compare uses one colour range by default)
 
 - **Change:** Compare draws the Earlier and Later surfaces with one shared height range by default, so one colour means one height on both sides. A checkbox, "Same colour range on both sides", turns it off to show each project's own range. The legends show the range in use.
