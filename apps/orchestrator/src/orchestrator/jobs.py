@@ -392,6 +392,7 @@ class JobStore:
         capture_end: str | None = None,
         pause_for_gcp: bool = False,
         reproduces: dict[str, Any] | None = None,
+        capture_check: dict[str, Any] | None = None,
     ) -> Job:
         job_id = uuid.uuid4().hex[:12]
         job = Job(
@@ -416,7 +417,8 @@ class JobStore:
             self.jobs[job_id] = job
         job.stage_history.append({"stage": "queued", "at": job.created_at})
         self._emit(job, "queued", 0, "Queued")
-        self._record(job, recordedBy="run", settings=self._settings(job), software=self._software())
+        self._record(job, recordedBy="run", settings=self._settings(job), software=self._software(),
+                     **({"captureCheck": capture_check} if capture_check else {}))
         return job
 
     def _software(self) -> dict[str, Any]:

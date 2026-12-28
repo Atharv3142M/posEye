@@ -7,6 +7,7 @@ import CheckpointResult from "../components/CheckpointResult";
 import GcpAlignmentWarning from "../components/GcpAlignmentWarning";
 import ProfilePanel from "../components/ProfilePanel";
 import Measurements from "../components/Measurements";
+import ShareRecord from "../components/ShareRecord";
 import { FEWEST, formatArea, formatLength, type Drawing, type Kind, type Measurement } from "../utils/measure";
 import { INTERVALS, defaultInterval } from "../utils/profile";
 import MapView, { type MapLayers, type MapPicture } from "../components/MapView";
@@ -513,6 +514,12 @@ function ProjectViewer({ id }: { id: string }) {
             ))}
             <hr />
             <Button variant="ghost" disabled={!ready} onClick={saveView}>Current 3D view<span className="muted small">PNG</span></Button>
+            {job?.stage === "ready" && (
+              <>
+                <hr />
+                <ShareRecord jobId={id} name={name} />
+              </>
+            )}
           </div>
         </details>
       </header>
