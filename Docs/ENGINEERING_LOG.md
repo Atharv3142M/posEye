@@ -292,3 +292,16 @@ Supported hardware: Windows 11 x64 with Docker Desktop and WSL2. Windows 10 and 
 - **Change:** the map header adds the project's coordinate system and unit under the scale note (`EPSG:32652, m`). `crsLabel` is a pure helper with tests for an EPSG code, a named system without one, and an unnamed system.
 - **Checks:** `tsc --noEmit` exit 0, `vite build` exit 0, `node --test tests/crs_label.test.cjs` 2 of 2 pass. Screenshots at 1280 and 960 px, before (`geo-map`) and after (`geo-map-crs`).
 - **Not done:** the status bar still shows the coordinate readout without the CRS while hovering, and measurement validity is still described in the inspector only.
+
+---
+
+## 2026-12-28, section 5 pass 3 (measurement status and resizable inspector on the map)
+
+- **Source SHA at start:** `fed4644` (main after PR #61). Branch `claude/project-thread-t96u56-workspace`.
+- **Data:** the fixture project from `repeat-runs/run-a` (Path5, 14 s, EPSG:32652). It has no checkpoints, so the report must say so. The status below comes from the real `GET /jobs/{id}/quality` response.
+- **Change:**
+  - The map inspector shows Measurement status first: distance, area and volume, each in plain words (`Model units only`, `Withheld`, `Placed on Earth, not checked`, `Checked for this project`), with the report's first reason. The labels are taken from the report's own statuses (`apps/desktop/src/renderer/utils/eligibility.ts`). Unknown statuses are shown as unknown, not as a claim.
+  - The inspector width can be changed by dragging its edge or from the keyboard: arrows move it 16 px, Home and End go to the limits. The width is kept between sessions, between 240 and 520 px (`utils/inspector-width.ts`).
+- **Checks:** `tsc --noEmit` exit 0, `vite build` exit 0. Desktop tests: 125 pass, 1 fail. The failure is the Draco test, which needs a non-root run here. New tests `eligibility_status.test.cjs`: 4 of 4 pass.
+- **Real app:** map view at 1280 px shows the status block (`ws-after-1280.png`). A keyboard check in Electron: width 288, two ArrowLeft presses gave 320, End gave 240. Before picture: `geo-map-crs.png`.
+- **Not done:** the job panel, keyboard shortcuts beyond the handle, and the measurement status on the 3D view. The Processing and Compare screens are only checked for failed and cancelled jobs (readable), not for running or Compare.
