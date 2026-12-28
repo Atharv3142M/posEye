@@ -122,3 +122,19 @@ def test_the_quality_report_states_which_measurements_are_checked(odm, tmp_path)
     assert eligibility["schema"] == "poseye.measurement-eligibility"
     assert eligibility["overall"] == "georeferenced-unverified"
     assert eligibility["checkpointError"]["count"] == 3
+
+
+def test_the_evidence_page_carries_the_record_and_escapes_user_text(odm, tmp_path):
+    manifest = {
+        "frames": None, "outputs": [],
+        "captureCheck": {"confidence": "heuristic: measured on the frames sampled",
+                         "checks": [{"id": "blur", "label": "Sharpness <script>", "status": "warn", "detail": "Blurred & soft"}]},
+        "alignment": {"heightAgreement": {"status": "ok", "reason": "Heights agree.", "medianM": 0.1}},
+        "inputs": {"video": {"sha256": "ab" * 32, "bytes": 1234, "path": "/home/someone/secret/flight.mp4"}},
+    }
+    report = quality.build(_job(tmp_path, name="Field <b>1</b>"), manifest, None)
+    page = quality.render_html(report)
+    assert "Sharpness &lt;script&gt;" in page and "Blurred &amp; soft" in page and "<script>" not in page
+    assert "Measurement status" in page and "Heights agree." in page
+    assert "ab" * 32 in page and "/home/someone" not in page and "secret" not in page
+    assert report["inputs"] == {"video": {"sha256": "ab" * 32, "bytes": 1234}}
