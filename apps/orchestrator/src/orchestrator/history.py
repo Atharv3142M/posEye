@@ -291,6 +291,31 @@ def compare(before: Path, after: Path, threshold: float = THRESHOLD_M, show_unch
     return result
 
 
+def _summary(earlier: Path, later: Path, threshold: float, show_unchecked: bool) -> dict[str, Any]:
+    """One step of a series: the change between two projects, or why they cannot be compared."""
+    try:
+        found = compare(earlier, later, threshold, show_unchecked)
+    except HistoryError as exc:
+        return {"refused": str(exc)}
+    change = found["change"]
+    return {"refused": None, "overlapM2": found["overlapM2"], "cells": found["cells"], "missing": found["missing"],
+            "fillM3": change["fillM3"], "cutM3": change["cutM3"], "netM3": change["netM3"],
+            "volumes": change["volumes"], "withheldReason": change["withheldReason"]}
+
+
+def series(works: list[Path], threshold: float = THRESHOLD_M, show_unchecked: bool = False) -> dict[str, Any]:
+    """The change through several projects of one site, earliest first. Each project is compared with the one before it, and with the first.
+
+    A pair that cannot be compared is refused with its reason, and the other steps are still given. Nothing is saved.
+    """
+    if len(works) < 2:
+        raise HistoryError("A series needs at least two projects of one site.")
+    steps = [{"from": i - 1, "to": i, **_summary(works[i - 1], works[i], threshold, show_unchecked)} for i in range(1, len(works))]
+    since_first = [{"from": 0, "to": i, **_summary(works[0], works[i], threshold, show_unchecked)} for i in range(1, len(works))]
+    return {"schema": SCHEMA, "schemaVersion": SCHEMA_VERSION, "thresholdM": threshold, "projects": len(works),
+            "steps": steps, "sinceFirst": since_first}
+
+
 def change_raster(before: Path, after: Path, threshold: float = THRESHOLD_M, show_unchecked: bool = False) -> bytes:
     """A GeoTIFF of the change on the overlap, for GIS. Band 1 is the height change in metres (nodata where unknown). Band 2 is the class:
     0 unknown, 1 indeterminate, 2 raised, 3 lowered. Withheld like the volumes: raises HistoryError unless they may be shown."""
