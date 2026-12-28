@@ -122,3 +122,9 @@ export function outsideHeights(points: XY[], heights: Heights): boolean {
   if (areas.length === 0) return false;
   return points.some(([x, y]) => !areas.some((a) => x >= a.left && x <= a.right && y >= a.bottom && y <= a.top));
 }
+
+/** The project's coordinate system as one short label, shown on the map so its units and system stay visible. */
+export function crsLabel(crs: { name: string | null; epsg: number | null; unit: string }): string {
+  const system = crs.epsg ? `EPSG:${crs.epsg}` : crs.name || "unnamed system";
+  return `${system}, ${unitName(crs.unit)}`;
+}

@@ -243,3 +243,11 @@ Supported hardware: Windows 11 x64 with Docker Desktop and WSL2. Windows 10 and 
 - **Choices made here, not yet reviewed by the owner:** 30 checkpoints as the threshold for validation (ASPRS 2023, the same figure the quality report already uses); more than 10% of cameras beyond the drift limit counts as bent; coverage below 50% only limits volumes.
 - **Tests:** `apps/orchestrator/tests/test_eligibility.py` (11 cases) and one quality report case. Full Python suites: orchestrator and pipeline, 471 passed, 1 skipped, exit 0 (`python -m pytest apps/orchestrator/tests apps/pipeline/tests`).
 - **Not done:** the volume endpoint and the map do not yet refuse or label by this status; no residual outliers or checkpoint spatial spread; no HTML row. Slices A, C and E are not started in this pass.
+## 2026-12-28, section 5 pass 2 (project CRS in the map header)
+
+- **Source SHA at start:** `77a4096` (main). Branch `claude/project-thread-t96u56-crs`.
+- **Data:** a fixture project, not a new reconstruction. `repeat-runs/run-a` (Path5, first 14 s, EPSG:32652) linked into the app's job folder as orthophoto, DSM and DTM. The 3D model is a test box. The fixture is marked georeferenced so the Map tab opens.
+- **Audit:** the Map view works with real orthophoto data. The coordinate system was only in the inspector, under "Scale and position". On the map the header said only "Approximate scale from drone GPS", so the CRS and its unit were not visible while working.
+- **Change:** the map header adds the project's coordinate system and unit under the scale note (`EPSG:32652, m`). `crsLabel` is a pure helper with tests for an EPSG code, a named system without one, and an unnamed system.
+- **Checks:** `tsc --noEmit` exit 0, `vite build` exit 0, `node --test tests/crs_label.test.cjs` 2 of 2 pass. Screenshots at 1280 and 960 px, before (`geo-map`) and after (`geo-map-crs`).
+- **Not done:** the status bar still shows the coordinate readout without the CRS while hovering, and measurement validity is still described in the inspector only.
