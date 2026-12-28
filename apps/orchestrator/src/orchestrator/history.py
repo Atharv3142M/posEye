@@ -28,6 +28,7 @@ SCHEMA = "poseye.site-comparison"
 SCHEMA_VERSION = 1
 ALIGN_CELL_M = 0.5  # the line-up is judged on squares this size
 SHIFT_CELLS = 2  # the second surface may be moved this many cells each way to find where it lines up best
+LINE_UP_FLOOR_M = 0.02  # a residual this small is no evidence of a bad line-up: the surfaces agree up to the floats and the engine's smoothing
 SHIFT_GAIN = 0.9  # a move must cut the difference to this fraction of its size, or the surfaces are taken to line up as they are
 SCALE_TOLERANCE = 0.02  # cell sizes may differ by this much; more means the two are not at the same scale
 HEIGHT_CHECK_M = 0.5  # a mean height difference over the overlap this large is reported for checking; heights are never corrected
@@ -39,10 +40,12 @@ THRESHOLD_M = 2.0
 SHOW_M = 2.0  # changes of this size or more get the strongest colour in the heatmap
 MISSING_MAX = terrain.MISSING_MAX
 CLASS_UNKNOWN, CLASS_INDETERMINATE, CLASS_RAISED, CLASS_LOWERED, CLASS_NOT_MEASURED = 0, 1, 2, 3, 4
-# Measured on the one real repeat pair (two identical runs, see Docs/MAP_VIEW.md): changes of 2 m or more landed on steep and rough ground
-# (71% of them on slopes over 0.3 m/m, against 39% of all cells). Such ground is not measured, and nor are cells next to a gap.
-STEEP_M_PER_M = 0.3
-ROUGH_M = 0.5  # the spread of heights over a 5 by 5 square of cells
+# A height error of the same size as the horizontal error of a line-up moves a point up a slope by slope x that error.
+# The threshold therefore grows with the slope, by the line-up's own cell size, plus the spread of single cells measured on flat
+# ground of the repeat pair (see Docs/MAP_VIEW.md). Nothing is fitted to the pair. Rough ground is not measured: its spread of
+# heights around the local mean, on the earlier surface, is larger than the engine's error.
+SINGLE_CELL_SPREAD_M = 0.14
+ROUGH_M = 0.5  # the spread of heights around the mean of a 3 by 3 square of cells, on the earlier surface
 EDGE_CELLS = 2
 NOT_MEASURED_MAX = 0.10  # with more of the overlap not measured than this, volumes are withheld
 STABLE_SLOPE_M_PER_M = 0.1  # ground that should not change: nearly level and smooth
@@ -143,7 +146,8 @@ def _line_up(before: np.ndarray, after: np.ndarray, cell: float) -> dict[str, An
     best = min(moves, key=lambda move: (scores[move], move != (0, 0)))
     if not math.isfinite(scores[(0, 0)]):
         raise HistoryError("The two surfaces have too few heights in common to line up.")
-    if best != (0, 0) and scores[best] < SHIFT_GAIN * scores[(0, 0)]:
+    # On a featureless plane every sideways move leaves the same difference, so the search cannot place the surfaces: no refusal there.
+    if best != (0, 0) and scores[(0, 0)] > LINE_UP_FLOOR_M and scores[best] < SHIFT_GAIN * scores[(0, 0)]:
         dy, dx = best
         if max(abs(dy), abs(dx)) == SHIFT_CELLS:  # the best place is at the edge of the search: it may be further away still
             raise HistoryError(f"The second flight does not line up with the first: it lies {SHIFT_CELLS * ALIGN_CELL_M:g} m or more away "
@@ -188,12 +192,12 @@ def _difference(before: Path, after: Path) -> dict[str, Any]:
     cell = _cell(pair["box"], max(terrain.SMOOTH_M, pair["cell"]))
     z_before, z_after = _grid(pair["before"], pair["box"], cell), _grid(pair["after"], pair["box"], cell)
     known = np.isfinite(z_before) & np.isfinite(z_after)
-    # Ground is judged on the earlier surface: a change's own edge (a stockpile's side) is steep in the later one and must still count.
-    slope, rough = _slope(z_before, cell), _roughness(z_before)
-    measured = _erode(known & (slope <= STEEP_M_PER_M) & (rough <= ROUGH_M), EDGE_CELLS)
-    flat = known & (slope < STABLE_SLOPE_M_PER_M) & (rough < STABLE_ROUGH_M)
+    # Roughness is judged on the earlier surface, so a change's own edge (a stockpile's side) still counts. The slope is the steeper of the two.
+    slope, rough = np.maximum(_slope(z_before, cell), _slope(z_after, cell)), _roughness(z_before)
+    measured = _erode(known & (rough <= ROUGH_M), EDGE_CELLS)
+    flat = known & (_slope(z_before, cell) < STABLE_SLOPE_M_PER_M) & (rough < STABLE_ROUGH_M)
     return {"pair": pair, "change": np.where(known, z_after - z_before, np.nan), "known": known, "measured": measured,
-            "stable": flat, "cell": cell, "alignment": alignment, "origin": _origin(pair["box"], cell)}
+            "slope": np.where(known, slope, 0.0), "stable": flat, "cell": cell, "alignment": alignment, "origin": _origin(pair["box"], cell)}
 
 
 def _slope(z: np.ndarray, cell: float) -> np.ndarray:
@@ -202,16 +206,14 @@ def _slope(z: np.ndarray, cell: float) -> np.ndarray:
 
 
 def _roughness(z: np.ndarray) -> np.ndarray:
-    """The spread of heights over a 5 by 5 square of cells around each cell."""
+    """How far each cell sits from the mean of its 3 by 3 square: zero on a plane, however steep, and large on bumps and pits."""
     values = np.nan_to_num(z)
-    padded = np.pad(values, 2, mode="edge")
-    total, squares = np.zeros_like(values), np.zeros_like(values)
-    for i in range(5):
-        for j in range(5):
-            part = padded[i:i + values.shape[0], j:j + values.shape[1]]
-            total += part
-            squares += part * part
-    return np.sqrt(np.maximum(squares / 25 - (total / 25) ** 2, 0))
+    padded = np.pad(values, 1, mode="edge")
+    total = np.zeros_like(values)
+    for i in range(3):
+        for j in range(3):
+            total += padded[i:i + values.shape[0], j:j + values.shape[1]]
+    return np.abs(values - total / 9)
 
 
 def _erode(mask: np.ndarray, cells: int) -> np.ndarray:
@@ -222,7 +224,12 @@ def _erode(mask: np.ndarray, cells: int) -> np.ndarray:
     return mask
 
 
-def _classes(change: np.ndarray, known: np.ndarray, measured: np.ndarray, threshold: float) -> np.ndarray:
+def _limit(grid: dict[str, Any], threshold: float) -> np.ndarray:
+    """The change a cell must show to count: the threshold, or on a slope the slope times the line-up cell plus the single-cell spread."""
+    return np.maximum(threshold, grid["slope"] * ALIGN_CELL_M + SINGLE_CELL_SPREAD_M)
+
+
+def _classes(change: np.ndarray, known: np.ndarray, measured: np.ndarray, threshold) -> np.ndarray:
     """Per cell: unknown (no height in one project), not measured (steep, rough or at an edge), indeterminate (under the threshold,
     so it may be engine noise), raised or lowered by at least the threshold."""
     cls = np.full(change.shape, CLASS_UNKNOWN, np.uint8)
@@ -298,7 +305,7 @@ def _checks(pair: dict[str, Any], alignment: dict[str, Any], overlap: float, mis
         {"name": "missingData", "status": "ok" if missing <= MISSING_MAX else "withheld",
          "detail": f"{missing * 100:.1f}% of the overlap has no height in one project"},
         {"name": "steepRoughAndEdges", "status": "ok" if unmeasured <= NOT_MEASURED_MAX else "withheld",
-         "detail": f"{unmeasured * 100:.1f}% of the overlap is not measured (slope over {STEEP_M_PER_M:g} m/m, roughness over {ROUGH_M:g} m, or next to a gap)"},
+         "detail": f"{unmeasured * 100:.1f}% of the overlap is not measured (roughness over {ROUGH_M:g} m, or next to a gap)"},
         {"name": "stableGround", "status": "ok" if _stable_passes(stable) else "check",
          "detail": (f"{stable['cells']} nearly level, smooth cells: {stable['share'] * 100:.1f}% over the threshold "
                     f"(limit {STABLE_MAX_SHARE * 100:g}%, at least {STABLE_MIN_CELLS} cells needed). "
@@ -311,7 +318,7 @@ def _evidence(pair: dict[str, Any], threshold: float) -> dict[str, Any]:
     return {"schema": SCHEMA, "schemaVersion": SCHEMA_VERSION, "thresholdM": threshold,
             "rules": {"alignCellM": ALIGN_CELL_M, "shiftCells": SHIFT_CELLS, "shiftGain": SHIFT_GAIN, "scaleTolerance": SCALE_TOLERANCE,
                       "heightCheckM": HEIGHT_CHECK_M, "tiltCheckMPerM": TILT_CHECK, "minOverlapM2": MIN_OVERLAP_M2,
-                      "missingMax": MISSING_MAX, "smoothM": terrain.SMOOTH_M, "steepMPerM": STEEP_M_PER_M, "roughM": ROUGH_M,
+                      "missingMax": MISSING_MAX, "smoothM": terrain.SMOOTH_M, "singleCellSpreadM": SINGLE_CELL_SPREAD_M, "roughM": ROUGH_M,
                       "edgeCells": EDGE_CELLS, "notMeasuredMax": NOT_MEASURED_MAX, "stableSlopeMPerM": STABLE_SLOPE_M_PER_M,
                       "stableRoughM": STABLE_ROUGH_M, "stableMaxShare": STABLE_MAX_SHARE},
             "inputs": {name: {"dsmSha256": pair["sha256"][name], "cellM": pair["cells"][name]} for name in ("before", "after")}}
@@ -324,7 +331,7 @@ def compare(before: Path, after: Path, threshold: float = THRESHOLD_M, show_unch
     """
     grid = _difference(before, after)
     pair, alignment, known = grid["pair"], grid["alignment"], grid["known"]
-    cls = _classes(grid["change"], known, grid["measured"], threshold)
+    cls = _classes(grid["change"], known, grid["measured"], _limit(grid, threshold))
     change = np.where(np.isin(cls, (CLASS_RAISED, CLASS_LOWERED)), grid["change"], 0.0)
     cell = grid["cell"]
     square = cell**2
@@ -399,7 +406,7 @@ def change_raster(before: Path, after: Path, threshold: float = THRESHOLD_M, sho
     if not verdict["shown"]:
         raise HistoryError(verdict["reason"])
     pair = grid["pair"]
-    cls = _classes(grid["change"], known, grid["measured"], threshold)
+    cls = _classes(grid["change"], known, grid["measured"], _limit(grid, threshold))
     left, top = grid["origin"]
     cell = grid["cell"]
     crs = pair["crs"]
@@ -420,7 +427,7 @@ def heatmap(before: Path, after: Path, threshold: float = THRESHOLD_M) -> bytes:
     Grey where it moved less than the threshold (indeterminate, not proof of no change), and clear where it is unknown."""
     grid = _difference(before, after)
     change, known = grid["change"], grid["known"]
-    cls = _classes(change, known, grid["measured"], threshold)
+    cls = _classes(change, known, grid["measured"], _limit(grid, threshold))
     t = np.clip(np.nan_to_num(change) / SHOW_M, -1, 1)[..., None]
     end = np.where(t >= 0, _FILL, _CUT).astype(float)
     rgb = np.array(_NONE, float) + (end - np.array(_NONE, float)) * np.abs(t)
