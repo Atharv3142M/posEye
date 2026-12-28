@@ -14,6 +14,8 @@ from __future__ import annotations
 
 import copy
 import json
+import os
+import tempfile
 import zipfile
 from pathlib import Path
 from typing import Any
@@ -73,14 +75,19 @@ def write_bundle(work_dir: Path, out: Path, remove: set[str]) -> dict[str, Any]:
         raise FileNotFoundError("This project has no manifest to share.")
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
     redacted, removed = redact(manifest, remove)
-    check = verify(work_dir)
+    check = verify(work_dir, include_names="names" not in remove)
     check["folder"] = "project"  # the folder name can hold the user's name
     info = {"removedPaths": removed, "remove": sorted(remove), "schema": "poseye.project-record-bundle", "schemaVersion": 1}
     out.parent.mkdir(parents=True, exist_ok=True)
-    tmp = out.with_suffix(out.suffix + ".part")
-    with zipfile.ZipFile(tmp, "w", zipfile.ZIP_DEFLATED) as bundle:
-        bundle.writestr("manifest.json", json.dumps(redacted, indent=2))
-        bundle.writestr("verification.json", json.dumps(check, indent=2))
-        bundle.writestr("bundle.json", json.dumps(info, indent=2))
-    tmp.replace(out)
+    # A unique temp name per call: two requests for the same record must not write or move each other's partial file.
+    fd, tmp_name = tempfile.mkstemp(dir=out.parent, prefix=out.name + ".", suffix=".part")
+    tmp = Path(tmp_name)
+    try:
+        with os.fdopen(fd, "wb") as raw, zipfile.ZipFile(raw, "w", zipfile.ZIP_DEFLATED) as bundle:
+            bundle.writestr("manifest.json", json.dumps(redacted, indent=2))
+            bundle.writestr("verification.json", json.dumps(check, indent=2))
+            bundle.writestr("bundle.json", json.dumps(info, indent=2))
+        os.replace(tmp, out)
+    finally:
+        tmp.unlink(missing_ok=True)
     return info

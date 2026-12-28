@@ -40,7 +40,7 @@ def generate_moving_object_masks(
     try:
         from ultralytics import YOLO
     except ImportError as exc:
-        raise RuntimeError("ultralytics is required for moving-object masks") from exc
+        raise ImportError("ultralytics is required for moving-object masks") from exc
 
     try:
         model = YOLO(model_name)
