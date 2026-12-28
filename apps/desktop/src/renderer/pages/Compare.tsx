@@ -5,6 +5,7 @@ import "leaflet/dist/leaflet.css";
 import { ApiError, apiBaseSync, errorText, fetchJson, type Job } from "../api";
 import type { MapData } from "../utils/map";
 import Button from "../components/Button";
+import { Legend } from "../components/MapView";
 
 // Surface heights of two projects of one site, side by side, and the change between them. See Docs/MAP_VIEW.md, Site history.
 type Area = { name: string; fillM3: number | null; cutM3: number | null; netM3: number | null; missing: number; areaM2: number | null };
@@ -203,8 +204,8 @@ export default function Compare() {
       {!others.length && !failure && <p style={{ margin: 0 }}>Finish a second project of the same site to compare with. To try it, see scripts/history/make_test_projects.py.</p>}
 
       <section style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 8, flex: 1, minHeight: 360 }}>
-        <figure style={{ margin: 0, minHeight: 0, display: "flex", flexDirection: "column" }}><figcaption>Earlier: {names[id] ?? ""}</figcaption><div ref={(el) => { boxes.current.earlier = el; }} style={{ flex: 1, minHeight: 320, background: "#f4f4f2" }} /></figure>
-        <figure style={{ margin: 0, minHeight: 0, display: "flex", flexDirection: "column" }}><figcaption>Later: {names[other] ?? ""}</figcaption><div ref={(el) => { boxes.current.later = el; }} style={{ flex: 1, minHeight: 320, background: "#f4f4f2" }} /></figure>
+        <figure style={{ margin: 0, minHeight: 0, display: "flex", flexDirection: "column" }}><figcaption>Earlier: {names[id] ?? ""}</figcaption><div style={{ position: "relative", flex: 1, minHeight: 320 }}><div ref={(el) => { boxes.current.earlier = el; }} style={{ position: "absolute", inset: 0, background: "#f4f4f2" }} />{maps?.earlier.heights.dsm && <Legend heights={maps.earlier.heights} layer="dsm" slope={false} />}</div></figure>
+        <figure style={{ margin: 0, minHeight: 0, display: "flex", flexDirection: "column" }}><figcaption>Later: {names[other] ?? ""}</figcaption><div style={{ position: "relative", flex: 1, minHeight: 320 }}><div ref={(el) => { boxes.current.later = el; }} style={{ position: "absolute", inset: 0, background: "#f4f4f2" }} />{maps?.later.heights.dsm && <Legend heights={maps.later.heights} layer="dsm" slope={false} />}</div></figure>
         <figure style={{ margin: 0, minHeight: 0, display: "flex", flexDirection: "column" }}><figcaption>Change: red rose, blue fell, clear under {shown.toFixed(1)} m</figcaption><div ref={(el) => { boxes.current.change = el; }} style={{ flex: 1, minHeight: 320, background: "#f4f4f2" }} /></figure>
       </section>
 

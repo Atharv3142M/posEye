@@ -305,3 +305,14 @@ Supported hardware: Windows 11 x64 with Docker Desktop and WSL2. Windows 10 and 
 - **Checks:** `tsc --noEmit` exit 0, `vite build` exit 0. Desktop tests: 125 pass, 1 fail. The failure is the Draco test, which needs a non-root run here. New tests `eligibility_status.test.cjs`: 4 of 4 pass.
 - **Real app:** map view at 1280 px shows the status block (`ws-after-1280.png`). A keyboard check in Electron: width 288, two ArrowLeft presses gave 320, End gave 240. Before picture: `geo-map-crs.png`.
 - **Not done:** the job panel, keyboard shortcuts beyond the handle, and the measurement status on the 3D view. The Processing and Compare screens are only checked for failed and cancelled jobs (readable), not for running or Compare.
+
+---
+
+## 2026-12-28, section 5 pass 4 (Compare legends, 3D measurement status, I and M shortcuts)
+
+- **Source SHA at start:** the workspace branch after PR #74 (`claude/project-thread-t96u56-workspace`). Branch `claude/project-thread-t96u56-workspace-2`.
+- **Compare:** the Earlier and Later panels had no height scale. They now show the same height legend as the map view, with each project's own range. The two ranges are not the same, so the panels are not compared by colour alone. The legend says so by showing each range. Checked on `repeat-runs` run a and run b, 1280 px (`compare-legend-1280.png`).
+- **3D view:** Measurement status (from the quality report) now opens the 3D inspector too.
+- **Shortcuts:** `I` shows or hides the inspector; `M` switches to the map when the project has a position on Earth. Both are ignored while typing and with Ctrl, Alt or Meta. `R` and the map tool keys are unchanged. The 3D status bar names `I`. Test: `viewer_shortcuts.test.cjs`, 4 of 4 pass. In Electron, `I` hid and showed the inspector (true, false, true).
+- **Checks:** `tsc --noEmit` exit 0, `vite build` exit 0, desktop tests 129 pass, 1 fails (Draco, root only).
+- **Not done:** a job panel. The 3D inspector already has a Processing section (Frames used, Quality, Time taken, Finished), and the Processing page covers the failed, cancelled and running states. Neither was changed in this pass, so the job panel gap stays open.
