@@ -43,3 +43,10 @@ test("refuses non-string input", () => {
   assert.equal(isGrantablePath(42), false);
   assert.equal(isGrantablePath(null), false);
 });
+
+test("every extension a file picker offers is granted", () => {
+  const { VIDEO_EXTENSIONS, SRT_EXTENSIONS, GCP_EXTENSIONS, GRANTABLE_EXTENSIONS } = require("../electron/import_grants.cjs");
+  for (const ext of [...VIDEO_EXTENSIONS, ...SRT_EXTENSIONS, ...GCP_EXTENSIONS]) {
+    assert.equal(GRANTABLE_EXTENSIONS.has(`.${ext}`), true, `.${ext} is offered by a picker but not granted`);
+  }
+});

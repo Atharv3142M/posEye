@@ -35,7 +35,7 @@ const { pipeline } = require("node:stream/promises");
 const { waitForDocker, createEngineSetup, withDockerOnPath, findDockerDesktop, pullImage, explainEngineError, throwIfCancelled, parseImageRef } = require("./docker_startup.cjs");
 const { planNodeOdm, provisionNodeOdm, isPosEyeManaged, buildDockerRunArgs, IMAGE_DIGESTS, repoDigestsMatch } = require("./nodeodm_plan.cjs");
 const { readLicenceFile } = require("./licences.cjs");
-const { isGrantablePath } = require("./import_grants.cjs");
+const { VIDEO_EXTENSIONS, SRT_EXTENSIONS, GCP_EXTENSIONS, isGrantablePath } = require("./import_grants.cjs");
 
 // Also inherited by the orchestrator, which looks for docker on PATH too.
 if (process.platform === "win32") process.env.PATH = withDockerOnPath(process.env.PATH, process.env);
@@ -1267,7 +1267,7 @@ app.whenReady().then(async () => {
     if (!isTrustedSender(e)) return null;
     const res = await dialog.showOpenDialog(mainWindow, {
       title: "Select drone video",
-      filters: [{ name: "Video files", extensions: ["mp4", "mov", "mkv", "avi", "m4v", "mts", "mp2t"] }],
+      filters: [{ name: "Video files", extensions: VIDEO_EXTENSIONS }],
       properties: ["openFile"],
     });
     const picked = res.canceled ? null : res.filePaths[0] || null;
@@ -1292,7 +1292,7 @@ app.whenReady().then(async () => {
     if (!isTrustedSender(e)) return null;
     const res = await dialog.showOpenDialog(mainWindow, {
       title: "Select telemetry SRT file",
-      filters: [{ name: "SRT telemetry", extensions: ["srt"] }],
+      filters: [{ name: "SRT telemetry", extensions: SRT_EXTENSIONS }],
       properties: ["openFile"],
     });
     const picked = res.canceled ? null : res.filePaths[0] || null;
@@ -1304,7 +1304,7 @@ app.whenReady().then(async () => {
     if (!isTrustedSender(e)) return null;
     const res = await dialog.showOpenDialog(mainWindow, {
       title: "Select a file with marked points",
-      filters: [{ name: "Marked points", extensions: ["txt"] }],
+      filters: [{ name: "Marked points", extensions: GCP_EXTENSIONS }],
       properties: ["openFile"],
     });
     const picked = res.canceled ? null : res.filePaths[0] || null;
