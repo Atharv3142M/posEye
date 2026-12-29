@@ -23,8 +23,12 @@ SCHEMA_VERSION = 1
 EXIT_OK, EXIT_CHANGED, EXIT_UNKNOWN = 0, 1, 2
 
 
-def verify(work_dir: Path) -> dict[str, Any]:
-    """The verification as a dict. A manifest that cannot be read gives `manifest` with its problem and no outputs."""
+def verify(work_dir: Path, *, include_names: bool = True) -> dict[str, Any]:
+    """The verification as a dict. A manifest that cannot be read gives `manifest` with its problem and no outputs.
+
+    With `include_names=False` the output file names are left out and each output is given its position in the
+    manifest instead, so a shared check cannot reveal the names of the files.
+    """
     base = {"schema": SCHEMA, "schemaVersion": SCHEMA_VERSION, "folder": work_dir.name}
     try:
         manifest = read_project_manifest(work_dir / MANIFEST_FILE)
@@ -35,21 +39,23 @@ def verify(work_dir: Path) -> dict[str, Any]:
 
     current = export_files(work_dir)
     outputs = []
-    for recorded in manifest.get("outputs") or []:
+    for position, recorded in enumerate(manifest.get("outputs") or []):
         name = recorded.get("name")
+        # Without names, each output is labelled by its position in the manifest instead of its file name.
+        label = {"name": name} if include_names else {"index": position}
         path = current.get(name)
         if path is None:
-            outputs.append({"name": name, "status": "missing"})
+            outputs.append({**label, "status": "missing"})
             continue
         size = path.stat().st_size
         if size != recorded.get("bytes"):
-            outputs.append({"name": name, "status": "modified", "reason": "size differs", "recordedBytes": recorded.get("bytes"), "bytes": size})
+            outputs.append({**label, "status": "modified", "reason": "size differs", "recordedBytes": recorded.get("bytes"), "bytes": size})
             continue
         digest = file_sha256(path)
         if digest != recorded.get("sha256"):
-            outputs.append({"name": name, "status": "modified", "reason": "SHA-256 differs"})
+            outputs.append({**label, "status": "modified", "reason": "SHA-256 differs"})
         else:
-            outputs.append({"name": name, "status": "ok"})
+            outputs.append({**label, "status": "ok"})
 
     if not outputs:
         result = "unknown"

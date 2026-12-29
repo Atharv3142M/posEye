@@ -1,0 +1,5 @@
+# Lint rules for the Python code. Only the error and pyflakes families for now, so the gate
+# catches real bugs (undefined names, unused imports) without forcing a reformat of old code.
+# CI runs this on the files a pull request changes (see .github/workflows/lint.yml).
+[lint]
+select = ["E9", "F"]

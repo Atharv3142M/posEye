@@ -32,9 +32,12 @@ jobs:
     env:
       PRESET: ${{ inputs.preset || 'fast' }}
       FPS: ${{ inputs.fps || '3' }}
-      DATA: ${{ runner.temp }}/datasets
-      WORK: ${{ runner.temp }}/bench-work
     steps:
+      # runner.temp is not available in job-level env, so the paths are set here instead.
+      - name: Set dataset and work paths
+        run: |
+          echo "DATA=$RUNNER_TEMP/datasets" >> "$GITHUB_ENV"
+          echo "WORK=$RUNNER_TEMP/bench-work" >> "$GITHUB_ENV"
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
