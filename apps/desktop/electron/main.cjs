@@ -34,8 +34,9 @@ const { Readable } = require("node:stream");
 const { pipeline } = require("node:stream/promises");
 const { waitForDocker, createEngineSetup, withDockerOnPath, findDockerDesktop, pullImage, explainEngineError, throwIfCancelled, parseImageRef } = require("./docker_startup.cjs");
 const { planNodeOdm, provisionNodeOdm, isPosEyeManaged, buildDockerRunArgs, IMAGE_DIGESTS, repoDigestsMatch } = require("./nodeodm_plan.cjs");
-const { readLicenceFile } = require("./licences.cjs");
-const { VIDEO_EXTENSIONS, SRT_EXTENSIONS, GCP_EXTENSIONS, isGrantablePath } = require("./import_grants.cjs");
+const { isGrantablePath } = require("./import_grants.cjs");
+const { isInside } = require("./path_guard.cjs");
+const { registerIpcHandlers, jobFramesDir } = require("./ipc.cjs");
 
 // Also inherited by the orchestrator, which looks for docker on PATH too.
 if (process.platform === "win32") process.env.PATH = withDockerOnPath(process.env.PATH, process.env);
@@ -328,12 +329,6 @@ async function ensureDocker(signal) {
 }
 
 // ─── Path & IPC Security Helpers ──────────────────────────────────────────
-/** Staged frames folder of a job, or null for anything that is not a plain orchestrator job id. */
-function jobFramesDir(jobsDir, jobId) {
-  if (typeof jobId !== "string" || !/^[a-f0-9]{12}$/.test(jobId)) return null;
-  return path.join(jobsDir, jobId, "extract", "frames");
-}
-
 function resolveAppAssetPath(reqUrl, distDir) {
   if (!reqUrl || typeof reqUrl !== 'string') {
     return { error: 'Invalid URL', status: 400 };
@@ -393,8 +388,7 @@ function resolveAppAssetPath(reqUrl, distDir) {
   const targetFile = path.resolve(resolvedDist, cleanPath);
 
   // 5. Containment check via path.relative() to reject sibling prefixes (e.g. dist2, dist-other)
-  const rel = path.relative(resolvedDist, targetFile);
-  if (rel.startsWith("..") || path.isAbsolute(rel) || rel === "") {
+  if (!isInside(resolvedDist, targetFile)) {
     return { error: "Forbidden: outside asset root", status: 403 };
   }
 
@@ -409,8 +403,7 @@ function resolveAppAssetPath(reqUrl, distDir) {
       return { error: "Forbidden: cannot resolve real path", status: 403 };
     }
 
-    const realRel = path.relative(realDist, realTarget);
-    if (realRel.startsWith("..") || path.isAbsolute(realRel) || realRel === "") {
+    if (!isInside(realDist, realTarget)) {
       return { error: "Forbidden: symlink outside asset root", status: 403 };
     }
 
@@ -428,8 +421,7 @@ function resolveAppAssetPath(reqUrl, distDir) {
     const dracoIdx = cleanPath.indexOf('draco/');
     const dracoRelative = cleanPath.slice(dracoIdx);
     const remappedFile = path.resolve(resolvedDist, dracoRelative);
-    const remappedRel = path.relative(resolvedDist, remappedFile);
-    if (!remappedRel.startsWith('..') && !path.isAbsolute(remappedRel) && remappedRel !== '' && fs.existsSync(remappedFile)) {
+    if (isInside(resolvedDist, remappedFile) && fs.existsSync(remappedFile)) {
       let realDist;
       let realRemapped;
       try {
@@ -438,8 +430,7 @@ function resolveAppAssetPath(reqUrl, distDir) {
       } catch {
         return { error: "Forbidden: cannot resolve real path", status: 403 };
       }
-      const realRemappedRel = path.relative(realDist, realRemapped);
-      if (!realRemappedRel.startsWith('..') && !path.isAbsolute(realRemappedRel) && realRemappedRel !== '') {
+      if (isInside(realDist, realRemapped)) {
         return { filePath: realRemapped, isSpaFallback: false };
       }
     }
@@ -1273,155 +1264,12 @@ app.whenReady().then(async () => {
     return { ok: false, error: lastError };
   }
 
-  // ── IPC Handlers ──────────────────────────────────────────────────────────
-  ipcMain.handle("dialog:video", async (e) => {
-    if (!isTrustedSender(e)) return null;
-    const res = await dialog.showOpenDialog(mainWindow, {
-      title: "Select drone video",
-      filters: [{ name: "Video files", extensions: VIDEO_EXTENSIONS }],
-      properties: ["openFile"],
-    });
-    const picked = res.canceled ? null : res.filePaths[0] || null;
-    if (picked) await grantImports([picked]);
-    return picked;
-  });
-
-  ipcMain.handle("grant:paths", async (e, paths) => {
-    if (!isTrustedSender(e)) return { ok: false, error: "Unauthorized" };
-    return grantImports(paths);
-  });
-  // Read-only: the three licence files shown at the bottom of Settings (see electron/licences.cjs).
-  ipcMain.handle("licences:read", async (e, name) => {
-    if (!isTrustedSender(e)) return { ok: false, error: "Unauthorized" };
-    return readLicenceFile(name, {
-      isPackaged: app.isPackaged,
-      resourcesPath: process.resourcesPath,
-      repoRoot: path.resolve(__dirname, "..", "..", ".."),
-    });
-  });
-  ipcMain.handle("dialog:srt", async (e) => {
-    if (!isTrustedSender(e)) return null;
-    const res = await dialog.showOpenDialog(mainWindow, {
-      title: "Select telemetry SRT file",
-      filters: [{ name: "SRT telemetry", extensions: SRT_EXTENSIONS }],
-      properties: ["openFile"],
-    });
-    const picked = res.canceled ? null : res.filePaths[0] || null;
-    if (picked) await grantImports([picked]);
-    return picked;
-  });
-
-  ipcMain.handle("dialog:gcp", async (e) => {
-    if (!isTrustedSender(e)) return null;
-    const res = await dialog.showOpenDialog(mainWindow, {
-      title: "Select a file with marked points",
-      filters: [{ name: "Marked points", extensions: GCP_EXTENSIONS }],
-      properties: ["openFile"],
-    });
-    const picked = res.canceled ? null : res.filePaths[0] || null;
-    if (picked) await grantImports([picked]);
-    return picked;
-  });
-
-  // Opens a job's staged frames folder so the operator can tag GCPs in an external tool.
-  ipcMain.handle("open:job-frames", async (e, jobId) => {
-    if (!isTrustedSender(e)) return { ok: false, error: "Unauthorized" };
-    const framesDir = jobFramesDir(path.join(app.getPath("userData"), "jobs"), jobId);
-    if (!framesDir) return { ok: false, error: "Invalid job id" };
-    if (!fs.existsSync(framesDir)) return { ok: false, error: "Staged frames folder not found" };
-    const err = await shell.openPath(framesDir);
-    return err ? { ok: false, error: err } : { ok: true };
-  });
-
-  ipcMain.handle("prefs:get", (e) => {
-    if (!isTrustedSender(e)) return { gpu: true };
-    return readPrefs();
-  });
-
-  ipcMain.handle("prefs:set", (e, partial) => {
-    if (!isTrustedSender(e)) return { gpu: true };
-    const next = {};
-    if (partial && typeof partial.gpu === "boolean") next.gpu = partial.gpu;
-    return writePrefs(next);
-  });
-
-  ipcMain.handle("asset:save", async (e, { jobId, asset, defaultFilename } = {}) => {
-    if (!isTrustedSender(e)) return { ok: false, error: "Unauthorized" };
-    if (!jobId || !asset) return { ok: false, error: "Missing parameters" };
-
-    const safeAsset = path.basename(asset);
-    // The renderer's suggested name is only a hint: keep just its final segment.
-    const suggested = typeof defaultFilename === "string" ? path.basename(defaultFilename) : "";
-    const saveName = suggested || safeAsset;
-    const ext = path.extname(safeAsset).replace(/^\./, "");
-
-    const res = await dialog.showSaveDialog(mainWindow, {
-      title: `Save ${safeAsset}`,
-      defaultPath: saveName,
-      filters: ext ? [{ name: ext.toUpperCase(), extensions: [ext] }] : [{ name: "All Files", extensions: ["*"] }],
-    });
-
-    if (res.canceled || !res.filePath) {
-      return { ok: false, canceled: true };
-    }
-
-    const destinationPath = res.filePath;
-
-    try {
-      const assetUrl = `${API_BASE}/jobs/${encodeURIComponent(jobId)}/assets/${encodeURIComponent(safeAsset)}`;
-      const response = await fetch(assetUrl, {
-        headers: {
-          Authorization: `Bearer ${API_TOKEN}`,
-        },
-      });
-
-      if (!response.ok) {
-        throw new Error(`Orchestrator returned HTTP ${response.status}: ${response.statusText}`);
-      }
-
-      await saveStream(destinationPath, response.body);
-      log("info", `Asset saved successfully to: ${destinationPath}`);
-      return { ok: true, path: destinationPath };
-    } catch (err) {
-      log("error", `Failed to save asset ${safeAsset}: ${err.message}`);
-      return { ok: false, error: err.message };
-    }
-  });
-
-  ipcMain.handle("open:external", (e, url) => {
-    if (!isTrustedSender(e)) return;
-    if (typeof url !== "string") return;
-    try {
-      const parsed = new URL(url);
-      if (parsed.protocol === "http:" || parsed.protocol === "https:") {
-        openExternalSafely(url);
-      } else {
-        log("warn", `Blocked opening external URL with protocol: ${parsed.protocol}`);
-      }
-    } catch (err) {
-      log("warn", `Invalid URL passed to open:external: ${url}`);
-    }
-  });
-
-  ipcMain.handle("get:logs", (e) => {
-    if (!isTrustedSender(e)) return [];
-    return appLog.slice(-200);
-  });
-
-  ipcMain.handle("get:status", (e) => {
-    if (!isTrustedSender(e)) return null;
-    return startupStatus;
-  });
-
-  ipcMain.handle("retry:engine-setup", (e) => {
-    if (!isTrustedSender(e)) return { ok: false, error: "Unauthorized" };
-    return apiReadyForSetup ? setupEngine() : initializeServices();
-  });
-
-  ipcMain.handle("cancel:engine-setup", (e) => {
-    if (!isTrustedSender(e)) return { ok: false, error: "Unauthorized" };
-    setupEngine.cancel();
-    return { ok: true };
+  registerIpcHandlers({
+    ipcMain, dialog, shell, app,
+    getMainWindow: () => mainWindow,
+    isTrustedSender, grantImports, log, openExternalSafely, readPrefs, writePrefs,
+    appLog, getStartupStatus: () => startupStatus, isApiReadyForSetup: () => apiReadyForSetup,
+    setupEngine, initializeServices, saveStream, API_BASE, API_TOKEN,
   });
 
   // Create UI window immediately without waiting for heavy background tasks
