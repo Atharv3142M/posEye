@@ -84,8 +84,17 @@ def test_rejected_frames_come_from_the_record(odm, tmp_path):
     manifest = {"frames": {"counts": {"kept": 96, "blurred": 70, "little-movement": 27}}, "outputs": [{"name": "model.glb"}]}
     report = quality.build(_job(tmp_path), manifest, None)
     assert report["frames"] == {"sampled": 193, "kept": 96, "rejected": {"blurred": 70, "little-movement": 27},
-                                "placedByEngine": None, "gpsButNotPlaced": None}
+                                "blurThreshold": None, "minMovement": None, "placedByEngine": None, "gpsButNotPlaced": None}
     assert report["exports"] == [{"name": "model.glb"}]
+
+
+def test_the_frame_thresholds_that_decided_the_frames_are_reported(odm, tmp_path):
+    selection = {"fps": 3.0, "blurThreshold": 40.0, "minMovement": 0.02, "rules": ["blurred: ..."]}
+    manifest = {"frames": {"counts": {"kept": 5, "blurred": 2}, "samples": [], "selection": selection}, "outputs": []}
+    report = quality.build(_job(tmp_path), manifest, None)
+    assert report["frames"]["blurThreshold"] == 40.0 and report["frames"]["minMovement"] == 0.02
+    page = quality.render_html(report)
+    assert "Blur threshold" in page and "Minimum movement" in page
 
 
 def test_the_lens_models_list_their_frames_and_estimated_values(odm, tmp_path):

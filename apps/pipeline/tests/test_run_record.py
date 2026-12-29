@@ -8,13 +8,13 @@ import pytest
 
 from pipeline.errors import ExtractCanceledError, NotEnoughFrames
 from pipeline.extract import ExtractConfig, extract_frames
-from pipeline.ffmpeg import resolve_ffmpeg
+from pipeline.ffmpeg import generator_ffmpeg, resolve_ffmpeg
 from pipeline.probe import probe_video, video_timing
 from pipeline.srt import PARSER_VERSION
 
 
 def _ffmpeg(*args: str) -> None:
-    subprocess.run([resolve_ffmpeg(), "-v", "error", "-y", *args], check=True)
+    subprocess.run([generator_ffmpeg(), "-v", "error", "-y", *args], check=True)
 
 
 @pytest.fixture(scope="module")

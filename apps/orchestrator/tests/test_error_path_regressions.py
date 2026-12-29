@@ -34,12 +34,12 @@ class _Engine:
     def __init__(self, url=None, timeout=None):
         self.url = url
 
-    def task_info(self, uuid):
+    def status(self, uuid):
         if uuid in _Engine.task_errors:
             raise _Engine.task_errors[uuid]
         return TaskInfo(uuid, 20, 0, "", {})
 
-    def cancel_task(self, uuid):
+    def cancel(self, uuid):
         if _Engine.cancel_error is not None:
             raise _Engine.cancel_error
         _Engine.cancelled.append(uuid)
@@ -51,7 +51,7 @@ def engine(monkeypatch):
     _Engine.task_errors = {}
     _Engine.cancel_error = None
     _Engine.cancelled = []
-    monkeypatch.setattr(jobs_mod, "NodeODMClient", _Engine)
+    monkeypatch.setattr(jobs_mod, "engine_for_url", lambda url, timeout=30.0: _Engine(url, timeout))
     return _Engine
 
 
@@ -251,3 +251,27 @@ def test_a_cancelled_extraction_is_reported_as_cancelled(tmp_path: Path):
 
     store._run_worker(job, body)
     assert job.stage == "cancelled"
+
+
+def test_a_new_export_does_not_touch_a_record_a_download_is_still_reading(tmp_path: Path):
+    work = _project(tmp_path)
+    shared = tmp_path / "shared"
+    first = bundle.new_record_path(shared)
+    bundle.write_bundle(work, first, {"names"})
+    with first.open("rb") as download:  # a slow download holds the first record open
+        second = bundle.new_record_path(shared)
+        bundle.write_bundle(work, second, {"names"})
+        assert download.read(4) == b"PK\x03\x04"
+    assert first != second
+
+
+def test_clearing_old_records_keeps_only_the_newest(tmp_path: Path):
+    work = _project(tmp_path)
+    shared = tmp_path / "shared"
+    paths = []
+    for _ in range(3):
+        p = bundle.new_record_path(shared)
+        bundle.write_bundle(work, p, {"names"})
+        paths.append(p)
+    bundle.clear_old_records(shared, keep=paths[-1])
+    assert [p.name for p in shared.glob(f"{bundle.RECORD_PREFIX}*.zip")] == [paths[-1].name]

@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import json
-import shutil
 import subprocess
 from pathlib import Path
 
@@ -10,15 +9,15 @@ import pytest
 from fastapi.testclient import TestClient
 
 from orchestrator.main import app
-from pipeline.ffmpeg import resolve_ffmpeg
+from pipeline.ffmpeg import generator_ffmpeg, ffmpeg_for_tests
 
-pytestmark = pytest.mark.skipif(shutil.which("ffmpeg") is None, reason="needs ffmpeg")
+pytestmark = pytest.mark.skipif(ffmpeg_for_tests() is None, reason="needs ffmpeg (FFMPEG_PATH or PATH)")
 
 
 @pytest.fixture
 def video(tmp_path: Path) -> Path:
     path = tmp_path / "flight.mp4"
-    subprocess.run([resolve_ffmpeg(), "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc2=size=640x360:rate=10",
+    subprocess.run([generator_ffmpeg(), "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc2=size=640x360:rate=10",
                     "-t", "25", "-r", "10", "-pix_fmt", "yuv420p", str(path)], check=True, timeout=120)
     return path
 
@@ -58,3 +57,17 @@ def test_a_project_without_warnings_records_no_override(tmp_path):
     job = JobStore(tmp_path).create(tmp_path / "video.mp4")
     record = json.loads((job.work_dir / "project_manifest.json").read_text(encoding="utf-8"))
     assert "captureCheck" not in record
+
+
+def test_the_preflight_estimates_the_covered_ground_from_the_telemetry(video, tmp_path):
+    lines = []
+    for i in range(30):
+        lines.append(f"{i + 1}\n00:00:{i:02d},000 --> 00:00:{i + 1:02d},000\n"
+                     f"[latitude: 48.{i:04d}] [longitude: 11.000000] [rel_alt: 40.0 abs_alt: 500.0]\n")
+    srt = tmp_path / "flight.srt"
+    srt.write_text("\n".join(lines), encoding="utf-8")
+    body = TestClient(app).post("/probe/capture", json={"videoPath": str(video), "srtPath": str(srt)}).json()
+    estimate = body["coverageEstimate"]
+    assert estimate["samples"] == 30 and estimate["areaM2"] > 0
+    assert estimate["assumedHorizontalFovDeg"] == 84.0
+    assert estimate["confidence"].startswith("estimate")
