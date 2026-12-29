@@ -6,7 +6,6 @@ import hashlib
 import json
 import threading
 import zipfile
-from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -28,13 +27,13 @@ class _Engine:
     def __call__(self, url=None):
         return self
 
-    def info(self):
+    def health(self):
         return {"version": "3.6.2", "engine": "odm", "engineVersion": "3.6.2", "totalMemory": 1}
 
-    def create_task(self, images_dir, options, zip_path=None, name="", extra_files=None):
+    def submit(self, images_dir, options, zip_path=None, name="", extra_files=None):
         return "task-1"
 
-    def task_info(self, uuid):
+    def status(self, uuid):
         return SimpleNamespace(raw={"options": ACCEPTED})
 
     def wait(self, uuid, progress=None, should_stop=None):
@@ -42,10 +41,10 @@ class _Engine:
             raise NodeODMError(self.fail)
         return SimpleNamespace(gpu_sift_detected=False)
 
-    def cancel_task(self, uuid):
+    def cancel(self, uuid):
         return True
 
-    def download_asset(self, uuid, asset, dest):
+    def fetch_output(self, uuid, asset, dest):
         with zipfile.ZipFile(dest, "w") as zf:
             zf.writestr("odm_texturing/odm_textured_model_geo.obj", "v 0 0 0\n")
             zf.writestr("odm_georeferencing/odm_georeferenced_model.laz", "cloud")
@@ -75,7 +74,7 @@ def rig(tmp_path, monkeypatch):
         dest.write_bytes(b"glTF")
         return dest
 
-    monkeypatch.setattr(jobs_mod, "NodeODMClient", engine)
+    monkeypatch.setattr(jobs_mod, "engine_for_url", engine)
     monkeypatch.setattr(jobs_mod, "extract_frames", extract)
     monkeypatch.setattr(jobs_mod, "convert_textured_model", convert)
     monkeypatch.setattr(jobs_mod, "validate_glb", lambda p: {"vertexCount": 3, "triangleCount": 1})
@@ -163,8 +162,8 @@ def test_an_engine_that_will_not_describe_itself_does_not_stop_the_run(rig, monk
     def broken(*_):
         raise RuntimeError("no answer")
 
-    monkeypatch.setattr(rig.engine, "info", broken)
-    monkeypatch.setattr(rig.engine, "task_info", broken)
+    monkeypatch.setattr(rig.engine, "health", broken)
+    monkeypatch.setattr(rig.engine, "status", broken)
     job = _run(rig)
     assert job.stage == "ready"
     engine = _saved(job)["engine"]
