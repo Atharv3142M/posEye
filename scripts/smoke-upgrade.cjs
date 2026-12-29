@@ -103,7 +103,7 @@ const keep = (job) => ({
   isGeoreferenced: job.isGeoreferenced, hasModel: job.hasModel, assets: job.assets, modelStats: job.modelStats,
 });
 
-async function makeProject() {
+async function makeProject(engine) {
   fs.mkdirSync(input, { recursive: true });
   const video = path.join(input, "flight.mp4"), srt = path.join(input, "flight.srt");
   const ffmpeg = process.env.POSEYE_TEST_FFMPEG || path.join(dir, "resources", "ffmpeg.exe");
@@ -117,6 +117,8 @@ async function makeProject() {
     return health?.nodeodm?.ok === true;
   }).catch((err) => { throw new Error(`${err.message}; last health ${JSON.stringify(health).slice(0, 400)}`); });
   const created = await api("POST", "/jobs", { videoPath: video, srtPath: srt, preset: "low", name: PROJECT_NAME });
+  // The stand-in reports 40% until finish() is called, so the project would wait for ever. Let it finish now.
+  engine.finish();
   let last = null;
   const job = await until("project finished", 480000, async () => {
     last = await api("GET", `/jobs/${created.id}`);
@@ -146,7 +148,7 @@ async function makeProject() {
     fs.writeFileSync(prefsFile, JSON.stringify(PREFS));
     let app = startApp("previous");
     await waitForApi("previous");
-    const made = await makeProject();
+    const made = await makeProject(engine);
     jobId = made.id;
     jobFolder = path.join(appData, "jobs", jobId);
     const expected = keep(made);
