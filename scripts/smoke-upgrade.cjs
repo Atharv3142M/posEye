@@ -110,14 +110,23 @@ async function makeProject() {
   execFileSync(ffmpeg, ["-y", "-loglevel", "error", "-f", "lavfi", "-i", "testsrc2=size=1920x480:rate=10:duration=6", "-vf", "crop=640:480:x=200*t:y=0", video]);
   fs.writeFileSync(srt, Array.from({ length: 6 }, (_, i) =>
     `${i + 1}\n00:00:0${i},000 --> 00:00:0${i + 1},000\n[latitude: 48.00${i}000] [longitude: 11.000000] [rel_alt: 40.0 abs_alt: 500.0]\n`).join("\n"));
-  // The app takes the project only once its engine answers, so try again for a short while.
-  const created = await until("project accepted", 120000, async () => {
-    try { return await api("POST", "/jobs", { videoPath: video, srtPath: srt, preset: "low", name: PROJECT_NAME }); } catch { return null; }
-  });
-  const job = await until("project finished", 600000, async () => {
-    const now = await api("GET", `/jobs/${created.id}`);
-    if (now.stage === "error") throw new Error(`project failed: ${now.error}`);
-    return now.stage === "ready" && now;
+  // The project is accepted only once the engine answers, so wait for the app to report it.
+  let health = null;
+  await until("engine answers", 180000, async () => {
+    health = await (await fetch(`${API}/health`)).json();
+    return health?.nodeodm?.ok === true;
+  }).catch((err) => { throw new Error(`${err.message}; last health ${JSON.stringify(health).slice(0, 400)}`); });
+  const created = await api("POST", "/jobs", { videoPath: video, srtPath: srt, preset: "low", name: PROJECT_NAME });
+  let last = null;
+  const job = await until("project finished", 480000, async () => {
+    last = await api("GET", `/jobs/${created.id}`);
+    if (last.stage === "error") throw new Error(`project failed: ${last.error}`);
+    return last.stage === "ready" && last;
+  }).catch((err) => {
+    // Diagnostics for a timeout: the project's last state and the end of the previous version's log.
+    const logFile = path.join(logDir, "poseye-upgrade-previous.log");
+    const tail = fs.existsSync(logFile) ? fs.readFileSync(logFile, "utf8").slice(-3000) : "(no log)";
+    throw new Error(`${err.message}; health ${JSON.stringify(health).slice(0, 300)}; last project ${JSON.stringify(last).slice(0, 600)}; app log end: ${tail}`);
   });
   assert.ok(job.hasModel && job.isGeoreferenced, `the project made by the previous version is complete: ${JSON.stringify(keep(job))}`);
   return job;
