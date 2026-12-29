@@ -1,6 +1,5 @@
 """Disk estimate: calibrated on measured runs, approximate, and never refuses on a guess."""
 import shutil
-import subprocess
 from pathlib import Path
 
 import pytest
@@ -84,14 +83,16 @@ def test_the_plan_is_none_for_a_video_that_cannot_be_probed(tmp_path: Path, monk
 import io
 
 import orchestrator.cli as cli
-from pipeline.ffmpeg import ffmpeg_for_tests, resolve_ffmpeg
 
 
-def _clip(path: Path, seconds: int = 60) -> None:
-    # mpeg4 is built into every FFmpeg. The LGPL minimal build has no libx264, and its default MP4 encoder fails.
-    subprocess.run([resolve_ffmpeg(), "-v", "error", "-y", "-f", "lavfi", "-i",
-                    "testsrc2=size=3840x2160:rate=3", "-t", str(seconds), "-r", "3", "-c:v", "mpeg4", "-pix_fmt", "yuv420p", str(path)],
-                   check=True, timeout=300)
+def _probed_as_a_4k_clip(monkeypatch) -> None:
+    """The probe reports a one-minute 4K clip. The probe itself is tested on real clips in test_capture_probe;
+    generating a 4K clip here depends on the FFmpeg build and failed on the Windows runner."""
+    from types import SimpleNamespace
+
+    import pipeline.probe as probe
+
+    monkeypatch.setattr(probe, "probe_video", lambda _p: SimpleNamespace(duration_s=60.0, width=3840, height=2160))
 
 
 def _free(monkeypatch, free_bytes: int) -> None:
@@ -101,20 +102,20 @@ def _free(monkeypatch, free_bytes: int) -> None:
     monkeypatch.setattr(shutil, "disk_usage", lambda _p: Usage(free_bytes, 0, free_bytes))
 
 
-@pytest.mark.skipif(ffmpeg_for_tests() is None, reason="needs ffmpeg")
-def test_a_real_clip_is_probed_and_refused_when_the_disk_clearly_cannot_hold_it(tmp_path: Path, monkeypatch):
+def test_a_probed_clip_is_refused_when_the_disk_clearly_cannot_hold_it(tmp_path: Path, monkeypatch):
     video = tmp_path / "flight.mp4"
-    _clip(video)
+    video.write_bytes(b"x")
+    _probed_as_a_4k_clip(monkeypatch)
     _free(monkeypatch, 6 * GB)  # above the floor
     monkeypatch.setattr(de, "estimate_range", lambda *a: (30 * GB, 30 * GB))  # what a long 4K clip would need
     problem, warning = de.check_project_disk(video, 3.0, tmp_path)
     assert problem and "about 30 GB" in problem and warning is None
 
 
-@pytest.mark.skipif(ffmpeg_for_tests() is None, reason="needs ffmpeg")
 def test_a_tight_disk_gives_a_warning_and_the_run_goes_on(tmp_path: Path, monkeypatch):
     video = tmp_path / "flight.mp4"
-    _clip(video)
+    video.write_bytes(b"x")
+    _probed_as_a_4k_clip(monkeypatch)
     _free(monkeypatch, 6 * GB)
     monkeypatch.setattr(de, "estimate_range", lambda *a: (4 * GB, 8 * GB))  # fits the low end, not the high
     problem, warning = de.check_project_disk(video, 3.0, tmp_path)
