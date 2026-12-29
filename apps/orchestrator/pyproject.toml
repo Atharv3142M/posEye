@@ -28,6 +28,7 @@ dev = ["pytest>=8.0"]
 [project.scripts]
 dt-orchestrator = "orchestrator.main:run"
 dt-nodeodm = "orchestrator.nodeodm:cli_main"
+posEye-cli = "orchestrator.cli:run"
 
 [tool.setuptools.packages.find]
 where = ["src"]

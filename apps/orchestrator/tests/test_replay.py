@@ -172,3 +172,25 @@ def test_a_video_format_is_named_and_unknown_ones_are_served_as_bytes(tmp_path):
 
     assert video_media_type(tmp_path / "a.MOV") == "video/quicktime"
     assert video_media_type(tmp_path / "a.mkv") == "application/octet-stream"
+
+
+def test_the_replay_shows_frames_as_the_last_run_used_them(tmp_path):
+    """A frame left out at the last run shows as left out, and a frame put back shows as kept with its own picture."""
+    from orchestrator.replay import describe_replay
+
+    samples = [
+        {"index": 1, "timeS": 0.0, "outcome": "kept", "file": "image_000001.jpg", "sharpness": 300},
+        {"index": 2, "timeS": 0.33, "outcome": "little-movement", "sharpness": 200},
+        {"index": 3, "timeS": 0.67, "outcome": "kept", "file": "image_000002.jpg", "sharpness": 310},
+    ]
+    manifest = {
+        "frames": {"samples": samples},
+        "overridesAtRun": [{"index": 3, "action": "exclude", "reason": "smeared"}, {"index": 2, "action": "include", "reason": "sharp"}],
+        "overrides": [],  # set since the last run: not shown until the project is processed again
+    }
+    body = describe_replay(tmp_path, manifest, srt_path=None, georeferenced=False)
+    rows = {r["index"]: r for r in body["samples"]}
+    assert rows[3]["outcome"] == "left-out" and rows[3]["name"] is None and rows[3]["override"] == "exclude"
+    assert rows[2]["outcome"] == "kept" and rows[2]["name"] == "forced_000002.jpg" and rows[2]["override"] == "include"
+    assert rows[1]["outcome"] == "kept" and rows[1]["override"] is None
+    assert body["counts"] == {"kept": 2, "left-out": 1}
