@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import copy
-import shutil
 from datetime import datetime, timezone
 
 import pytest

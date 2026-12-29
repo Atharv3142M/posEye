@@ -6,7 +6,6 @@ the same telemetry, as extraction does. Nothing is kept for the dropped frames b
 from __future__ import annotations
 
 import subprocess
-from datetime import datetime
 from pathlib import Path
 
 from pipeline.errors import PipelineError

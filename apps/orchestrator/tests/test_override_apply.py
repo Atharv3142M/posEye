@@ -8,7 +8,7 @@ import pytest
 from PIL import Image
 from pipeline.errors import PipelineError
 from pipeline.exif import read_gps_exif
-from pipeline.ffmpeg import resolve_ffmpeg
+from pipeline.ffmpeg import generator_ffmpeg, resolve_ffmpeg
 from pipeline.forced import SourceMoved
 from pipeline.srt import parse_srt
 
@@ -18,7 +18,7 @@ from orchestrator.overrides_apply import apply_overrides, forced_name
 @pytest.fixture
 def video(tmp_path: Path) -> Path:
     path = tmp_path / "source.mp4"
-    subprocess.run([resolve_ffmpeg(), "-y", "-loglevel", "error", "-f", "lavfi", "-i", "testsrc2=size=320x240:rate=10:duration=12",
+    subprocess.run([generator_ffmpeg(), "-y", "-loglevel", "error", "-f", "lavfi", "-i", "testsrc2=size=320x240:rate=10:duration=12",
                     "-c:v", "libx264", "-pix_fmt", "yuv420p", str(path)], check=True)
     return path
 
