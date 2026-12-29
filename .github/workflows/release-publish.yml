@@ -1,0 +1,165 @@
+# Publishes posEye 1.0.1 and 1.1.0-beta.1. Runs ONLY when started by hand (Run workflow).
+# It first reruns every check. Nothing is published unless both pass.
+# It never overwrites a release or a tag at a different commit, and it never touches v1.0.0.
+# A re-run after a partial run reuses what already exists at the pinned commit and adds only what is missing.
+name: Release publish
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirm:
+        description: "Type publish-both to publish v1.0.1 (latest) and v1.1.0-beta.1 (prerelease)"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  guard:
+    name: Confirm the request
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require the confirmation text
+        run: |
+          if [ "${{ inputs.confirm }}" != "publish-both" ]; then
+            echo "Not confirmed. Re-run and type publish-both exactly."; exit 1
+          fi
+
+  check:
+    name: Check both versions
+    needs: guard
+    uses: ./.github/workflows/release-check.yml
+
+  publish:
+    name: Publish
+    needs: check
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      actions: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+      REPO: ${{ github.repository }}
+    steps:
+      - name: Download the checked bundles
+        uses: actions/download-artifact@v4
+        with:
+          pattern: checked-bundle-*
+          path: checked
+
+      - name: Publish v1.0.1 and v1.1.0-beta.1
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          # gh_try <gh api args...>: prints the result and returns 0 when found,
+          # returns 3 only for HTTP 404 (not found), and stops on any other failure.
+          # gh prints the error body to stdout, so the exit status is what decides.
+          gh_try() {
+            local errf out rc
+            errf=$(mktemp)
+            out=$(gh api "$@" 2>"$errf") && { rm -f "$errf"; printf '%s' "$out"; return 0; }
+            rc=$?
+            if grep -q 'HTTP 404' "$errf"; then rm -f "$errf"; return 3; fi
+            cat "$errf" >&2; rm -f "$errf"; exit "$rc"
+          }
+
+          # publish <version> <tag> <commit> <prerelease: true|false> <make_latest: true|false> <notes file>
+          publish() {
+            local ver="$1" tag="$2" commit="$3" prerelease="$4" latest="$5" notes="$6"
+            local dir="checked/checked-bundle-$ver"
+            echo "== $tag at $commit (prerelease=$prerelease, make_latest=$latest)"
+
+            # 1. The checked files must be there and match the checksum list
+            local inst
+            inst=$(find "$dir" -maxdepth 1 -name "posEye.Setup*.exe" | head -1)
+            [ -n "$inst" ] || { echo "No installer in the checked bundle for $ver"; exit 1; }
+            [ -f "$dir/SHA256SUMS.txt" ] || { echo "No SHA256SUMS.txt for $ver"; exit 1; }
+            local sum
+            sum=$(sha256sum "$inst" | cut -d' ' -f1)
+            grep -q "$sum" "$dir/SHA256SUMS.txt" || { echo "SHA256SUMS.txt does not list $sum"; exit 1; }
+
+            # 2. Tag: create it, or reuse it only if it already sits on the pinned commit
+            local tag_sha="" rc=0
+            tag_sha=$(gh_try "repos/$REPO/git/ref/tags/$tag" --jq '.object.sha') && rc=0 || rc=$?
+            if [ "$rc" -eq 3 ]; then tag_sha=""; elif [ "$rc" -ne 0 ]; then exit "$rc"; fi
+            if [ -n "$tag_sha" ]; then
+              if [ "$tag_sha" != "$commit" ]; then
+                echo "Tag $tag exists at $tag_sha, not $commit. Stop."; exit 1
+              fi
+              echo "Tag $tag already at $commit; reusing it"
+            else
+              gh api -X POST "repos/$REPO/git/refs" -f ref="refs/tags/$tag" -f sha="$commit" >/dev/null
+              echo "created tag $tag at $commit"
+            fi
+
+            # 3. Release: create it, or reuse it if it is for this tag and is already published
+            local rel_id="" draft
+            rel_id=$(gh_try "repos/$REPO/releases/tags/$tag" --jq '.id') && rc=0 || rc=$?
+            if [ "$rc" -eq 3 ]; then rel_id=""; elif [ "$rc" -ne 0 ]; then exit "$rc"; fi
+            if [ -n "$rel_id" ]; then
+              draft=$(gh_try "repos/$REPO/releases/$rel_id" --jq '.draft')
+              [ "$draft" = "false" ] || { echo "Release $tag exists as a draft. Stop."; exit 1; }
+              echo "Release $tag already exists (id $rel_id); adding only missing assets"
+            else
+              # Strings for make_latest and the body; booleans for draft and prerelease
+              rel_id=$(gh api -X POST "repos/$REPO/releases" \
+                -f tag_name="$tag" \
+                -f target_commitish="$commit" \
+                -f name="posEye $ver" \
+                -f body="$(cat "$notes")" \
+                -F draft=false \
+                -F prerelease="$prerelease" \
+                -f make_latest="$latest" \
+                --jq '.id')
+              echo "created release $tag (id $rel_id)"
+            fi
+
+            # 4. Assets: upload only the ones not already on the release
+            local existing f name
+            existing=$(gh api --paginate "repos/$REPO/releases/$rel_id/assets" --jq '.[].name')
+            for f in "$inst" "$dir/SHA256SUMS.txt" "$dir"/sources/* "$dir"/scripts/* \
+                     "$dir/fetch-verify-release.ps1" "$dir/verify-release.ps1"; do
+              [ -f "$f" ] || continue
+              name=$(basename "$f")
+              if printf '%s\n' "$existing" | grep -qxF "$name"; then
+                echo "asset $name already attached"; continue
+              fi
+              curl -fsS -X POST \
+                -H "Authorization: Bearer $GH_TOKEN" \
+                -H "Accept: application/vnd.github+json" \
+                -H "Content-Type: application/octet-stream" \
+                --data-binary @"$f" \
+                "https://uploads.github.com/repos/$REPO/releases/$rel_id/assets?name=$name" >/dev/null
+              echo "uploaded $name"
+            done
+
+            # 5. Verify: the release is public with the expected flags, and the installer digest matches
+            gh api "repos/$REPO/releases/$rel_id" \
+              --jq '"\(.tag_name) draft=\(.draft) prerelease=\(.prerelease)"'
+            local api_digest
+            api_digest=$(gh api "repos/$REPO/releases/$rel_id/assets" --paginate \
+              --jq ".[] | select(.name == \"$(basename "$inst")\") | .digest" | head -1)
+            echo "installer local sha256:$sum, GitHub digest: ${api_digest:-not reported}"
+            if [ -n "$api_digest" ] && [ "$api_digest" != "sha256:$sum" ]; then
+              echo "Digest mismatch for $ver. Stop."; exit 1
+            fi
+          }
+
+          publish "1.0.1" "v1.0.1" "d4d2c3145fa7fa2ba02f43b3d1bbde67eb599967" "false" "true" \
+            "checked/checked-bundle-1.0.1/RELEASE_NOTES_v1.0.1.md"
+          publish "1.1.0-beta.1" "v1.1.0-beta.1" "5e5d7f354e3c33a3bfd3accef7841ef9abaff630" "true" "false" \
+            "checked/checked-bundle-1.1.0-beta.1/RELEASE_NOTES_v1.1.0-beta.1.md"
+
+      - name: Show the release pages
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          for tag in v1.0.1 v1.1.0-beta.1; do
+            gh api "repos/${{ github.repository }}/releases/tags/$tag" \
+              --jq '"\(.tag_name) prerelease=\(.prerelease) draft=\(.draft) \(.html_url)"'
+          done
