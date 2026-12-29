@@ -91,6 +91,12 @@ if (-not $sevenZ) { $sevenZ = "C:\Program Files\7-Zip\7z.exe" }
 if (-not (Test-Path $sevenZ)) { Stop-Check "7-Zip not found. Install 7-Zip to check the installer contents" }
 $unpack = Join-Path $WorkDir "unpacked"
 & $sevenZ x -y "-o$unpack" $inst_exe.FullName | Out-Null
+# electron-builder NSIS keeps the app payload in a nested .7z (app-64.7z); unpack those too
+$nested = @(Get-ChildItem $unpack -Recurse -Filter *.7z)
+foreach ($n in $nested) {
+  $sub = Join-Path $unpack ("nested-" + $n.BaseName)
+  & $sevenZ x -y "-o$sub" $n.FullName | Out-Null
+}
 $ffInInst = Get-ChildItem $unpack -Recurse -Filter ffmpeg.exe | Select-Object -First 1
 if (-not $ffInInst) { Stop-Check "ffmpeg.exe not found inside the installer" }
 $ffHash = (Get-FileHash $ffInInst.FullName -Algorithm SHA256).Hash.ToLower()
