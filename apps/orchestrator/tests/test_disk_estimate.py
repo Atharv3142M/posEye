@@ -84,10 +84,11 @@ def test_the_plan_is_none_for_a_video_that_cannot_be_probed(tmp_path: Path, monk
 import io
 
 import orchestrator.cli as cli
+from pipeline.ffmpeg import ffmpeg_for_tests, resolve_ffmpeg
 
 
 def _clip(path: Path, seconds: int = 60) -> None:
-    subprocess.run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi", "-i",
+    subprocess.run([resolve_ffmpeg(), "-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi", "-i",
                     f"testsrc2=size=3840x2160:rate=3:duration={seconds}", "-c:v", "libx264", "-preset",
                     "ultrafast", "-pix_fmt", "yuv420p", str(path)], check=True)
 
@@ -99,7 +100,7 @@ def _free(monkeypatch, free_bytes: int) -> None:
     monkeypatch.setattr(shutil, "disk_usage", lambda _p: Usage(free_bytes, 0, free_bytes))
 
 
-@pytest.mark.skipif(shutil.which("ffmpeg") is None, reason="needs ffmpeg")
+@pytest.mark.skipif(ffmpeg_for_tests() is None, reason="needs ffmpeg")
 def test_a_real_clip_is_probed_and_refused_when_the_disk_clearly_cannot_hold_it(tmp_path: Path, monkeypatch):
     video = tmp_path / "flight.mp4"
     _clip(video)
@@ -109,7 +110,7 @@ def test_a_real_clip_is_probed_and_refused_when_the_disk_clearly_cannot_hold_it(
     assert problem and "about 30 GB" in problem and warning is None
 
 
-@pytest.mark.skipif(shutil.which("ffmpeg") is None, reason="needs ffmpeg")
+@pytest.mark.skipif(ffmpeg_for_tests() is None, reason="needs ffmpeg")
 def test_a_tight_disk_gives_a_warning_and_the_run_goes_on(tmp_path: Path, monkeypatch):
     video = tmp_path / "flight.mp4"
     _clip(video)
