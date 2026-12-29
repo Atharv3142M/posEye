@@ -41,6 +41,7 @@
     "directories": {
       "output": "release"
     },
+    "afterPack": "scripts/normalize-timestamps.cjs",
     "files": [
       "dist/**/*",
       "electron/**/*",

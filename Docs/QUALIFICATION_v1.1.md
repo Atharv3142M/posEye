@@ -33,6 +33,7 @@ From source on Linux, 4 CPU cores, 16 GB, NodeODM 3.6.2, Fast. "Killed" means th
 | Flight | What was done | Result |
 | --- | --- | --- |
 | First 20 s of [Path5](https://zenodo.org/records/17990832), 4K, 30 GPS entries a second | Two projects started; killed with one in the engine and one waiting; both resumed | Both finished in order with 48 of 48 frames placed. The first continued the same engine task |
+| The same 20 s clip, NodeODM 3.6.2 in its Docker container on a Linux cloud VM (4 cores, 15 GB), Medium, then two projects at Fast | Medium: killed with SIGKILL at 38% in the engine, then resumed. Fast: two queued, first killed in the engine, both resumed | Medium: finished, 48 of 48 placed, and the resume sent no new engine task. Fast: both finished in order; the second sent its own task only after the first ended. Run on main 56bcc99 |
 | First 60 s of [a Phantom 4 RTK flight](https://zenodo.org/records/23249633), 4K, one GPS entry a second, nine surveyed targets | Paused for control points, killed, exported 6 points through the tagger's service, submitted, killed in the engine, resumed | Finished, 32 of 32 frames placed, record holds the hash and counts of the control file |
 | The same, with **Run again** | Same control file, after fix 1 | Fit to the 6 points: 0.14 m RMS. The comparison found the inputs and frames the same and named the changed engine option |
 
@@ -75,10 +76,31 @@ Preparation takes as long as before (table above). Opening a folder of four or f
 
 | Gap | What it needs |
 | --- | --- |
-| Resume and queue in the packaged app with the real engine | A Windows 11 PC with Docker. CI's Windows machines cannot run the engine's Linux container |
+| Resume and queue in the packaged Windows app with the real engine | Engine-level resume and queue pass on Linux (table above). The packaged app needs a Windows 11 PC with Docker: CI's Windows machines cannot run the engine's Linux container |
 | Two projects at once | Not offered. The engine runs one task at a time by default. Needs a measurement at Balanced on a PC with 32 GB or more |
 | Warning when solved cameras are far from GPS | Development. Without it, Fast can deliver a bent model of Path5 that looks finished |
 | Autel | A full recording with its video and a clear licence ([issue 18](https://github.com/Atharv3142M/posEye/issues/18)) |
 | Mavic Air 2, Air 2S and Mavic Pro telemetry with video | One flight of each with its SRT. Only the telemetry files were tested |
 | Accuracy | More flights with surveyed points kept out of the control file, at Balanced |
 | Beta | 1.0.0 released, then the owner's go-ahead |
+
+## Packaged run on a Windows PC with Docker (open)
+
+Not run yet. It needs a Windows 11 PC with Docker Desktop. Only the owner's PC may be used. Steps:
+
+1. Install the 1.1.0-beta.1 installer from its release page and check its SHA-256 against `SHA256SUMS.txt`. Start Docker Desktop and wait until it reports running.
+2. Start posEye. Wait for **Engine ready**. Create project A from a 20 s clip with its SRT, at Fast.
+3. When A reaches the reconstruction stage (about 40%), end the app from Task Manager (not the window), with its engine task running.
+4. Reopen posEye. Find A in the list and press **Resume**. Create project B from the same clip at Fast, and while A is still running, press **Start** on B.
+5. Let both finish.
+
+**Pass when all of these hold:**
+- After step 4, A resumes at the engine stage (its record shows `from: engine`), with no second upload. The engine task list in Docker's NodeODM shows one task for A, not two.
+- A ends ready with every frame placed, and its record lists the resume.
+- B waits in the queue (status `queued`) while A runs. B sends its own engine task only after A ends.
+- B ends ready with its record and a model.
+- No error is shown in the app, and the app log has no traceback.
+
+Record the Windows, Docker Desktop and NodeODM versions, the installer SHA-256 and the result of each step in `Docs/RELEASE_PLAN_1.0.md` or issue 13.
+
+A failure in step 4 is a bug: keep the project folder and the app log, and do not run the steps again until it is fixed.
