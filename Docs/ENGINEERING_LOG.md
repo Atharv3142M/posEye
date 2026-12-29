@@ -469,3 +469,29 @@ Fixes from these runs: the backend's refusal line is passed to the startup error
 Memory stayed flat, so the frame count does not raise memory here. Disk is the concern: kept frames take about 1.7 MB each in the project folder, and the preflight only requires 5 GB free. A 30-minute 4K clip at 3 fps would keep about 4,700 frames, roughly 8 GB, before the engine's own copy. The preflight does not estimate this. **Not changed:** a fix needs a size estimate from duration and fps, which is a product decision. Recommended as the next step.
 
 **Not measured:** a real engine run on 4K (the stand-in was used); clips longer than 64 s; the packaged Windows build.
+
+## 2026-12-28, section 8: approximate disk estimate before a project runs (stacked on #120)
+
+- **Module:** `orchestrator/disk_estimate.py`. Peak bytes = sampled frames (duration × fps, all counted as kept) × (2 × frame size + 2 × output size) + 50 MB. Frame size is 0.21 MB per megapixel (4K JPEG measured at 1.73 MB, 287 MB for 166 frames). Output size is 5 MB per frame (Path5 14 s repeat run: DSM, DTM and orthophoto about 150 MB for 30 frames).
+- **Why twice:** frames exist in our folder and in the engine's task copy; outputs exist in the engine's archive and our unpacked copy. Measured: our folder has no frames after a finished run.
+- **Verdicts:** refuse under the 5 GB floor (as before); refuse when free space is under half the estimate; warn when it is under the estimate, and the run goes on; say nothing otherwise. The estimate is labelled approximate in every message.
+- **Wiring:** `posEye-cli run` (refuse exit 3, warning on stderr) and the app's project start (refuse as 507 with the message, warning in the app log). A video that cannot be probed gives neither, so nothing is guessed. The app's UI does not yet show the warning; it is only in the app log.
+- **Known over-estimate:** all sampled frames are counted as kept. Measured keep rates were 71 percent (14 s repeat run, 3 fps) to 86 percent (Path5 4K, 3 fps), and 29 percent at 10 fps.
+- **Not measured:** outputs for low and medium presets (the same 5 MB per frame is used for all presets); large-area outputs; a real engine run that fills the disk.
+- **Tests:** `tests/test_disk_estimate.py` (9): calibration sanity against the measured Path5 run, monotonic in length, fps and picture size, refusal of unknown inputs, floor, refuse and warn thresholds, a real clip probed, and the CLI exit 3.
+
+### Follow-up: the estimate on the New project screen
+
+- **Refusal now uses the low end.** The estimate gives two figures: the high end (every sampled frame kept) and the low end (29 percent of frames kept, the lowest keep rate measured). The run is refused only when free space is below the low end, so an ordinary video that fits after filtering is not refused. Free space between the low and high ends is a warning, and the run can go on. The 5 GB floor is unchanged.
+- **Endpoint:** `POST /probe/disk` (authenticated) takes `videoPath` and `fps`, and returns the low and high estimates, free space, the verdict and a plain message. It returns `estimate: null` when the video cannot be probed.
+- **Screen:** New project shows a "Disk space" section in the Before you start panel, with the estimate range, free space on the projects drive, the warning or the refusal in plain words, and says the estimate is approximate. It refreshes when the video or the frame rate changes. Start is disabled on a refusal; the backend still refuses too.
+- **Checked in the real Electron app** (Linux, Xvfb, Playwright, dev server; free space 52.8 GB):
+
+| Clip | Estimate | Result on screen |
+|---|---|---|
+| Path5 4K, 64 s, 3 fps | 0.8 to 2.6 GB | No warning; the approximate note only |
+| 4K black, 1 h, 3 fps | 41 to 142 GB | Warning: may need up to 142 GB, you can go on |
+| 4K black, 2 h, 3 fps | 83 to 284 GB | Refused in plain words: needs about 83 to 284 GB, only 52.8 GB free |
+
+  Start processing stayed disabled in all three runs because this container's Docker engine is not running ("Starting Docker" is red), so the Start path itself was not exercised here.
+- **Tests:** orchestrator suite 576 passed, 1 skipped; `test_disk_estimate.py` 16 passed. Desktop `tsc --noEmit` and `vite build` pass. `node tests/run.cjs` has one failure, the Draco test, which runs Electron as root without `--no-sandbox`; it is outside this change.
