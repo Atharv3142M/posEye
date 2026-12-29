@@ -88,9 +88,9 @@ from pipeline.ffmpeg import ffmpeg_for_tests, resolve_ffmpeg
 
 
 def _clip(path: Path, seconds: int = 60) -> None:
-    # No codec named: the LGPL minimal FFmpeg has no libx264, and the default encoder is enough here.
+    # mpeg4 is built into every FFmpeg. The LGPL minimal build has no libx264, and its default MP4 encoder fails.
     subprocess.run([resolve_ffmpeg(), "-v", "error", "-y", "-f", "lavfi", "-i",
-                    "testsrc2=size=3840x2160:rate=3", "-t", str(seconds), "-r", "3", "-pix_fmt", "yuv420p", str(path)],
+                    "testsrc2=size=3840x2160:rate=3", "-t", str(seconds), "-r", "3", "-c:v", "mpeg4", "-pix_fmt", "yuv420p", str(path)],
                    check=True, timeout=300)
 
 
