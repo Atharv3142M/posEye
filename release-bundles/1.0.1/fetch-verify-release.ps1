@@ -20,8 +20,12 @@ function Ok($msg) { Write-Host "OK    $msg" -ForegroundColor Green }
 function Note($msg) { Write-Host "NOTE  $msg" -ForegroundColor Yellow }
 
 # 0. Who is running this (login name only, no token)
-$login = gh api user --jq .login 2>$null
-if (-not $login) { Stop-Check "gh is not signed in. Run: gh auth login" }
+if ($env:GITHUB_ACTIONS -eq "true") {
+  $login = "github-actions (CI token)"
+} else {
+  $login = gh api user --jq .login 2>$null
+  if (-not $login) { Stop-Check "gh is not signed in. Run: gh auth login" }
+}
 Ok "signed in to GitHub as $login"
 
 # 1. The run must be a successful run of the commit we expect
