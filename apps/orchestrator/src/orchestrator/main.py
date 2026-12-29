@@ -856,6 +856,7 @@ class CaptureProbeBody(BaseModel):
 def probe_capture(body: CaptureProbeBody) -> dict:
     """Capture warnings measured on a sample of frames, before processing starts. Heuristics, not a prediction."""
 
+    from pipeline import coverage_estimate
     from pipeline.capture_check import assess
     from pipeline.capture_sample import SampleError, sample_flight
     from pipeline.probe import probe_video, video_timing
@@ -871,11 +872,14 @@ def probe_capture(body: CaptureProbeBody) -> dict:
     except Exception:
         timing = None  # the packet read can fail on a damaged file; the other checks still run
     telemetry = None
+    coverage = None
     if body.srtPath:
         try:
-            telemetry = describe(parse_srt(_import(body.srtPath)))
+            srt_samples = parse_srt(_import(body.srtPath))
         except OSError as exc:
             raise HTTPException(400, f"Could not read the telemetry file: {exc.strerror}") from exc
+        telemetry = describe(srt_samples)
+        coverage = coverage_estimate.estimate(srt_samples)
     threshold = body.blurThreshold if body.blurThreshold and body.blurThreshold > 0 else 40.0
     try:
         sample = sample_flight(video, info.duration_s or 0.0)
@@ -884,7 +888,7 @@ def probe_capture(body: CaptureProbeBody) -> dict:
     result = assess(video={"durationS": info.duration_s}, timing=timing, telemetry=telemetry,
                     sharpness=sample["sharpness"], blur_threshold=threshold, movement=sample["movement"],
                     texture=sample["texture"], repeats=sample["repeats"])
-    return {**result, "sampledFrames": len(sample["sharpness"]), "blurThreshold": threshold}
+    return {**result, "sampledFrames": len(sample["sharpness"]), "blurThreshold": threshold, "coverageEstimate": coverage}
 
 
 class DiskCheckBody(BaseModel):
