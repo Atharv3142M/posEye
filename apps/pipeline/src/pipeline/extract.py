@@ -271,6 +271,15 @@ def extract_frames(
         samples_log[path] = entry
     if record is not None:
         record["samples"] = list(samples_log.values())
+        record["filter"] = {
+            "fps": config.fps, "blurThreshold": config.blur_threshold, "minMovement": config.min_movement,
+            "rules": [
+                "blurred: the sharpness (variance of the Laplacian of the grey frame) is below blurThreshold.",
+                "little-movement: the picture moved less than minMovement of its width since the last kept frame.",
+                "kept: sharp enough, and moved enough since the last kept frame (or there is no earlier kept frame).",
+                "unreadable: the frame could not be read or scored.",
+            ],
+        }
     dropped_blur = sum(1 for s in scores if s.sharpness < config.blur_threshold)
     dropped_dup = max(0, len(scores) - dropped_blur - len(kept))
 

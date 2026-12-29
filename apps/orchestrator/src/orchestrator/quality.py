@@ -132,6 +132,8 @@ def build(job: Any, manifest: dict[str, Any], frames: list[dict[str, Any]] | Non
         },
         "frames": {
             "sampled": sum(counts.values()) if counts else None, "kept": counts.get("kept"), "rejected": rejected or None,
+            "blurThreshold": (record.get("selection") or {}).get("blurThreshold"),
+            "minMovement": (record.get("selection") or {}).get("minMovement"),
             "placedByEngine": placed if frames is not None else None,
             "gpsButNotPlaced": unplaced_gps if frames is not None else None,
         },
@@ -200,7 +202,7 @@ th[scope=row]{{width:14rem;font-weight:600}}h2{{font-size:1.1rem;margin-top:1.8r
 <p class="note">{e(report['note'])}</p>
 <section><h2>Warnings</h2><ul>{warnings}</ul></section>
 {table('Processing', [('Quality preset', pr.get('preset')), ('Engine', pr.get('engineVersion')), ('Engine image', pr.get('image')), ('Processing time (s)', pr.get('processingSeconds')), ('Resumed', pr.get('resumes'))])}
-{table('Frames', [('Sampled', fr.get('sampled')), ('Kept', fr.get('kept')), ('Rejected', ', '.join(f'{k}: {v}' for k, v in (fr.get('rejected') or {}).items()) or None), ('Placed by the engine', fr.get('placedByEngine')), ('GPS but not placed', fr.get('gpsButNotPlaced'))])}
+{table('Frames', [('Sampled', fr.get('sampled')), ('Kept', fr.get('kept')), ('Blur threshold', fr.get('blurThreshold')), ('Minimum movement', fr.get('minMovement')), ('Rejected', ', '.join(f'{k}: {v}' for k, v in (fr.get('rejected') or {}).items()) or None), ('Placed by the engine', fr.get('placedByEngine')), ('GPS but not placed', fr.get('gpsButNotPlaced'))])}
 <section><h2>Cameras</h2><p>Frames by camera model. The lens values were estimated by the engine; they are not a calibration.</p>
 <table><tr><th>Model</th><th>Frames</th><th>Projection</th><th>Size (px)</th><th>Focal</th><th>Distortion</th></tr>{models or "<tr><td colspan='6'>None</td></tr>"}</table></section>
 {table('Camera to GPS', [('Cameras compared', ga.get('count')), ('Median (m)', ga.get('medianM')), ('95th percentile (m)', ga.get('p95M')), ('Largest (m)', ga.get('maxM')), (f'Beyond {DRIFT_M:g} m', ga.get('beyondThresholdCount'))])}
