@@ -97,12 +97,21 @@ foreach ($n in $nested) {
   $sub = Join-Path $unpack ("nested-" + $n.BaseName)
   & $sevenZ x -y "-o$sub" $n.FullName | Out-Null
 }
-$ffInInst = Get-ChildItem $unpack -Recurse -Filter ffmpeg.exe | Select-Object -First 1
-if (-not $ffInInst) { Stop-Check "ffmpeg.exe not found inside the installer" }
+$roots = @($unpack)
+$ffInInst = Get-ChildItem $unpack -Recurse -Filter ffmpeg.exe -ErrorAction SilentlyContinue | Select-Object -First 1
+if (-not $ffInInst) {
+  # Fall back to a silent install into a scratch folder (nothing is installed on this machine)
+  $inst_dir = Join-Path $WorkDir "installed"
+  Start-Process -FilePath $inst_exe.FullName -ArgumentList @("/S", "/D=$inst_dir") -Wait
+  $roots += $inst_dir
+  $ffInInst = Get-ChildItem $inst_dir -Recurse -Filter ffmpeg.exe -ErrorAction SilentlyContinue | Select-Object -First 1
+}
+if (-not $ffInInst) { Stop-Check "ffmpeg.exe not found in the installer or in a silent install" }
 $ffHash = (Get-FileHash $ffInInst.FullName -Algorithm SHA256).Hash.ToLower()
 if ($ffHash -ne $recFf) { Stop-Check "ffmpeg.exe in the installer is $ffHash, the build recorded $recFf" }
 Ok "ffmpeg.exe inside the installer matches the build log"
-if (Get-ChildItem $unpack -Recurse -Filter ffprobe.exe) { Stop-Check "ffprobe.exe is inside the installer, but it should not be" }
+$probe = $roots | ForEach-Object { Get-ChildItem $_ -Recurse -Filter ffprobe.exe -ErrorAction SilentlyContinue }
+if ($probe) { Stop-Check "ffprobe.exe is inside the installer, but it should not be" }
 Ok "no ffprobe.exe inside the installer"
 
 # 7. FFmpeg source signature (gpg, if present)
