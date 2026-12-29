@@ -14,6 +14,8 @@ CHECK_VERSION = 1  # raise when the same inputs could get a different verdict
 
 SHORT_FLIGHT_S = 20.0  # fewer seconds than this leave few frames to match
 LONG_GPS_GAP_S = 5.0  # a hole in the position record longer than this leaves frames without a place
+REPEAT_SHARE = 0.2  # more pairs of sampled frames repeating than this suggests a frozen or duplicated video
+FLAT_TEXTURE = 12.0  # grey-level spread below this leaves too little detail for matching
 BLURRED_SHARE = 0.3  # more of the sampled frames than this below the sharpness threshold
 LITTLE_MOTION_SHARE = 0.5  # more of the frame pairs than this barely moved (hovering or a still camera)
 MIN_MOTION = 0.02  # the share of the frame width the picture moved, the same limit the frame filter uses
@@ -26,7 +28,8 @@ def _check(check_id: str, label: str, status: str, detail: str, advice: str | No
 
 
 def assess(*, video: dict[str, Any], timing: dict[str, Any] | None, telemetry: dict[str, Any] | None,
-           sharpness: Iterable[float], blur_threshold: float, movement: Iterable[float | None]) -> dict[str, Any]:
+           sharpness: Iterable[float], blur_threshold: float, movement: Iterable[float | None],
+           texture: Iterable[float] | None = None, repeats: Iterable[bool] | None = None) -> dict[str, Any]:
     """The checks for one flight. `status` is ok, warn, or unknown (not measured). Nothing is combined into a score."""
     checks: list[dict[str, Any]] = []
     duration = video.get("durationS")
@@ -35,6 +38,16 @@ def assess(*, video: dict[str, Any], timing: dict[str, Any] | None, telemetry: d
                              "Fly a longer pass over the same area, or expect few frames to match."))
     elif duration is not None:
         checks.append(_check("length", "Flight length", "ok", f"The video lasts {duration:.0f} s."))
+
+    width, height, codec = video.get("width"), video.get("height"), video.get("codec")
+    if width and height:
+        size = f"{width} x {height} pixels"
+        if codec:
+            checks.append(_check("format", "Video format", "ok", f"{size}, codec {codec}."))
+        else:
+            checks.append(_check("format", "Video format", "unknown", f"{size}. The codec could not be read."))
+    else:
+        checks.append(_check("format", "Video format", "unknown", "The picture size could not be read."))
 
     if timing and timing.get("variableFrameRate"):
         checks.append(_check("frame-rate", "Variable frame rate", "warn",
@@ -85,6 +98,26 @@ def assess(*, video: dict[str, Any], timing: dict[str, Any] | None, telemetry: d
         checks.append(_check("motion", "Movement between frames", status,
                              f"{still:.0%} of {len(moves)} frame pairs moved less than {MIN_MOTION:.0%} of the width.",
                              "Fly a steady pass; hovering frames add little." if status == "warn" else None))
+
+    pairs = list(repeats) if repeats is not None else []
+    if len(pairs) < MIN_SAMPLE:
+        checks.append(_check("repeats", "Repeated frames", "unknown", f"Only {len(pairs)} frame pairs were sampled; at least {MIN_SAMPLE} are needed."))
+    else:
+        share = sum(pairs) / len(pairs)
+        status = "warn" if share > REPEAT_SHARE else "ok"
+        checks.append(_check("repeats", "Repeated frames", status,
+                             f"{share:.0%} of {len(pairs)} frame pairs show the same picture.",
+                             ("The video may be frozen or duplicated in places. Check the file before flying the same area again.") if status == "warn" else None))
+
+    flat = list(texture) if texture is not None else []
+    if len(flat) < MIN_SAMPLE:
+        checks.append(_check("texture", "Picture detail", "unknown", f"Only {len(flat)} frames were sampled; at least {MIN_SAMPLE} are needed."))
+    else:
+        median = sorted(flat)[len(flat) // 2]
+        status = "warn" if median < FLAT_TEXTURE else "ok"
+        checks.append(_check("texture", "Picture detail", status,
+                             f"The median picture has a grey spread of {median:.0f} of 255.",
+                             ("Little detail to match: water, snow or bare sand give few points. Fly over a textured area if you can.") if status == "warn" else None))
 
     warnings = [c for c in checks if c["status"] == "warn"]
     return {
