@@ -3,7 +3,6 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
-from types import SimpleNamespace
 
 import pytest
 
@@ -55,14 +54,14 @@ def test_a_restart_retries_the_kept_cancel_and_clears_it(tmp_path: Path, monkeyp
         def __init__(self, url=None, timeout=None):
             self.url = url
 
-        def task_info(self, uuid):
+        def status(self, uuid):
             return TaskInfo(uuid, 20, 0, "", {})
 
-        def cancel_task(self, uuid):
+        def cancel(self, uuid):
             asked.append((self.url, uuid))
             return True
 
-    monkeypatch.setattr(jobs_mod, "NodeODMClient", _Engine)
+    monkeypatch.setattr(jobs_mod, "engine_for_url", _Engine)
     restarted = JobStore(tmp_path)  # a new process reads the same folder
     assert restarted.retry_pending_cancels() == 0
     assert asked == [(OFFLINE, "task-9")]
@@ -79,8 +78,8 @@ def test_a_task_the_engine_already_forgot_is_not_kept(tmp_path: Path, monkeypatc
         def __init__(self, url=None, timeout=None):
             pass
 
-        def task_info(self, uuid):
+        def status(self, uuid):
             raise TaskLost("gone")
 
-    monkeypatch.setattr(jobs_mod, "NodeODMClient", _Gone)
+    monkeypatch.setattr(jobs_mod, "engine_for_url", _Gone)
     assert JobStore(tmp_path).retry_pending_cancels() == 0
