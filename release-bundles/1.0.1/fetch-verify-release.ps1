@@ -53,9 +53,17 @@ function Zip-Of($name) {
   # The artifact's own zip, fetched through the API. cmd keeps the bytes intact (PowerShell's pipeline would not).
   $id = ($arts | Where-Object { $_.name -eq $name }).id
   $out = Join-Path $WorkDir ("$name.zip")
-  cmd /c "gh api repos/$Repo/actions/artifacts/$id/zip > `"$out`""
-  if ($LASTEXITCODE -ne 0 -or -not (Test-Path $out)) { Stop-Check "could not download the zip of $name" }
-  return $out
+  # A job with a timeout: a hung download must stop the run, not wait forever. One retry.
+  for ($try = 1; $try -le 2; $try++) {
+    if (Test-Path $out) { Remove-Item $out -Force }
+    $job = Start-Job -ScriptBlock { param($repo, $id, $out) cmd /c "gh api repos/$repo/actions/artifacts/$id/zip > `"$out`"" } -ArgumentList $Repo, $id, $out
+    $done = Wait-Job $job -Timeout 300
+    if ($done) { Receive-Job $job | Out-Null }
+    Remove-Job $job -Force
+    if ($done -and (Test-Path $out) -and (Get-Item $out).Length -gt 0) { return $out }
+    Write-Host "NOTE  zip download of $name try $try failed or timed out; retrying once" -ForegroundColor Yellow
+  }
+  Stop-Check "could not download the zip of $name (empty or timed out twice)"
 }
 $instZip = Zip-Of $instName
 $ffZip = Zip-Of "ffmpeg-minimal"
