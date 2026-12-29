@@ -5,20 +5,15 @@ import {
   BufferGeometry,
   DirectionalLight,
   DoubleSide,
-  Float32BufferAttribute,
   GridHelper,
   Group,
   Line,
   LineBasicMaterial,
-  Matrix4,
   Mesh,
   MeshBasicMaterial,
   Object3D,
   PerspectiveCamera,
-  Plane,
   PlaneGeometry,
-  Points,
-  PointsMaterial,
   Raycaster,
   RingGeometry,
   Scene,
@@ -33,8 +28,8 @@ import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { DRACOLoader } from "three/examples/jsm/loaders/DRACOLoader.js";
 import { apiTokenSync } from "../api";
-import { keyOf, parseKey, parseNode, planCloud, type CloudHierarchy, type Vec3 } from "../utils/cloudLod";
-import { clipPlanes, inClipBand, placeCloudObject } from "../utils/cloudFrame";
+import type { Vec3 } from "../utils/cloudLod";
+import { inClipBand } from "../utils/cloudFrame";
 import { toast } from "./Toast";
 import {
   extractCesiumRtcCenter,
@@ -47,6 +42,11 @@ import {
 } from "../utils/coords";
 import { FIT_DIRECTION, fitDistance } from "../utils/framing";
 import { resolveDracoDecoderPath } from "../utils/draco";
+import { applyClipToObject, disposeObjectTree } from "../utils/threeScene";
+import { noteRender } from "../utils/renderStats";
+import { useStreamedCloud } from "../hooks/useStreamedCloud";
+import { useCloudPreview } from "../hooks/useCloudPreview";
+import { usePointSelection } from "../hooks/usePointSelection";
 import { formatPosition, type ViewTarget, type XY } from "../utils/map";
 
 export type MeasureResult = {
@@ -135,16 +135,6 @@ interface ThreeViewerProps {
 }
 
 const ACCENT = 0xf56a1d;
-// Frames drawn and their average draw time, read by the viewer checks (window.__posEyeRender).
-const renderStats = { frames: 0, avgMs: 0 };
-function noteRender(ms: number) {
-  renderStats.frames += 1;
-  renderStats.avgMs = renderStats.avgMs ? renderStats.avgMs * 0.9 + ms * 0.1 : ms;
-  (window as unknown as { __posEyeRender?: unknown }).__posEyeRender = renderStats;
-}
-// shortcut: points held on the GPU at once, about 24 bytes each; raise when the frame rate and memory measurements allow.
-const CLOUD_POINT_BUDGET = 3_000_000;
-const MAX_IN_FLIGHT = 4;
 
 const ThreeViewer = forwardRef<ThreeViewerHandle, ThreeViewerProps>(function ThreeViewer(
   {
@@ -210,14 +200,7 @@ const ThreeViewer = forwardRef<ThreeViewerHandle, ThreeViewerProps>(function Thr
   // Mesh and points share the same height band; a material needs its planes set before it draws.
   // Picks skip what clipping hides: a click must not land on a surface the user cannot see.
   const visibleHits = <T extends { point: Vector3 }>(hits: T[]) => hits.filter((h) => inClipBand(clipRef.current, modelBaseYRef.current, h.point.y));
-  const applyClip = (obj: Object3D) => {
-    const planes = clipPlanes(clipRef.current, modelBaseYRef.current);
-    obj.traverse((o) => {
-      const mats = (o as Mesh).material;
-      if (!mats) return;
-      for (const m of Array.isArray(mats) ? mats : [mats]) m.clippingPlanes = planes;
-    });
-  };
+  const applyClip = (obj: Object3D) => applyClipToObject(obj, clipRef.current, modelBaseYRef.current);
 
   const cloudVisibleRef = useRef(cloudVisible);
   const selectModeRef = useRef(selectMode);
@@ -257,24 +240,6 @@ const ThreeViewer = forwardRef<ThreeViewerHandle, ThreeViewerProps>(function Thr
   const totalDistRef = useRef(0);
   const loadIdRef = useRef<number>(0);
   const markerSizeRef = useRef(0.25);
-
-  const disposeObjectTree = (obj: any) => {
-    if (!obj) return;
-    obj.traverse((child: any) => {
-      if (child.geometry) child.geometry.dispose();
-      if (child.material) {
-        if (Array.isArray(child.material)) {
-          child.material.forEach((m: any) => {
-            m.map?.dispose();
-            m.dispose();
-          });
-        } else {
-          child.material.map?.dispose();
-          child.material.dispose();
-        }
-      }
-    });
-  };
 
   const updateCachedMeshes = () => {
     const root = rootRef.current;
@@ -840,160 +805,23 @@ const ThreeViewer = forwardRef<ThreeViewerHandle, ThreeViewerProps>(function Thr
   }, [showOrtho, orthoUrl, modelReady]);
 
   // Streamed point cloud: the octree nodes the camera needs, loaded as they come into view
-  useEffect(() => {
-    const group = cloudGroupRef.current;
-    if (!group) return;
-    group.visible = cloudVisibleRef.current;
-    disposeObjectTree(group);
-    group.clear();
-    if (!cloudStreamUrl || !modelReady) {
-      requestRenderRef.current();
-      return;
-    }
-
-    const controller = new AbortController();
-    const headers: Record<string, string> = {};
-    const token = apiTokenSync();
-    if (token) headers["Authorization"] = `Bearer ${token}`;
-    const loaded = new Map<string, Points>();
-    const shown = new Set<string>();
-    const inFlight = new Set<string>();
-    let hier: CloudHierarchy | null = null;
-    let counts = new Map<string, number>();
-    let total = 0;
-    let reserved = 0; // points loaded or being loaded, against the budget
-    let failedOnce = false;
-    let lastShown = -1;
-    // Points inside the height band, per loaded node; recounted only when the band or the model's base changes.
-    let countedBand = "";
-    const inBand = new Map<string, number>();
-    const shownInBand = (k: string, p: Points, band: { low: number; high: number } | null, base: number): number => {
-      if (!band) return p.userData.count;
-      const key = `${band.low}:${band.high}:${base}`;
-      if (key !== countedBand) { countedBand = key; inBand.clear(); }
-      let n = inBand.get(k);
-      if (n === undefined) {
-        const attr = p.geometry.getAttribute("position");
-        const v = new Vector3();
-        p.updateWorldMatrix(true, false);
-        n = 0;
-        for (let i = 0; i < attr.count; i++) {
-          v.fromBufferAttribute(attr, i).applyMatrix4(p.matrixWorld);
-          if (inClipBand(band, base, v.y)) n++;
-        }
-        inBand.set(k, n);
-      }
-      return n;
-    };
-
-    // The GLB is recentred on the model origin: model point p sits at p - origin in the GLB, then at -modelOffset in the scene.
-    const o = modelOriginRef.current;
-    const origin: Vec3 = o ? [o[0], o[1], o[2]] : [0, 0, 0];
-    const frame = new Object3D();
-    placeCloudObject(frame, modelOffsetRef.current, isZUpToYUpRef.current);
-    frame.updateMatrixWorld(true);
-    const toModel = new Matrix4().copy(frame.matrixWorld).invert();
-
-    const update = () => {
-      const cam = cameraRef.current;
-      if (!hier || !cam || controller.signal.aborted) return;
-      const eye = cam.position.clone().applyMatrix4(toModel);
-      const plan = planCloud(hier, [eye.x + origin[0], eye.y + origin[1], eye.z + origin[2]], new Set(loaded.keys()));
-      const wanted = new Set(plan.show);
-      for (const k of [...shown]) {
-        if (!wanted.has(k)) {
-          group.remove(loaded.get(k)!);
-          shown.delete(k);
-        }
-      }
-      let shownPoints = 0;
-      for (const k of plan.show) {
-        const p = loaded.get(k);
-        if (!p) continue;
-        shownPoints += shownInBand(k, p, clipRef.current, modelBaseYRef.current);
-        if (!shown.has(k)) {
-          group.add(p);
-          shown.add(k);
-        }
-      }
-      for (const k of plan.want) {
-        if (inFlight.size >= MAX_IN_FLIGHT) break;
-        if (loaded.has(k) || inFlight.has(k)) continue;
-        if (reserved + (counts.get(k) ?? 0) > CLOUD_POINT_BUDGET) continue; // farther nodes wait for room
-        load(k);
-      }
-      (window as unknown as { __posEyeCloud?: unknown }).__posEyeCloud = { shownPoints, totalPoints: total, nodes: shown.size, loadedNodes: loaded.size };
-      if (shownPoints !== lastShown) {
-        lastShown = shownPoints;
-        onCloudProgress?.(shownPoints, total);
-      }
-      requestRenderRef.current();
-    };
-
-    cloudUpdate.current = update;
-    const load = (key: string) => {
-      const count = counts.get(key) ?? 0;
-      inFlight.add(key);
-      reserved += count;
-      const [d, x, y, z] = parseKey(key);
-      fetch(`${cloudStreamUrl}/${d}/${x}/${y}/${z}`, { headers, signal: controller.signal })
-        .then((res) => {
-          if (!res.ok) throw new Error(`HTTP ${res.status}`);
-          return res.arrayBuffer();
-        })
-        .then((buf) => {
-          inFlight.delete(key);
-          if (controller.signal.aborted || !hier) return;
-          const h = hier;
-          const { positions, colors, count: n } = parseNode(buf, [h.center[0] - origin[0], h.center[1] - origin[1], h.center[2] - origin[2]]);
-          const geom = new BufferGeometry();
-          geom.setAttribute("position", new Float32BufferAttribute(positions, 3));
-          geom.setAttribute("color", new Float32BufferAttribute(colors, 3));
-          const points = new Points(geom, new PointsMaterial({ size: 0.25, vertexColors: true }));
-          points.userData.count = n;
-          applyClip(points);
-          placeCloudObject(points, modelOffsetRef.current, isZUpToYUpRef.current);
-          loaded.set(key, points);
-          update();
-        })
-        .catch(() => {
-          inFlight.delete(key);
-          reserved -= count;
-          if (!controller.signal.aborted && !failedOnce) {
-            failedOnce = true;
-            toast("Could not load part of the point cloud.", "err");
-          }
-        });
-    };
-
-    fetch(`${cloudStreamUrl}/hierarchy`, { headers, signal: controller.signal })
-      .then((res) => {
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        return res.json();
-      })
-      .then((data: CloudHierarchy) => {
-        if (controller.signal.aborted) return;
-        hier = data;
-        counts = new Map(data.nodes.map(([d, x, y, z, n]) => [keyOf(d, x, y, z), n]));
-        total = data.nodes.reduce((sum, node) => sum + node[4], 0);
-        update();
-      })
-      .catch(() => {
-        if (!controller.signal.aborted) toast("Could not load the points layer.", "err");
-      });
-
-    const controls = controlsRef.current;
-    controls?.addEventListener("change", update);
-    return () => {
-      controller.abort();
-      controls?.removeEventListener("change", update);
-      for (const p of loaded.values()) {
-        p.geometry.dispose();
-        (p.material as PointsMaterial).dispose();
-      }
-      group.clear();
-    };
-  }, [cloudStreamUrl, modelReady, reloadKey]);
+  useStreamedCloud({
+    cloudStreamUrl,
+    modelReady,
+    reloadKey,
+    onCloudProgress,
+    cameraRef,
+    controlsRef,
+    cloudGroupRef,
+    cloudVisibleRef,
+    clipRef,
+    modelBaseYRef,
+    modelOffsetRef,
+    modelOriginRef,
+    isZUpToYUpRef,
+    requestRenderRef,
+    cloudUpdate,
+  });
 
   // Height band: clip the mesh and the points together
   useEffect(() => {
@@ -1009,92 +837,19 @@ const ThreeViewer = forwardRef<ThreeViewerHandle, ThreeViewerProps>(function Thr
   }, [selectMode, modelReady]);
 
   // Point selection: a box dragged on screen picks the visible (not clipped) points inside it
-  useEffect(() => {
-    const canvas = canvasRef.current;
-    if (!canvas) return;
-    let start: { x: number; y: number } | null = null;
-    let highlight: Points | null = null;
-    const clear = () => {
-      if (highlight) {
-        sceneRef.current?.remove(highlight);
-        highlight.geometry.dispose();
-        (highlight.material as PointsMaterial).dispose();
-        highlight = null;
-      }
-      onSelectionRef.current?.(null);
-      requestRenderRef.current();
-    };
-    const pick = (x0: number, y0: number, x1: number, y1: number) => {
-      const cam = cameraRef.current;
-      const group = cloudGroupRef.current;
-      const scene = sceneRef.current;
-      if (!cam || !group || !scene) return;
-      const rect = canvas.getBoundingClientRect();
-      const ndc = (x: number, y: number) => [((x - rect.left) / rect.width) * 2 - 1, -((y - rect.top) / rect.height) * 2 + 1];
-      // Screen y runs down and NDC y runs up, so take each axis' min and max after converting both corners.
-      const [p0x, p0y] = ndc(x0, y0);
-      const [p1x, p1y] = ndc(x1, y1);
-      const [ax, bx] = [Math.min(p0x, p1x), Math.max(p0x, p1x)];
-      const [ay, by] = [Math.min(p0y, p1y), Math.max(p0y, p1y)];
-      const base = modelBaseYRef.current;
-      const band = clipRef.current;
-      const found: number[] = [];
-      const v = new Vector3();
-      group.updateMatrixWorld(true);
-      for (const child of group.children) {
-        if (!(child instanceof Points) || !child.visible) continue;
-        const attr = child.geometry.getAttribute("position");
-        for (let i = 0; i < attr.count; i++) {
-          v.fromBufferAttribute(attr, i).applyMatrix4(child.matrixWorld);
-          if (!inClipBand(band, base, v.y)) continue;
-          const p = v.clone().project(cam);
-          if (p.z > 1 || p.x < ax || p.x > bx || p.y < ay || p.y > by) continue;
-          found.push(v.x, v.y, v.z);
-        }
-      }
-      if (highlight) {
-        scene.remove(highlight);
-        highlight.geometry.dispose();
-        (highlight.material as PointsMaterial).dispose();
-      }
-      if (found.length === 0) {
-        highlight = null;
-        onSelectionRef.current?.({ count: 0, size: { x: 0, y: 0, z: 0 }, heights: { low: 0, high: 0 } });
-        requestRenderRef.current();
-        return;
-      }
-      const geom = new BufferGeometry();
-      geom.setAttribute("position", new Float32BufferAttribute(found, 3));
-      highlight = new Points(geom, new PointsMaterial({ size: 0.6, color: 0xff3b30 }));
-      scene.add(highlight);
-      const box = new Box3().setFromBufferAttribute(geom.getAttribute("position") as Float32BufferAttribute);
-      const size = box.getSize(new Vector3());
-      onSelectionRef.current?.({
-        count: found.length / 3,
-        size: { x: size.x, y: size.y, z: size.z },
-        heights: { low: box.min.y - base, high: box.max.y - base },
-      });
-      requestRenderRef.current();
-    };
-    const onDown = (ev: PointerEvent) => {
-      if (!selectModeRef.current || ev.button !== 0) return;
-      start = { x: ev.clientX, y: ev.clientY };
-    };
-    const onUp = (ev: PointerEvent) => {
-      if (!start) return;
-      const from = start;
-      start = null;
-      if (Math.hypot(ev.clientX - from.x, ev.clientY - from.y) < 4) return clear();
-      pick(from.x, from.y, ev.clientX, ev.clientY);
-    };
-    canvas.addEventListener("pointerdown", onDown);
-    canvas.addEventListener("pointerup", onUp);
-    return () => {
-      canvas.removeEventListener("pointerdown", onDown);
-      canvas.removeEventListener("pointerup", onUp);
-      clear();
-    };
-  }, [modelReady, reloadKey]);
+  usePointSelection({
+    canvasRef,
+    cameraRef,
+    cloudGroupRef,
+    sceneRef,
+    selectModeRef,
+    onSelectionRef,
+    requestRenderRef,
+    clipRef,
+    modelBaseYRef,
+    modelReady,
+    reloadKey,
+  });
 
   // Debug hook for checks: scene-space bounds of the mesh and the points layer, as [min, max]
   useEffect(() => {
@@ -1110,67 +865,19 @@ const ThreeViewer = forwardRef<ThreeViewerHandle, ThreeViewerProps>(function Thr
   }, []);
 
   // Point Cloud Preview Overlay (cloud.json)
-  useEffect(() => {
-    const group = cloudGroupRef.current;
-    if (!group) return;
-    group.visible = cloudVisibleRef.current;
-    disposeObjectTree(group);
-    group.clear();
-
-    if (!cloudUrl || !modelReady || cloudStreamUrl) {
-      requestRenderRef.current();
-      return;
-    }
-
-    const controller = new AbortController();
-    const token = apiTokenSync();
-    const headers: Record<string, string> = {};
-    if (token) headers["Authorization"] = `Bearer ${token}`;
-
-    fetch(cloudUrl, { headers, signal: controller.signal })
-      .then((res) => {
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        return res.json();
-      })
-      .then((data: { positions?: number[]; colors?: number[]; count?: number; total?: number }) => {
-        if (controller.signal.aborted) return;
-        const pos = data?.positions;
-        if (!Array.isArray(pos) || pos.length < 3) return;
-        if (data.total && data.count) toast(`Showing ${data.count.toLocaleString()} of ${data.total.toLocaleString()} points (a sample, not every point)`);
-
-        const geom = new BufferGeometry();
-        geom.setAttribute("position", new Float32BufferAttribute(pos, 3));
-
-        // Populate vertex colors from payload or synthesize cyan tint so PointsMaterial({ vertexColors: true }) stays visible.
-        let colorArr: Float32Array;
-        if (Array.isArray(data.colors) && data.colors.length === pos.length) {
-          colorArr = new Float32Array(data.colors);
-        } else {
-          colorArr = new Float32Array(pos.length);
-          for (let i = 0; i < pos.length; i += 3) {
-            colorArr[i] = 0.22;
-            colorArr[i + 1] = 0.78;
-            colorArr[i + 2] = 0.85;
-          }
-        }
-        geom.setAttribute("color", new Float32BufferAttribute(colorArr, 3));
-
-        const points = new Points(geom, new PointsMaterial({ size: 0.25, vertexColors: true }));
-        placeCloudObject(points, modelOffsetRef.current, isZUpToYUpRef.current);
-        applyClip(points);
-
-        group.add(points);
-        group.visible = cloudVisibleRef.current;
-        requestRenderRef.current();
-      })
-      .catch(() => {
-        if (!controller.signal.aborted) toast("Could not load the points layer.", "err");
-      });
-
-    return () => {
-      controller.abort();
-    };
-  }, [cloudUrl, modelReady, reloadKey]);
+  useCloudPreview({
+    cloudUrl,
+    cloudStreamUrl,
+    modelReady,
+    reloadKey,
+    cloudGroupRef,
+    cloudVisibleRef,
+    modelOffsetRef,
+    isZUpToYUpRef,
+    clipRef,
+    modelBaseYRef,
+    requestRenderRef,
+  });
 
   // Model Loading with DRACOLoader and Multi-Phase Progress
   useEffect(() => {
