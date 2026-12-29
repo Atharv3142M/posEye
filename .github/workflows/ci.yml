@@ -373,6 +373,7 @@ jobs:
         # Reports only: a difference is recorded in sbom/repeat-build.txt and does not fail the job,
         # until the build is known to be reproducible. Runs on main and release tags only, so a
         # pull request does not pay for a second full installer build.
+        if: github.event_name != 'pull_request'
         working-directory: apps/desktop
         env:
           WIN_CSC_LINK: ${{ secrets.WIN_CSC_LINK }}

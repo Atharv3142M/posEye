@@ -1,40 +1,57 @@
 # Repeat-build check
 
-Checked 2026-12-28 in the cloud container (Linux). The Windows installer cannot be built here (NSIS and
-Authenticode are Windows-only), so this check covers the inputs and tooling, not the final installer bytes.
+Last updated 2026-12-29. The Windows installer is built twice from one commit on GitHub's Windows runners
+(main and release tags only, in the desktop job). The job compares the two builds and writes the result to
+`sbom/`; it reports and never fails. The comparison tool is `scripts/compare_builds.py`.
 
-## What was compared
+## Result
 
-| Check | Method | Result |
-|---|---|---|
-| Hash-pinned Python wheels | `pip download --require-hashes` of `scripts/requirements-windows.lock` for win_amd64 / cp312, twice into empty folders | 58 wheels, same file names and SHA-256 in both runs. pip also verified each wheel against the lock hash. |
-| Python SBOM | `scripts/make_python_sbom.py` run twice on the same lock | Byte-identical CycloneDX output, 58 components. |
-| Desktop dependency tree | `apps/desktop/package-lock.json` is committed; `npm ci` installs exactly its `integrity` hashes | Lock-pinned. A full second `npm ci` was not repeated here. |
+**The installer is not byte-identical between two builds of one commit. The unpacked app is.**
 
-## CI result (PR 76, desktop job)
+| Layer | Result (run 52598581471, commit 5025a46) |
+|---|---|
+| PE header timestamp of the installer | Same. Electron-builder sets a fixed value. |
+| Unpacked app files (`win-unpacked`, 86 files) | Same bytes in every file. `posEye.exe` differs only in its modification time. |
+| Files inside the NSIS payload | Same bytes in every file. Differences are modification times only. |
+| Installer file | Differs in about 242 MB of 243 MB, as one range. Compressed data shifts after the first stored time that differs. |
 
-The desktop job built the installer, then built it again from the same commit and compared SHA-256 hashes:
+The installer stores each file's modification time, and the compressed stream then varies everywhere.
+Byte-identical output therefore depends on every stored time, not on the content.
 
-- first:  `F16C76797E06617DD9F37D3DE89AA48E0DB148B988FE3A7D790C1CEFDC28B656`
-- second: `F44D9AAA8F257E3C9920813826662524FA1216F1965E98C3C2AACF826E3E545C`
+## Causes and what was done
 
-**The two installers differ, so the build is not reproducible yet.** The cause has not been investigated. Candidates are the build timestamp in the PE and NSIS metadata, and PyInstaller output that embeds build paths or times. The comparison step reports only; the job passed.
+1. **Modification times of the packed app files (fixed).** Build time was stored in every file. `apps/desktop/scripts/normalize-timestamps.cjs`
+   is an electron-builder `afterPack` hook that sets every file and folder to `SOURCE_DATE_EPOCH`, or the commit time
+   when it is unset. The unpacked file bytes were already identical before this change.
+2. **`posEye.exe` modification time (not fixed).** electron-builder edits the executable (icon, version resource) after
+   the `afterPack` hook, so its time is reset. The hook runs before that step, and `afterSign` does not run
+   for an unsigned build, so no hook in this configuration can set it.
+3. **NSIS plugin files and the uninstaller (not fixed).** `$PLUGINSDIR` plugin DLLs and the generated
+   `Uninstall posEye.exe` carry the time of their build-time copy, set by electron-builder and makensis. Their bytes match.
+   Fixing this needs electron-builder or NSIS to honour `SOURCE_DATE_EPOCH`, or a patch to them.
+4. **Application archive `app-64.7z` (follows from 1 and 2).** Its bytes are the same in both runs. Its stored modification
+   time changes with the time of creation.
 
-## What this shows
+PE header timestamps, the PyInstaller output and the Python wheels were already the same in both builds.
 
-- The Python inputs are fixed to exact bytes: two resolutions of the lock give the same wheels, and a changed
-  wheel fails the hash check.
-- The SBOM generator is deterministic.
+## Decision
 
-## What is not yet shown
+Byte-identical installers are not practical with the current electron-builder and NSIS. The gate asks for a repeat
+build, the artifact hashes and the build contents to be verified, not for identical bytes. The unpacked contents match
+in every file's bytes, and the rest is recorded here with its cause. The comparison step stays report-only, so that the
+result is visible on every main build. It can fail the job only once item 2 and item 3 are resolved.
 
-- **The installer itself is not reproducible yet.** Nothing has compared two Windows builds of the same
-  commit byte for byte. Likely sources of drift: the build timestamp in the PE headers and NSIS metadata,
-  the Electron/electron-builder download, and the PyInstaller output, which embeds build paths and time.
-  To close this, build the same tag twice on clean Windows runners and compare the `.exe` hashes, with
-  `SOURCE_DATE_EPOCH` set to the commit time.
-- The FFmpeg binary is pinned by SHA-256 in CI, so its bytes are fixed once downloaded, but the build
-  configuration is not recorded in this repository yet (see `Docs/LICENSE_INVENTORY.md`).
-- The engine image is pinned by digest (see `Docs/PINNED_INPUTS.md`), so its bytes are fixed on pull.
+## Reports in each main build
 
-Next steps: find which bytes differ (unpack both installers and diff their contents), then fix the drift, for example by setting `SOURCE_DATE_EPOCH` and fixing the PyInstaller output path. Once two builds match, make the comparison step fail the job.
+- `sbom/repeat-build.txt`: IDENTICAL or DIFFERENT, with the two SHA-256 values.
+- `sbom/repeat-build-diff.txt`: unpacked files that differ.
+- `sbom/installer-diff.txt`: sizes, PE timestamps, and the differing byte ranges by PE section.
+- `sbom/unpacked-tree-diff.txt`: the unpacked app, byte and time per file.
+- `sbom/nsis-payload-diff.txt` and `sbom/app-archive-diff.txt`: the files inside the installer.
+
+## Other inputs
+
+- Python wheels: hash-pinned in `scripts/requirements-windows.lock`. Two resolutions give the same wheels, and a changed wheel fails the hash check.
+- SBOM: `scripts/make_python_sbom.py` produces identical output from the same lock.
+- FFmpeg: its build is recorded and pinned by SHA-256 in CI (`Docs/LICENSE_INVENTORY.md`).
+- Engine image: pinned by digest (`Docs/PINNED_INPUTS.md`).
