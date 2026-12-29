@@ -3,11 +3,14 @@
 python reconstruct.py video.mp4 video.SRT <new work dir> --fps 3 --movement 0.02 --preset balanced \
     [--reference images_30fps.txt] [--engine-arg=--end-with=opensfm]
 
-Writes <work>/result.json. `--measure <work> [images_30fps.txt]` reads the files again without a new run.
+Writes <work>/result.json. `--measure <work> <video> [images_30fps.txt]` reads the files again without a new run.
 With --reference (COLMAP images.txt whose names are 30 fps time indexes, as in JB3D) it also reports how far the solved cameras are from the reference cameras.
 """
 import argparse, json, subprocess, sys, time
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import result_schema  # noqa: E402
 
 import cv2
 import numpy as np
@@ -112,13 +115,19 @@ def main():
            "sampled": ex.raw_count, "blurred": ex.dropped_blur, "duplicates": ex.dropped_dup, "kept": len(ex.frames), "maxGapSeconds": round(max(np.diff(idx)) / a.fps, 2),
            "geotagged": ex.geotagged, "extractSeconds": round(t1 - t0), "engineSeconds": round(t2 - t1), "engineExit": code}
     (a.work / "run.json").write_text(json.dumps({"result": res, "keptSamples": idx}))
-    measure(a.work, a.reference)
+    measure(a.work, a.reference, video=a.video, engine_exit=code)
 
 
-def measure(work, reference=None):
-    """Read the engine's files again; needs no new run."""
+def measure(work, reference=None, video=None, engine_exit=None):
+    """Read the engine's files again and write result.json. Needs no new run.
+
+    `video` is the source file (for its hash) and `engine_exit` the engine's exit code.
+    When omitted, the exit code is read from run.json.
+    """
     run = json.loads((work / "run.json").read_text())
     res, idx = run["result"], run["keptSamples"]
+    if engine_exit is None:
+        engine_exit = res["engineExit"]
     project = work / "odm" / "code"
     peak = work / "odm" / "peak"
     if peak.exists() and peak.read_text().strip():
@@ -155,16 +164,22 @@ def measure(work, reference=None):
     ortho = project / "odm_orthophoto" / "odm_orthophoto.tif"
     if ortho.exists():
         res["orthophoto"] = raster_cover(ortho)
+        import validate_gis  # needs rasterio, which bundles GDAL
+        res["gis"] = {"orthophoto": validate_gis.report(ortho)}
     laz = project / "odm_georeferencing" / "odm_georeferenced_model.laz"
     if laz.exists():
         head = laz.open("rb").read(255)
         res["densePoints"] = int.from_bytes(head[247:255] if head[25] >= 4 else head[107:111], "little")
-    (work / "result.json").write_text(json.dumps(res, indent=1))
-    print(json.dumps(res, indent=1))
+    res.update(result_schema.provenance(video, sys.argv, IMAGE, work))
+    res["outcome"] = result_schema.outcome(engine_exit, ortho.exists())
+    text = result_schema.dumps(res)
+    (work / "result.json").write_text(text)
+    print(text)
 
 
 if __name__ == "__main__":
     if sys.argv[1:2] == ["--measure"]:
-        measure(*map(Path, sys.argv[2:4]))
+        # --measure <work> <video> [images_30fps.txt]: the video is needed for its hash in the provenance.
+        measure(Path(sys.argv[2]), Path(sys.argv[4]) if len(sys.argv) > 4 else None, video=Path(sys.argv[3]))
     else:
         main()

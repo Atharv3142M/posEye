@@ -1,0 +1,29 @@
+{
+ "schema": "poseye.height-benchmark-manifest",
+ "schemaVersion": 1,
+ "dataset": {
+  "name": "synthetic-small (rendered flat terrain, exact GPS)",
+  "source": "scripts/benchmark/heights/synthetic_flights.py, seed 1, GPS noise 0; not real footage",
+  "truthAvailable": true
+ },
+ "runs": [
+  {
+   "id": "syn-good",
+   "folder": "runs/good",
+   "clip": "synthetic-small",
+   "frames": 30,
+   "options": [],
+   "family": "synthetic",
+   "claimedLabel": "GOOD"
+  },
+  {
+   "id": "syn-bent",
+   "folder": "runs/bent",
+   "clip": "synthetic-small",
+   "frames": 30,
+   "options": [],
+   "family": "synthetic",
+   "claimedLabel": "BAD"
+  }
+ ]
+}

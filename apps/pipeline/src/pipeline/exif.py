@@ -1,10 +1,29 @@
 from __future__ import annotations
 
+import logging
 from datetime import datetime, timezone
 from fractions import Fraction
 from pathlib import Path
 
 import piexif
+
+logger = logging.getLogger(__name__)
+
+
+def _has_exif_block(path: Path) -> bool:
+    """True when a JPEG carries an APP1 'Exif' segment, so existing camera metadata may be there."""
+    data = path.read_bytes()
+    if data[:2] != b"\xff\xd8":
+        return False
+    pos = 2
+    while pos + 4 <= len(data) and data[pos] == 0xFF:
+        marker = data[pos + 1]
+        if marker in (0xDA, 0xD9):  # SOS or EOI: no header segments follow
+            return False
+        if marker == 0xE1 and data[pos + 4 : pos + 10] == b"Exif\x00\x00":
+            return True
+        pos += 2 + int.from_bytes(data[pos + 2 : pos + 4], "big")
+    return False
 
 
 def _to_deg_min_sec(value: float) -> tuple[tuple[int, int], tuple[int, int], tuple[int, int]]:
@@ -37,7 +56,11 @@ def write_gps_exif(
     path = Path(image_path)
     try:
         exif = piexif.load(str(path))
-    except Exception:
+    except Exception as exc:
+        if _has_exif_block(path):
+            # Writing back an empty dict would erase the camera's metadata, so leave the file untouched.
+            logger.warning("Skipping GPS write for %s: existing EXIF could not be read (%s)", path, exc)
+            return
         exif = {"0th": {}, "Exif": {}, "GPS": {}, "1st": {}, "thumbnail": None}
 
     if "0th" not in exif or not isinstance(exif["0th"], dict):

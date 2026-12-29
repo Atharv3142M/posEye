@@ -118,10 +118,12 @@ export default function Compare() {
 
   useEffect(() => {
     if (!other) return;
+    let live = true; // a slow response for a previous pair must not overwrite the current one
     setMaps(null);
     Promise.all([fetchJson<MapData>(`/jobs/${id}/map`), fetchJson<MapData>(`/jobs/${other}/map`)])
-      .then(([earlier, later]) => setMaps({ earlier, later }))
-      .catch((err) => setFailure(errorText(err)));
+      .then(([earlier, later]) => { if (live) setMaps({ earlier, later }); })
+      .catch((err) => { if (live) setFailure(errorText(err)); });
+    return () => { live = false; };
   }, [id, other]);
 
   useEffect(() => {
@@ -131,15 +133,18 @@ export default function Compare() {
 
   useEffect(() => {
     if (!other) return;
+    let live = true; // only the newest request may write the result; older ones are dropped
     setRefusal(null);
     setFailure(null);
     fetchJson<Compared>(`/jobs/${id}/compare/${other}?threshold=${shown}&showUnchecked=${showUnchecked}`, { method: "POST" })
-      .then(setResult)
+      .then((next) => { if (live) setResult(next); })
       .catch((err) => {
+        if (!live) return;
         setResult(null);
         if (err instanceof ApiError && err.status === 409) setRefusal(refusalText(err.message));
         else setFailure(errorText(err));
       });
+    return () => { live = false; };
   }, [id, other, shown, showUnchecked]);
 
   // Each map follows the others: a pan or zoom in one moves the rest, so one place stays in one place on every map.
@@ -217,7 +222,7 @@ export default function Compare() {
           : <span>Line-up: {result.alignment.offsetM.every((v) => v === 0) ? "checked, no shift" : "shifted"}, the surfaces differ by {result.alignment.residualM.toFixed(2)} m rms</span>)}
       </header>
 
-      {refusal && <p role="alert" style={{ color: "#8a1c1c", margin: 0 }}>These two flights cannot be compared: {refusal}</p>}
+      {refusal && <p role="alert" style={{ color: "#8a1c1c", margin: 0 }}>These two flights cannot be compared. {refusal}</p>}
       {failure && <p role="alert" style={{ color: "#8a1c1c", margin: 0 }}>{failure}</p>}
       {!others.length && !failure && <p style={{ margin: 0 }}>Finish a second project of the same site to compare with. To try it, see scripts/history/make_test_projects.py.</p>}
 

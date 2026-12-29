@@ -64,7 +64,11 @@ function RepeatCheck({ job }: { job: Job }) {
   const [result, setResult] = useState<Comparison | null>(null);
   const [error, setError] = useState<string | null>(null);
   useEffect(() => {
-    fetchJson<Comparison>(`/jobs/${job.reproduces}/compare/${job.id}`).then(setResult).catch((err) => setError(errorText(err)));
+    let live = true; // a late answer for a previous job must not show under this one
+    fetchJson<Comparison>(`/jobs/${job.reproduces}/compare/${job.id}`)
+      .then((next) => { if (live) setResult(next); })
+      .catch((err) => { if (live) setError(errorText(err)); });
+    return () => { live = false; };
   }, [job.id, job.reproduces]);
   return (
     <section className="section">
@@ -324,9 +328,11 @@ function ProjectViewer({ id }: { id: string }) {
   useEffect(() => { localStorage.setItem("pose-inspector-width", String(inspectorWidth)); }, [inspectorWidth]);
   useEffect(() => {
     if (!job?.isGeoreferenced || eligibility !== undefined) return;
+    let live = true;
     fetchJson<{ measurementEligibility?: Eligibility }>(`/jobs/${id}/quality`)
-      .then((report) => setEligibility(report.measurementEligibility ?? null))
-      .catch(() => setEligibility(null));
+      .then((report) => { if (live) setEligibility(report.measurementEligibility ?? null); })
+      .catch(() => { if (live) setEligibility(null); });
+    return () => { live = false; };
   }, [id, onMap, job?.isGeoreferenced, eligibility]);
   useEffect(() => {
     if (!wantsMap || map || mapError) return;
@@ -353,7 +359,11 @@ function ProjectViewer({ id }: { id: string }) {
 
   useEffect(() => {
     if (!map || items || itemsError) return;
-    fetchJson<Drawing[]>(`/jobs/${id}/map/annotations`).then(setItems).catch((err) => setItemsError(errorText(err)));
+    let live = true;
+    fetchJson<Drawing[]>(`/jobs/${id}/map/annotations`)
+      .then((next) => { if (live) setItems(next); })
+      .catch((err) => { if (live) setItemsError(errorText(err)); });
+    return () => { live = false; };
   }, [id, map, items, itemsError]);
 
   const open = items?.find((item) => item.id === openId) ?? null;
@@ -435,9 +445,9 @@ function ProjectViewer({ id }: { id: string }) {
     { label: "3D model", type: "GLB", file: "model.glb", name: `${name}.glb`, made: job?.hasModel },
     { label: "Point cloud", type: "LAZ", file: "model.laz", name: `${name}.laz`, made: job?.assets?.laz },
     { label: "Orthophoto", type: "GeoTIFF", file: "orthophoto.tif", name: `${name}_orthophoto.tif`, made: job?.assets?.orthophoto },
-    { label: "Surface elevation", type: "DSM", file: "dsm.tif", name: `${name}_dsm.tif`, made: job?.assets?.dsm },
-    { label: "Terrain elevation", type: "DTM", file: "dtm.tif", name: `${name}_dtm.tif`, made: job?.assets?.dtm },
-    { label: "Quality report", type: "PDF", file: "report.pdf", name: `${name}_report.pdf`, made: job?.assets?.report },
+    { label: "Surface elevation", type: "DSM", file: "dsm.tif", name: `${name}_dsm.tif`, made: job?.assets?.dsm, missing: "Made at Balanced quality and above." },
+    { label: "Terrain elevation", type: "DTM", file: "dtm.tif", name: `${name}_dtm.tif`, made: job?.assets?.dtm, missing: "Made at High quality and above." },
+    { label: "Quality report", type: "PDF", file: "report.pdf", name: `${name}_report.pdf`, made: job?.assets?.report, missing: job?.preset === "low" ? "Fast skips the quality report. Make the project at Balanced or above to get one." : "This project has no quality report." },
     { label: "Quality summary", type: "HTML", file: "quality-report.html", name: `${name}_quality.html`, made: job?.hasModel },
     { label: "Project record", type: "JSON", file: "manifest.json", name: `${name}_manifest.json`, made: Boolean(job),
       note: "Full copy for reproducing or backing up. It contains the location, file names and times of this project. To pass it on to others, use the shared record below." },
@@ -548,6 +558,7 @@ function ProjectViewer({ id }: { id: string }) {
                 <Button variant="ghost" disabled={!e.made} onClick={() => save(e.file, e.name)}>
                   {e.label}<span className="muted small">{e.made ? e.type : "Not generated"}</span>
                 </Button>
+                {!e.made && e.missing && <p className="muted small" style={{ padding: "0 12px 8px", maxWidth: 320 }}>{e.missing}</p>}
                 {"note" in e && e.note && <p className="muted small" style={{ padding: "0 12px 8px", maxWidth: 320 }}>{e.note}</p>}
               </Fragment>
             ))}

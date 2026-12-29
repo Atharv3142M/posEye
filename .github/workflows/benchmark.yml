@@ -1,0 +1,76 @@
+name: Benchmark
+
+# Heavy runs stay out of everyday CI: this workflow runs by hand, or once a week.
+# The offline checks run in ci.yml on every change. Results are artifacts, not committed.
+on:
+  workflow_dispatch:
+    inputs:
+      preset:
+        description: "Engine preset for the Path5 run"
+        type: choice
+        options: [fast, balanced]
+        default: fast
+      fps:
+        description: "Frames per second sampled from the video"
+        type: string
+        default: "3"
+  schedule:
+    - cron: "0 3 * * 0"   # weekly, Sunday 03:00 UTC
+
+permissions:
+  contents: read
+
+concurrency:
+  group: benchmark
+  cancel-in-progress: false
+
+jobs:
+  path5-run:
+    name: Path5 run through the pinned engine (bounded)
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    env:
+      PRESET: ${{ inputs.preset || 'fast' }}
+      FPS: ${{ inputs.fps || '3' }}
+    steps:
+      # runner.temp is not available in job-level env, so the paths are set here instead.
+      - name: Set dataset and work paths
+        run: |
+          echo "DATA=$RUNNER_TEMP/datasets" >> "$GITHUB_ENV"
+          echo "WORK=$RUNNER_TEMP/bench-work" >> "$GITHUB_ENV"
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install FFmpeg and Python packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg
+          python -m pip install numpy==2.4.6 opencv-python-headless==5.1.0.95 rasterio==1.4.4 pillow==13.0.0
+          python -m pip install -e apps/pipeline -e apps/orchestrator
+      - name: Offline checks
+        run: |
+          python scripts/benchmark/test_datasets.py
+          python scripts/benchmark/test_result_schema.py
+          python scripts/benchmark/test_validate_gis.py
+          python scripts/benchmark/test_report.py
+          python scripts/benchmark/fixtures/test_fixture.py
+      - name: Fetch Path5 (verified by MD5)
+        run: python scripts/benchmark/datasets.py fetch path5 "$DATA" --yes
+      - name: Run the pinned engine
+        run: |
+          mkdir -p "$WORK"
+          python scripts/benchmark/reconstruct.py "$DATA/Path5.mp4" "$DATA/Path5.srt" "$WORK/run" --fps "$FPS" --preset "$PRESET"
+      - name: Report
+        if: always()
+        run: |
+          if [ -d "$WORK" ]; then python scripts/benchmark/report.py "$WORK" --out "$WORK/report.md"; fi
+          cat "$WORK/report.md" 2>/dev/null || echo "no report: the run did not write result.json"
+      - name: Upload results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: path5-${{ env.PRESET }}-${{ github.run_id }}
+          path: ${{ env.WORK }}
+          retention-days: 30
+          if-no-files-found: warn
