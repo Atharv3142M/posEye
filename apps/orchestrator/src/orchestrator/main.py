@@ -58,7 +58,7 @@ from orchestrator.jobs import GcpSubmissionConflict, JobStore, ResumeConflict, e
 
 from orchestrator.manifest import ManifestError, compare
 
-from orchestrator import quality
+from orchestrator import disk_estimate, projects_lock, quality
 from orchestrator.presets import detect_preset
 
 from orchestrator.system import jobs_root, system_diagnostics_report, system_status
@@ -75,6 +75,14 @@ JOBS_ROOT = jobs_root()
 MIN_FREE_BYTES = 5 * 1024**3  # frames, the engine archive and its unpacked copy all land on this drive
 MIN_AVAILABLE_RAM_BYTES = 2 * 1024**3  # below this the engine swaps to disk and runs for days; refuse before queueing
 
+# One writer per projects folder: taken before the store reconciles it, so a second copy of the app,
+# or posEye-cli on the same folder, fails with a message instead of corrupting project records.
+try:
+    _PROJECTS_LOCK = projects_lock.acquire(JOBS_ROOT, f"posEye app {ORCHESTRATOR_VERSION}", wait_s=5.0)
+except projects_lock.ProjectsFolderBusy as exc:
+    # The desktop app shows this line from the backend's output: say what holds the folder and what to close.
+    print(f"posEye cannot start: {exc}", file=sys.stderr, flush=True)
+    raise SystemExit(5)
 store = JobStore(JOBS_ROOT, ORCHESTRATOR_VERSION)
 
 
@@ -878,6 +886,23 @@ def probe_capture(body: CaptureProbeBody) -> dict:
     return {**result, "sampledFrames": len(sample["sharpness"]), "blurThreshold": threshold}
 
 
+class DiskCheckBody(BaseModel):
+    videoPath: str
+    fps: float = 3.0
+
+
+@app.post("/probe/disk", dependencies=[Depends(verify_api_token)])
+def probe_disk_endpoint(body: DiskCheckBody) -> dict:
+    """Approximate disk space a project from this video needs, against the free space on the projects drive.
+    Returns null as the estimate when the video cannot be probed, so the screen says so rather than guessing."""
+    video = _import(body.videoPath)
+    if not video.is_file():
+        raise HTTPException(400, f"Video not found: {video}")
+    fps = body.fps if body.fps and body.fps > 0 else 3.0
+    plan = disk_estimate.project_disk(video, fps, JOBS_ROOT)
+    return {"estimate": plan}
+
+
 @app.get("/presets/default", dependencies=[Depends(verify_api_token)])
 
 def default_preset() -> dict:
@@ -1033,6 +1058,11 @@ def _start_job(body: CreateJob, reproduces: dict | None = None, *, gps_accuracy:
 
 
     _require_free_space()
+    disk_problem, disk_warning = disk_estimate.check_project_disk(video, body.fps if body.fps and body.fps > 0 else 3.0, JOBS_ROOT)
+    if disk_problem:
+        raise HTTPException(507, disk_problem)
+    if disk_warning:
+        _app_log("WARNING", disk_warning)
 
     if body.captureStart and body.captureEnd:
 

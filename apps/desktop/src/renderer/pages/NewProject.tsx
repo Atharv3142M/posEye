@@ -14,6 +14,9 @@ const PRESETS = [
 ];
 
 const fileName = (path: string) => path.split(/[\\/]/).pop();
+const gb = (bytes: number) => `${(bytes / 1024 ** 3).toFixed(1)} GB`;
+
+type DiskPlan = { lowBytes: number; highBytes: number; freeBytes: number; verdict: "ok" | "warn" | "refuse"; message: string };
 
 type CaptureItem = { id: string; label: string; status: "ok" | "warn" | "unknown"; detail: string; advice: string | null };
 type CaptureResult = { checks: CaptureItem[]; warnings: number; sampledFrames: number; confidence: string };
@@ -75,6 +78,23 @@ export default function NewProject() {
     return () => { current = false; };
   }, [videoPath, srtPath]);
 
+  // Approximate space the project needs while it runs, checked against the free space on the projects drive.
+  const [disk, setDisk] = useState<{ plan: DiskPlan | null; busy: boolean; error: string | null }>({ plan: null, busy: false, error: null });
+  const fpsValue = Number(fps) > 0 ? Number(fps) : 3;
+  useEffect(() => {
+    if (!videoPath) {
+      setDisk({ plan: null, busy: false, error: null });
+      return;
+    }
+    let current = true;
+    setDisk({ plan: null, busy: true, error: null });
+    fetchJson<{ estimate: DiskPlan | null }>("/probe/disk", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ videoPath, fps: fpsValue }) })
+      .then((res) => current && setDisk({ plan: res.estimate, busy: false, error: null }))
+      .catch((err) => current && setDisk({ plan: null, busy: false, error: errorText(err) }));
+    return () => { current = false; };
+  }, [videoPath, fpsValue]);
+  const diskRefused = disk.plan?.verdict === "refuse";
+
   const captureWarnings = capture.result?.warnings ?? 0;
   const needsReason = captureWarnings > 0;
 
@@ -83,7 +103,7 @@ export default function NewProject() {
     telemetry: telemetry.result, telemetryError: telemetry.error, hasSrt: Boolean(srtPath),
     freeGb: sys?.diskFreeGb ?? null, engine,
   });
-  const ready = Boolean(video.result) && !checks.some((c) => c.tone === "danger") && (!needsReason || captureReason.trim().length > 0);
+  const ready = Boolean(video.result) && !checks.some((c) => c.tone === "danger") && !diskRefused && (!needsReason || captureReason.trim().length > 0);
 
   function chooseVideo(path: string) {
     setVideoPath(path);
@@ -234,6 +254,23 @@ export default function NewProject() {
                 </li>
               ))}
             </ul>
+            <section aria-labelledby="disk-head" className="stack" style={{ marginTop: 16 }}>
+              <h3 id="disk-head">Disk space</h3>
+              {disk.busy && <p className="muted small" role="status">Estimating the space needed…</p>}
+              {disk.error && <p className="muted small">The space needed could not be estimated: {disk.error}</p>}
+              {!disk.busy && !disk.error && videoPath && !disk.plan && <p className="muted small">The video could not be read, so the space needed is not estimated.</p>}
+              {disk.plan && (
+                <>
+                  <p className="small">
+                    Needs about {gb(disk.plan.lowBytes)} to {gb(disk.plan.highBytes)} while it runs.{" "}
+                    <strong>{gb(disk.plan.freeBytes)} free</strong> on the projects drive.
+                  </p>
+                  <p className="muted small">The estimate is approximate. It is high by design, because the filters remove some frames.</p>
+                  {disk.plan.verdict === "refuse" && <p role="alert" className="danger small">{disk.plan.message}</p>}
+                  {disk.plan.verdict === "warn" && <p role="status" className="small"><i className="dot warn" aria-hidden="true" /> {disk.plan.message}</p>}
+                </>
+              )}
+            </section>
             <section aria-labelledby="capture-head" className="stack" style={{ marginTop: 16 }}>
               <h3 id="capture-head">Flight check</h3>
               {capture.busy && <p className="muted small" role="status">Measuring the flight…</p>}
