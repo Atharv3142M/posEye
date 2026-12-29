@@ -297,7 +297,8 @@ class JobStore:
         for meta in self.root.glob("*/job.json"):
             try:
                 data = json.loads(meta.read_text(encoding="utf-8"))
-            except Exception:
+            except Exception as exc:
+                logger.warning("Skipped project record %s: it could not be read: %s", meta, exc)
                 continue
             job_id = data.get("id") or meta.parent.name
             raw_stage = data.get("stage") or "queued"
@@ -643,17 +644,24 @@ class JobStore:
 
     @staticmethod
     def _try_cancel(url: str, uuid_task: str) -> bool:
-        """True when the engine no longer runs this task. A short timeout: the operator is waiting on the delete."""
-        client = NodeODMClient(url, timeout=5.0)
+        """True when the engine no longer runs this task. A short timeout: the operator is waiting on the delete.
+
+        Any failure answers False and is logged: an unexpected reply must not kill the retry thread.
+        """
         try:
-            info = client.task_info(uuid_task)
-        except TaskLost:
-            return True  # the engine no longer knows the task
-        except httpx.HTTPError:
+            client = NodeODMClient(url, timeout=5.0)
+            try:
+                info = client.task_info(uuid_task)
+            except TaskLost:
+                return True  # the engine no longer knows the task
+            except httpx.HTTPError:
+                return False
+            if info.completed or info.failed or info.canceled:
+                return True
+            return client.cancel_task(uuid_task)
+        except Exception as exc:
+            logger.warning("Engine cancel of task %s is still pending: %s", uuid_task, exc)
             return False
-        if info.completed or info.failed or info.canceled:
-            return True
-        return client.cancel_task(uuid_task)
 
     def retry_pending_cancels(self) -> int:
         """Retry the engine cancels that were left behind. Returns how many are still pending."""
@@ -1355,7 +1363,7 @@ class JobStore:
             finally:
                 with self.lock:
                     self._line.remove(job.id)
-        except (ExtractCanceledError, ) as exc:
+        except (ExtractCanceledError, ):
             job.duration_s = round(time.monotonic() - _start, 2)
             job.duration_seconds = job.duration_s
             job.cancelled_at = datetime.now(timezone.utc).isoformat()
@@ -1382,7 +1390,10 @@ class JobStore:
             job.error = str(exc)
             job.error_code = "UNKNOWN"
             job.failed_at = datetime.now(timezone.utc).isoformat()
-            (job.work_dir / "error.txt").write_text(traceback.format_exc(), encoding="utf-8")
+            try:
+                (job.work_dir / "error.txt").write_text(traceback.format_exc(), encoding="utf-8")
+            except OSError as write_exc:
+                logger.warning("Could not write the error details of job %s: %s", job.id, write_exc)
             self._emit(job, "error", job.percent, str(exc))
         finally:
             with self.lock:

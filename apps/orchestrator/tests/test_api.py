@@ -1,6 +1,8 @@
 import json
 from pathlib import Path
+import pytest
 from fastapi.testclient import TestClient
+from starlette.websockets import WebSocketDisconnect
 
 from orchestrator.main import app, store, ORCHESTRATOR_VERSION
 
@@ -374,11 +376,9 @@ def test_websocket_authentication(monkeypatch, tmp_path: Path):
         headers={"Authorization": "Bearer bad-token"},
     ) as ws:
         # Should be closed by server with 4401
-        try:
+        with pytest.raises(WebSocketDisconnect) as closed:
             ws.receive_json()
-            assert False, "Should have disconnected"
-        except Exception:
-            pass
+        assert closed.value.code == 4401
 
     # 2. WebSocket with valid Bearer header succeeds
     with client.websocket_connect(
