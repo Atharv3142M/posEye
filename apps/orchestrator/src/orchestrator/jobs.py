@@ -169,6 +169,8 @@ class Job:
     pause_for_gcp: bool = False
     gcp: dict[str, Any] = field(default_factory=dict)
     reproduces: dict[str, Any] = field(default_factory=dict)  # the project this one repeats, and the inputs it must have
+    gps_accuracy: float | None = None  # the engine's GPS prior in metres; None keeps the engine default
+    height_retry_of: str | None = None  # the project whose camera heights warned, when this one is the retry
     # What finished steps left behind, with what is needed to prove it is still the same (see resume_point).
     checkpoint: dict[str, Any] = field(default_factory=dict)
     resumes: list[dict[str, Any]] = field(default_factory=list)
@@ -299,7 +301,8 @@ class JobStore:
         for meta in self.root.glob("*/job.json"):
             try:
                 data = json.loads(meta.read_text(encoding="utf-8"))
-            except Exception:
+            except Exception as exc:
+                logger.warning("Skipped project record %s: it could not be read: %s", meta, exc)
                 continue
             job_id = data.get("id") or meta.parent.name
             raw_stage = data.get("stage") or "queued"
@@ -383,6 +386,8 @@ class JobStore:
                 pause_for_gcp=bool(data.get("pauseForGcp", False)),
                 gcp=data.get("gcp") or {},
                 reproduces=data.get("reproduces") or {},
+                gps_accuracy=data.get("gpsAccuracy"),
+                height_retry_of=data.get("heightRetryOf"),
                 checkpoint={} if paused_problem else data.get("checkpoint") or {},
                 resumes=data.get("resumes") or [],
                 stage_history=data.get("stageHistory") or [],
@@ -420,6 +425,8 @@ class JobStore:
         pause_for_gcp: bool = False,
         reproduces: dict[str, Any] | None = None,
         capture_check: dict[str, Any] | None = None,
+        gps_accuracy: float | None = None,
+        height_retry_of: str | None = None,
     ) -> Job:
         job_id = uuid.uuid4().hex[:12]
         job = Job(
@@ -438,6 +445,8 @@ class JobStore:
             capture_end=capture_end,
             pause_for_gcp=pause_for_gcp,
             reproduces=reproduces or {},
+            gps_accuracy=gps_accuracy,
+            height_retry_of=height_retry_of,
         )
         job.work_dir.mkdir(parents=True, exist_ok=True)
         with self.lock:
@@ -471,6 +480,7 @@ class JobStore:
             "preset": job.preset, "fps": config.fps, "blurThreshold": config.blur_threshold, "masks": config.generate_masks,
             "minMovement": config.min_movement, "minRetainedFrames": config.min_retained_frames, "jpegQuality": config.jpeg_quality,
             "pauseForGcp": job.pause_for_gcp,
+            **({"gpsAccuracy": job.gps_accuracy} if job.gps_accuracy is not None else {}),
         }
 
     def _manifest_of_older_project(self, job: Job) -> dict[str, Any]:
@@ -519,9 +529,44 @@ class JobStore:
                     "vertices": job.model_stats.get("vertexCount"), "triangles": job.model_stats.get("triangleCount"),
                 },
             }
+            retry = self._height_retry_record(job)
+            if retry is not None:
+                manifest["heightRetry"] = retry
             if manifest != saved:
                 write_project_manifest(path, manifest)
             return manifest
+
+    def _height_retry_record(self, job: Job) -> dict[str, Any] | None:
+        """Both camera-height checks of a retried project, so the manifest shows what was tried and what it gave.
+
+        The original project keeps its own result. This record only compares the two checks; agreeing with GPS
+        does not show that the model is accurate.
+        """
+        from orchestrator.cameras import height_agreement
+
+        if job.gps_accuracy is None or not job.height_retry_of:
+            return None
+        parent = self.get(job.height_retry_of)
+        if parent is None:
+            return None
+
+        def summary(project: Job) -> dict[str, Any]:
+            try:
+                heights = height_agreement(project.work_dir) or {}
+            except (OSError, ValueError, KeyError, TypeError, AttributeError):
+                heights = {"status": "unknown"}
+            keys = ("status", "count", "medianM", "spreadM", "thresholdM")
+            return {k: heights[k] for k in keys if k in heights} | {"durationSeconds": round(project.duration_s, 1)}
+
+        first, second = summary(parent), summary(job)
+        return {
+            "retryOf": parent.id,
+            "setting": f"gps-accuracy {job.gps_accuracy:g}",
+            "firstRun": first,
+            "retry": second,
+            "outcome": "passed" if second.get("status") == "ok" else "still-warns" if second.get("status") == "warn" else "unknown",
+            "guidance": "Agreement with GPS altitude does not prove the model is accurate. Check it against surveyed points before relying on measurements.",
+        }
 
     def _record(self, job: Job, **sections: Any) -> None:
         """save_manifest for a running job: a manifest problem must not cost the user hours of processing."""
@@ -603,17 +648,24 @@ class JobStore:
 
     @staticmethod
     def _try_cancel(url: str, uuid_task: str) -> bool:
-        """True when the engine no longer runs this task. A short timeout: the operator is waiting on the delete."""
-        client = engine_for_url(url, timeout=5.0)
+        """True when the engine no longer runs this task. A short timeout: the operator is waiting on the delete.
+
+        Any failure answers False and is logged: an unexpected reply must not kill the retry thread.
+        """
         try:
-            info = client.status(uuid_task)
-        except TaskLost:
-            return True  # the engine no longer knows the task
-        except httpx.HTTPError:
+            client = engine_for_url(url, timeout=5.0)
+            try:
+                info = client.status(uuid_task)
+            except TaskLost:
+                return True  # the engine no longer knows the task
+            except httpx.HTTPError:
+                return False
+            if info.completed or info.failed or info.canceled:
+                return True
+            return client.cancel(uuid_task)
+        except Exception as exc:
+            logger.warning("Engine cancel of task %s is still pending: %s", uuid_task, exc)
             return False
-        if info.completed or info.failed or info.canceled:
-            return True
-        return client.cancel(uuid_task)
 
     def retry_pending_cancels(self) -> int:
         """Retry the engine cancels that were left behind. Returns how many are still pending."""
@@ -687,6 +739,8 @@ class JobStore:
             "pauseForGcp": job.pause_for_gcp,
             "gcp": job.gcp,
             "reproduces": job.reproduces,
+            **({"gpsAccuracy": job.gps_accuracy} if job.gps_accuracy is not None else {}),
+            **({"heightRetryOf": job.height_retry_of} if job.height_retry_of else {}),
             "checkpoint": job.checkpoint,
             "resumes": job.resumes,
             "stageHistory": job.stage_history,
@@ -817,7 +871,10 @@ class JobStore:
         # ODM works out how well the model fits the control points, and lists the cameras that checkpoints are measured with,
         # only when it also makes its report.
         with_points = job.gcp.get("status") == "submitted"
-        return [o for o in preset_options(job.preset) if not (with_points and o["name"] == "skip-report")]
+        options = [o for o in preset_options(job.preset) if not (with_points and o["name"] == "skip-report")]
+        if job.gps_accuracy is not None:
+            options.append({"name": "gps-accuracy", "value": f"{job.gps_accuracy:g}"})
+        return options
 
     def _made_with(self, job: Job) -> dict[str, Any]:
         """Everything besides the input files that decides what the prepared frames look like."""
@@ -1310,7 +1367,7 @@ class JobStore:
             finally:
                 with self.lock:
                     self._line.remove(job.id)
-        except (ExtractCanceledError, ) as exc:
+        except (ExtractCanceledError, ):
             job.duration_s = round(time.monotonic() - _start, 2)
             job.duration_seconds = job.duration_s
             job.cancelled_at = datetime.now(timezone.utc).isoformat()
@@ -1337,7 +1394,10 @@ class JobStore:
             job.error = str(exc)
             job.error_code = "UNKNOWN"
             job.failed_at = datetime.now(timezone.utc).isoformat()
-            (job.work_dir / "error.txt").write_text(traceback.format_exc(), encoding="utf-8")
+            try:
+                (job.work_dir / "error.txt").write_text(traceback.format_exc(), encoding="utf-8")
+            except OSError as write_exc:
+                logger.warning("Could not write the error details of job %s: %s", job.id, write_exc)
             self._emit(job, "error", job.percent, str(exc))
         finally:
             with self.lock:

@@ -116,14 +116,16 @@ test("pullImage reports progress, tolerates split JSON lines, and surfaces a mid
 });
 
 test("a slow pull outlives the stall limit while data arrives; a silent one is stopped and disconnected", async (t) => {
+  // Each chunk arrives 60 ms after the last, well inside the 500 ms stall limit, and the whole pull takes
+  // about 720 ms, so it outlives the limit only if data keeps arriving. The margin absorbs a busy test machine.
   const slow = await engine(t, (_req, res) => {
     let n = 0;
     const timer = setInterval(() => {
-      res.write(`{"id":"a","status":"Downloading","progressDetail":{"current":${++n},"total":8}}\n`);
-      if (n === 8) { clearInterval(timer); res.end(); }
-    }, 40);
+      res.write(`{"id":"a","status":"Downloading","progressDetail":{"current":${++n},"total":12}}\n`);
+      if (n === 12) { clearInterval(timer); res.end(); }
+    }, 60);
   });
-  await pullImage({ endpoint: slow, image: "x/y:1", stallMs: 200 });
+  await pullImage({ endpoint: slow, image: "x/y:1", stallMs: 500 });
 
   let disconnected;
   const closed = new Promise((r) => { disconnected = r; });

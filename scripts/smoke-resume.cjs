@@ -3,6 +3,7 @@
 const assert = require("node:assert/strict");
 const { execFileSync } = require("node:child_process");
 const fs = require("node:fs");
+const { differingShare } = require("./viewer-pixels.cjs");
 const http = require("node:http");
 const path = require("node:path");
 const zlib = require("node:zlib");
@@ -119,7 +120,7 @@ async function startEngine(port = 3000) {
 }
 
 /** launch() starts the app and returns { evaluate(expression), kill() }; kill() ends the app and its service at once. */
-async function checkResume({ launch, ffmpeg, folder, until, enginePort = 3000 }) {
+async function checkResume({ launch, ffmpeg, folder, until, enginePort = 3000, shotPath }) {
   fs.mkdirSync(folder, { recursive: true });
   const video = path.join(folder, "flight.mp4"), srt = path.join(folder, "flight.srt");
   execFileSync(ffmpeg, ["-y", "-loglevel", "error", "-f", "lavfi", "-i", "testsrc2=size=1920x480:rate=10:duration=6", "-vf", "crop=640:480:x=200*t:y=0", video]);
@@ -259,6 +260,22 @@ async function checkResume({ launch, ffmpeg, folder, until, enginePort = 3000 })
     await until("the model opened by itself", 20000, () => app.evaluate(`location.hash === "#/viewer/${c.id}"`));
     await until("the error at the checkpoints beside the model", 60000, () => app.evaluate(
       `/Error at checkpoints[\\s\\S]*0\\.37 m[\\s\\S]*CHECK2/.test(document.querySelector(".inspector")?.innerText)`));
+    // The 3D view must draw: a WebGL context exists, the page shows no "could not be shown" error, and a model is on screen.
+    await until("the 3D view draws the model", 30000, () => app.evaluate(`(() => {
+      if (document.body.innerText.includes("could not be shown")) throw new Error("the 3D view says it could not be shown");
+      const canvas = document.querySelector("canvas");
+      return Boolean(canvas && canvas.width > 0 && (canvas.getContext("webgl2") || canvas.getContext("webgl")));
+    })()`));
+    console.log("the 3D view has a WebGL context and draws the stand-in model");
+    if (shotPath && app.capture) {
+      // A blank canvas is one colour. Require the viewer area to differ from its most common colour, and print the share.
+      const rect = JSON.parse(await app.evaluate(`JSON.stringify((() => { const r = document.querySelector("canvas").getBoundingClientRect();
+        return { x: r.x, y: r.y, w: r.width, h: r.height, scale: window.devicePixelRatio }; })())`));
+      await app.capture(shotPath);
+      const { share, colours, width, height } = differingShare(shotPath, rect, rect.scale);
+      console.log(`saved ${shotPath}; the 3D view area is ${width}x${height} px with ${colours} colours, ${(share * 100).toFixed(2)}% differing from its most common colour`);
+      assert.ok(share >= 0.01, `the 3D view is blank: only ${(share * 100).toFixed(2)}% of its area differs from its background`);
+    }
     await api("DELETE", `/jobs/${c.id}`);
     console.log("two checkpoints were kept from the engine and their known error was measured");
 

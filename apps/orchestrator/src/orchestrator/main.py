@@ -27,7 +27,7 @@ from datetime import datetime, timezone
 
 from pathlib import Path
 
-from typing import Any, Literal
+from typing import Literal
 
 
 
@@ -420,6 +420,8 @@ class JobOut(BaseModel):
     durationS: float = 0.0
 
     durationSeconds: float = 0.0
+
+    heightRetryAvailable: bool = False  # the camera heights warned on a finished project that has not been retried yet
 
     startedAt: str | None = None
 
@@ -918,6 +920,40 @@ async def reproduce_job(job_id: str) -> JobOut:
     )
 
 
+@app.post("/jobs/{job_id}/retry-heights", response_model=JobOut, dependencies=[Depends(verify_api_token)])
+async def retry_heights(job_id: str) -> JobOut:
+    """Run a finished project again with the engine's GPS prior at 1 m, when its camera heights warned.
+
+    The original project is not changed. The retry is a new project, linked to the first one, and the manifest of
+    the retry records both height checks. Nothing starts unless the person asks for it.
+    """
+    job = store.get(job_id)
+    if not job:
+        raise HTTPException(404, "Unknown job")
+    if job.stage != "ready":
+        raise HTTPException(409, "Finish the project before retrying it.")
+    if job.gps_accuracy is not None or job.height_retry_of:
+        raise HTTPException(409, "This project is already a height retry.")
+    try:
+        heights = height_agreement(job.work_dir)
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        heights = None
+    if not heights or heights.get("status") != "warn":
+        raise HTTPException(409, "The camera heights agree with GPS, so there is nothing to retry.")
+    # One retry at a time: a second click or request must not start a second linked project.
+    if any(j.height_retry_of == job.id and j.stage not in ("error", "cancelled", "interrupted") for j in store.jobs.values()):
+        raise HTTPException(409, "A GPS-accuracy retry of this project already exists.")
+    return _start_job(
+        CreateJob(
+            videoPath=str(job.video_path), srtPath=str(job.srt_path) if job.srt_path else None, preset=job.preset,
+            generateMasks=job.generate_masks, name=f"{job.name} (GPS accuracy 1)", description=job.description, fps=job.fps,
+            blurThreshold=job.blur_threshold, captureStart=job.capture_start, captureEnd=job.capture_end, pauseForGcp=job.pause_for_gcp,
+        ),
+        gps_accuracy=1.0,
+        height_retry_of=job.id,
+    )
+
+
 def _manifest(job) -> dict:
     try:
         return store.save_manifest(job)
@@ -981,7 +1017,7 @@ def resume_job(job_id: str) -> JobOut:
     return _out(job)
 
 
-def _start_job(body: CreateJob, reproduces: dict | None = None) -> JobOut:
+def _start_job(body: CreateJob, reproduces: dict | None = None, *, gps_accuracy: float | None = None, height_retry_of: str | None = None) -> JobOut:
 
     video = _import(body.videoPath)
 
@@ -1056,6 +1092,10 @@ def _start_job(body: CreateJob, reproduces: dict | None = None) -> JobOut:
         reproduces=reproduces,
 
         capture_check=capture_check,
+
+        gps_accuracy=gps_accuracy,
+
+        height_retry_of=height_retry_of,
 
     )
 
@@ -1383,7 +1423,7 @@ def job_asset(job_id: str, asset: str) -> Response:
         return JSONResponse(_manifest(job))
 
     if asset.startswith("record") and asset.endswith(".zip"):
-        from orchestrator.bundle import CATEGORIES, write_bundle
+        from orchestrator.bundle import CATEGORIES, clear_old_records, new_record_path, write_bundle
 
         kept_part = asset[len("record"):-len(".zip")]
         keep = set()
@@ -1395,11 +1435,14 @@ def job_asset(job_id: str, asset: str) -> Response:
             raise HTTPException(409, "The record can be shared when the project is finished.")
         if not (job.work_dir / "project_manifest.json").is_file():
             raise HTTPException(404, "This project has no record to share.")
-        out = job.work_dir / "shared" / "posEye-project-record.zip"
+        shared = job.work_dir / "shared"
+        # Each export gets its own file, so a download still reading an earlier one is never replaced.
+        out = new_record_path(shared)
         try:
             write_bundle(job.work_dir, out, set(CATEGORIES) - keep)
         except OSError as exc:
             raise HTTPException(500, f"The record could not be written: {exc.strerror}") from exc
+        clear_old_records(shared, keep=out)
         return FileResponse(out, media_type="application/zip", filename=f"{job.name}_record.zip")
 
     if asset in annotations.EXPORTS:
@@ -1993,6 +2036,17 @@ async def job_events(websocket: WebSocket, job_id: str) -> None:
 
 
 
+def _height_retry_available(job) -> bool:
+    """True when a finished project's camera heights warned and no GPS-accuracy retry exists for it yet."""
+    if job.stage != "ready" or job.gps_accuracy is not None or job.height_retry_of:
+        return False
+    try:
+        heights = height_agreement(job.work_dir)
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return False
+    return bool(heights and heights.get("status") == "warn")
+
+
 def _out(job) -> JobOut:
 
     odm_dir = job.work_dir / "odm"
@@ -2070,6 +2124,8 @@ def _out(job) -> JobOut:
         durationS=getattr(job, "duration_s", 0.0),
 
         durationSeconds=getattr(job, "duration_seconds", getattr(job, "duration_s", 0.0)),
+
+        heightRetryAvailable=_height_retry_available(job),
 
         startedAt=getattr(job, "started_at", None),
 

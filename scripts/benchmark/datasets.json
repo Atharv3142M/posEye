@@ -1,0 +1,114 @@
+{
+  "schema": "poseye.benchmark-datasets",
+  "schemaVersion": 1,
+  "note": "Datasets the benchmark can use. Nothing here is downloaded unless a person runs datasets.py fetch with --yes. Footage is never committed to the repository.",
+  "datasets": [
+    {
+      "id": "path5",
+      "title": "Vision-only Localization of Drones with Optimal Window Velocity Fusion (Path5 clip)",
+      "creator": "Yeom, Seokwon",
+      "doi": "10.5281/zenodo.17990832",
+      "recordUrl": "https://zenodo.org/records/17990832",
+      "licence": "CC-BY-4.0",
+      "attribution": "Yeom, Seokwon (2025). Vision-only Localization of Drones with Optimal Window Velocity Fusion. Zenodo, doi:10.5281/zenodo.17990832",
+      "truthAvailable": false,
+      "truthNote": "Only the drone's own SRT telemetry. No surveyed points, no reference camera poses.",
+      "files": [
+        {
+          "name": "Path5.mp4",
+          "bytes": 827168029,
+          "md5": "ff40d4154bb4c6af3933cf0bc3ceaa92",
+          "url": "https://zenodo.org/api/records/17990832/files/Path5.mp4/content"
+        },
+        {
+          "name": "Path5.srt",
+          "bytes": 667835,
+          "md5": "e642a01bddf91bd969dfa9e9f2046d3d",
+          "url": "https://zenodo.org/api/records/17990832/files/Path5.srt/content"
+        }
+      ],
+      "usedFor": [
+        "ci-fixture-source",
+        "height-benchmark",
+        "frame-selection-benchmark",
+        "desktop-smoke"
+      ],
+      "expectedMetadata": {
+        "video": "4K (3840x2160), 30 fps",
+        "telemetry": "DJI SRT, 30 GPS entries a second",
+        "flight": "straight pass, about 13 m/s, about 40 m up (scripts/benchmark/README.md)"
+      }
+    },
+    {
+      "id": "p4rtk-calibration",
+      "title": "Oblique Video from a Moving UAV over a Planar Calibration Field with Telemetry and GCPs",
+      "creator": "Kim, Byunguk",
+      "doi": "10.5281/zenodo.23249633",
+      "recordUrl": "https://zenodo.org/records/23249633",
+      "licence": "CC-BY-4.0",
+      "attribution": "Kim, Byunguk. Oblique Video from a Moving UAV over a Planar Calibration Field with Telemetry and GCPs. Zenodo, doi:10.5281/zenodo.23249633",
+      "truthAvailable": true,
+      "truthNote": "Nine surveyed ground control points in gcps_utm52n.csv, with pixel positions in gcps_px_frame0.csv. Used as withheld checkpoints in scripts/benchmark/heights/score_p4rtk_gcp.py.",
+      "files": [
+        {
+          "name": "video_srt_telemetry.mov",
+          "bytes": 3176989489,
+          "md5": "24c2aa25b6f5d5850af5f7d767697529",
+          "url": "https://zenodo.org/api/records/23249633/files/video_srt_telemetry.mov/content"
+        },
+        {
+          "name": "telemetry_srt.txt",
+          "bytes": 63558,
+          "md5": "b9aa55b6b9e47a56b72d9a569b160c37",
+          "url": "https://zenodo.org/api/records/23249633/files/telemetry_srt.txt/content"
+        },
+        {
+          "name": "gcps_utm52n.csv",
+          "bytes": 355,
+          "md5": "975a41bab20b6a6a7c1cf722575e56dc",
+          "url": "https://zenodo.org/api/records/23249633/files/gcps_utm52n.csv/content"
+        },
+        {
+          "name": "gcps_px_frame0.csv",
+          "bytes": 174,
+          "md5": "dc17a16092a0a12583c51084eef290ef",
+          "url": "https://zenodo.org/api/records/23249633/files/gcps_px_frame0.csv/content"
+        }
+      ],
+      "usedFor": [
+        "real-footage-checkpoints",
+        "height-benchmark"
+      ],
+      "expectedMetadata": {
+        "telemetry": "DJI SRT, one GPS entry a second",
+        "crs": "UTM zone 52N",
+        "use": "the first 60 s were used for the baseline"
+      }
+    },
+    {
+      "id": "jb3d-main-stage-iii",
+      "title": "JB3D: An Aerial Video Dataset With Per-Frame Camera Poses and LiDAR Ground Truth (Main_stage_III)",
+      "creator": "Hermann, Max; Böhmer, Dennis; Hinz, Stefan",
+      "doi": "10.1016/j.ophoto.2026.100149",
+      "recordUrl": "https://zenodo.org/records/22787920",
+      "licence": "CC-BY-4.0",
+      "attribution": "Hermann, M., Böhmer, D., Hinz, S. JB3D. Zenodo, doi:10.5281/zenodo.22787920; ISPRS Open Journal of Photogrammetry and Remote Sensing, doi:10.1016/j.ophoto.2026.100149",
+      "truthAvailable": true,
+      "truthNote": "Per-frame reference camera poses (images_30fps.txt) and LiDAR. Used by reconstruct.py --reference.",
+      "files": [
+        {
+          "name": "Main_stage_III.zip",
+          "bytes": 1196762690,
+          "md5": "b692503f79ca5f027c4454c392889dd0",
+          "url": "https://zenodo.org/api/records/22787920/files/Main_stage_III.zip/content"
+        }
+      ],
+      "usedFor": [
+        "frame-selection-benchmark"
+      ],
+      "expectedMetadata": {
+        "speedMetresPerSecond": "about 3, slow orbit with pauses"
+      }
+    }
+  ]
+}

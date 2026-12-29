@@ -1,38 +1,51 @@
-FFmpeg in posEye: licence, exact build and source
-=================================================
+FFmpeg in posEye: licence, exact build and source (minimal build)
+=================================================================
 
 This folder is packaged in the installer as resources\ffmpeg-notices\.
 
-Component    ffmpeg.exe (resources\ffmpeg.exe)
-Version      FFmpeg 9.1 (build string 9.1-essentials_build-www.gyan.dev)
-Build        gyan.dev "essentials" static Windows x64 build, from
-             https://www.gyan.dev/ffmpeg/builds/packages/ffmpeg-9.1-essentials_build.zip
-SHA-256      ED8F66CB877087A96F5BBB40A2944F0E764F2AD8870D5CB647360D912E62BC07  (ffmpeg.exe)
-Licence      GNU General Public License, version 3 or later. The build is configured with
-             --enable-gpl and --enable-version3, so the LGPL alone does not apply.
-             The full licence text is COPYING.GPLv3 in this folder. It is the same GPLv3
-             text as posEye's LICENSE.txt.
-Configuration  ffmpeg-buildconf.txt in this folder. The release build writes it from the
-             ffmpeg.exe it ships, with `ffmpeg -version`, `-buildconf` and `-L`.
+Component    ffmpeg.exe (resources\ffmpeg.exe). ffprobe.exe is built but not shipped: posEye runs only ffmpeg.
+Version      FFmpeg 9.1
+Build        Built by posEye from the FFmpeg 9.1 source archive, with the script
+             scripts/build-ffmpeg-windows.sh in the posEye repository. The script fixes the
+             source, zlib, toolchain and configure line, and writes BUILD-INFO.txt with the
+             SHA-256 of every file it produces.
+Target       Windows x64 (mingw-w64 cross-compiler, Ubuntu build host)
+Licence      GNU Lesser General Public License, version 2.1 or later, for FFmpeg.
+             The build contains no GPL-licensed component: it is configured with
+             --disable-everything, and no GPL library is linked. zlib is linked, under the
+             zlib licence, which is in ZLIB-LICENCE.txt in this folder.
+             The full LGPL 2.1 text is LGPL-2.1.txt in this folder, copied from the FFmpeg 9.1 source.
+Configuration  BUILD-INFO.txt, written by the build script, with the exact configure line.
+Installed    ffmpeg-binary.txt in this folder names the SHA-256 of the ffmpeg.exe in this installer.
 
 Source
 ------
-Source for this build, as the build's own readme states (gyan-build-README.txt), is FFmpeg at commit
-74e4393595: https://github.com/FFmpeg/FFmpeg/commit/74e4393595
+FFmpeg 9.1 source archive: https://ffmpeg.org/releases/ffmpeg-9.1.tar.xz
+  SHA-256 1A4D394AE63D190A526CD052EB4415C156B5C5E2DF37EFAB41A7DE0B8FDE2433
+  Signature verified against key FCF986EA15E6E293A5644F10B4322F04D67658D8.
+zlib 1.3.1 source: https://codeload.github.com/madler/zlib/tar.gz/refs/tags/v1.3.1
+  SHA-256 17e88863f3600672ab49182f217281b6fc4d3c762bde361935e436a95214d05c
+The build script, scripts/build-ffmpeg-windows.sh, is in the posEye repository, with its exact
+configure line. Rebuilding with it gives the same two source archives and the configure line above.
 
-The FFmpeg 9.1 release source is published at https://ffmpeg.org/releases/ffmpeg-9.1.tar.xz, with its
-signature at https://ffmpeg.org/releases/ffmpeg-9.1.tar.xz.asc. The signing key is published on
-https://ffmpeg.org/download.html. The build's own configuration is in ffmpeg-buildconf.txt in this folder,
-and the external library versions are in LIBRARY_VERSIONS.txt and gyan-build-README.txt.
+Enabled components (from the configure line)
+--------------------------------------------
+Decoders: h264, hevc (8 and 10 bit), mjpeg, mpeg4, mpeg2video, vp8, vp9, prores, dnxhd,
+          png, aac, mp3, pcm_s16le
+Demuxers: mov (MP4, MOV, M4V, 3GP), matroska (MKV, WebM), avi, mpegts (MTS)
+Muxers:   image2, image2pipe, framecrc, null
+Encoders: mjpeg, png
+Filters:  fps, scale, null, format
+Protocols: file, pipe
 
-The build package is https://www.gyan.dev/ffmpeg/builds/packages/ffmpeg-9.1-essentials_build.zip,
-SHA-256 b9bbbb3acece000cbeec994f856649354e52c773807841e78908374b24d658fd. Its ffmpeg.exe is the pinned binary
-(ED8F66CB877087A96F5BBB40A2944F0E764F2AD8870D5CB647360D912E62BC07).
+Not included
+------------
+AV1 decoding. FFmpeg has no native software AV1 decoder; it needs an external library
+(libdav1d or libaom), which this build does not link. Files that carry only AV1 will not decode
+in this build. What the app shows for them is not yet checked.
 
-Libraries enabled in this build
--------------------------------
-The GPL-licensed libraries linked into this build are: libx264, libx265, libxvid, libvidstab,
-Rubber Band (librubberband), and the AviSynth interface (avisynth). The source of each counts as
-part of the corresponding source for this build.
-The full list is in ffmpeg-buildconf.txt, and the versions are in LIBRARY_VERSIONS.txt. Each library's
-licence is to be confirmed from its own source before a release (see Docs/FFMPEG_SOURCE_GAP.md).
+Not verified
+------------
+The build is reproducible: two local builds in different folders were byte-identical. Its CI
+hash is recorded in BUILD-INFO.txt. The build has not been run on a Windows PC outside CI. The comparison runs in CI against the
+gyan 9.1 binary, byte for byte, on the extracted frames.
