@@ -1,0 +1,9 @@
+# SHA-256 of the files in this bundle (verify with verify-release.ps1)
+1a4d394ae63d190a526cd052eb4415c156b5c5e2df37efab41a7de0b8fde2433  sources/ffmpeg-9.1.tar.xz
+8c0bf6017492434e11766c6cc841b30e4a6b31e896eaf813de0acd05757fd50e  sources/ffmpeg-9.1.tar.xz.asc
+17e88863f3600672ab49182f217281b6fc4d3c762bde361935e436a95214d05c  sources/zlib-1.3.1.tar.gz
+1a2b45f3b66cd3e72e1ff5325322ec80aa4c18893e8514c8440cd322550ca080  scripts/build-ffmpeg-windows.sh
+0aa56c2634d23ff018096d8430e8274701b157adc24994b61270252d5ab2bcbd  scripts/fetch-ffmpeg-source.ps1
+# Binary and installer (from CI, NOT yet checked against a downloaded copy)
+acc015ac336b2c37246b4be54eb1b61a0d97b01d4678d4834f9abf61290f7afd  ffmpeg.exe (from CI BUILD-INFO, run 52398375436)
+UNKNOWN  posEye.Setup.1.1.0-beta.1.exe  (fill in after downloading the installer from CI run 52398375436)
