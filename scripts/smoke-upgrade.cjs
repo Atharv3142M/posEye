@@ -1,14 +1,20 @@
-// Upgrade check on a Windows runner: install the previous stable installer, make a project in the layout
-// that version wrote, uninstall it, install the candidate over the same folder, and check that the project files
-// are unchanged. Then uninstall the candidate and check that the user's data survived.
-// It does not start the app or the engine. It covers installer, data and uninstaller behaviour only.
+// Upgrade check on a Windows runner, with a project that a released version made with its own engine run.
+// 1. Installs the previous stable installer, writes a settings file, and runs it with a stand-in engine (smoke-resume.cjs)
+//    to make a real project: a georeferenced model, orthophoto and heights made by that version's own pipeline.
+// 2. Closes it, uninstalls it, installs this build over the same folder, and checks that the project files are unchanged.
+// 3. Starts this build and checks, through its API, that the project is still listed as finished with the same results,
+//    and that the settings file is unchanged. Then closes it, uninstalls it, and checks that the project data survived.
+// The engine is a stand-in, so the outputs come from the stand-in's files, not from a real reconstruction.
 // Usage (Windows): node scripts/smoke-upgrade.cjs <candidate.exe> <previous.exe> <previous SHA-256>
-// It uses the real %APPDATA%\poseye-desktop folder, so run it on a CI runner or a test PC.
+// It uses the real %APPDATA%\poseye-desktop folder, so run it on a CI runner or a test PC. It restores the settings file
+// it found there, and deletes only the project it made.
 const assert = require("node:assert/strict");
 const crypto = require("node:crypto");
-const { spawnSync } = require("node:child_process");
+const { execFileSync, spawn, spawnSync } = require("node:child_process");
 const fs = require("node:fs");
 const path = require("node:path");
+const zlib = require("node:zlib");
+const { startEngine } = require("./smoke-resume.cjs");
 
 const [candidateArg, previousArg, previousSha] = process.argv.slice(2);
 assert.ok(candidateArg && previousArg && previousSha, "usage: smoke-upgrade.cjs <candidate.exe> <previous.exe> <sha256>");
@@ -16,8 +22,17 @@ const candidate = path.resolve(candidateArg);
 const previous = path.resolve(previousArg);
 const dir = path.join(process.env.TEMP, "poseye-upgrade-smoke");
 const exe = path.join(dir, "posEye.exe");
-const jobDir = path.join(process.env.APPDATA, "poseye-desktop", "jobs", "job_upgrade_smoke");
+const input = path.join(process.env.TEMP, "poseye-upgrade-input");
+const appData = path.join(process.env.APPDATA, "poseye-desktop");
+const prefsFile = path.join(appData, "preferences.json");
+const logDir = process.env.RUNNER_TEMP || process.env.TEMP;
+const API = "http://127.0.0.1:8765";
+const TOKEN = "upgrade-smoke-token"; // the app and the API share this through DT_API_TOKEN, so no DevTools is needed
+const ENGINE_PORT = 3000;
+const PROJECT_NAME = "Upgrade smoke";
+const PREFS = { gpu: false }; // a setting the user changed, which must survive both upgrades
 
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const sha256 = (file) => crypto.createHash("sha256").update(fs.readFileSync(file)).digest("hex");
 const hashTree = (root) => {
   const out = {};
@@ -31,6 +46,17 @@ const hashTree = (root) => {
   walk(root);
   return out;
 };
+const running = () => execFileSync("tasklist", ["/fo", "csv", "/nh"], { encoding: "utf8" })
+  .split(/\r?\n/).filter((line) => /^"posEye/i.test(line)).map((line) => line.split(",").map((f) => f.replace(/"/g, "")));
+async function until(what, ms, check) {
+  const end = Date.now() + ms;
+  let last;
+  while (Date.now() < end) {
+    try { const value = await check(); if (value) return value; } catch (err) { last = err; }
+    await sleep(500);
+  }
+  throw new Error(`${what}: not within ${ms / 1000} s${last ? ` (${last.message})` : ""}`);
+}
 
 function run(installer, args) {
   const r = spawnSync(installer, args, { windowsVerbatimArguments: true, timeout: 600000 });
@@ -44,57 +70,127 @@ function findUninstaller() {
   return path.join(dir, names[0]);
 }
 
-// The fields of a finished project as 1.0.0 wrote them (same shape as test_earlier_version_projects.py).
-function writeV100Project() {
-  fs.mkdirSync(jobDir, { recursive: true });
-  const job = {
-    id: "job_upgrade_smoke", name: "Upgrade smoke", description: "", videoPath: "", srtPath: null,
-    preset: "medium", generateMasks: false, stage: "ready", percent: 100, message: "Model ready", error: null,
-    errorCode: null, geotagged: true, frameCount: 12, isGeoreferenced: false, georeferencing: null,
-    modelStats: { vertices: 8, triangles: 12 }, captureStart: null, captureEnd: null, accuracy: null,
-    provenance: null, pauseForGcp: false, gcp: null, nodeodmUuid: "task-1", nodeodmUrl: "http://localhost:3000",
-    createdAt: "2026-12-20T10:00:00+00:00", updatedAt: "2026-12-20T10:30:00+00:00", extract: null, fps: 3,
-    blurThreshold: null, durationS: 60, durationSeconds: 60, startedAt: "2026-12-20T10:01:00+00:00",
-    completedAt: "2026-12-20T10:30:00+00:00", failedAt: null, cancelledAt: null, hasModel: true,
-    assets: { glb: true, laz: false, orthophoto: false, dsm: false, dtm: false, report: false },
-  };
-  fs.writeFileSync(path.join(jobDir, "job.json"), JSON.stringify(job, null, 2));
-  fs.writeFileSync(path.join(jobDir, "model.glb"), Buffer.from("glTF\u0002\u0000\u0000\u0000upgrade-smoke", "binary"));
+// Starts the installed app with its API on a known token. Its output goes to a log file for a failed run.
+function startApp(label) {
+  const log = fs.openSync(path.join(logDir, `poseye-upgrade-${label}.log`), "w");
+  const app = spawn(exe, [], { stdio: ["ignore", log, log], env: { ...process.env, DT_API_TOKEN: TOKEN } });
+  return app;
+}
+
+async function api(method, route, body) {
+  const r = await fetch(API + route, {
+    method,
+    headers: { Authorization: `Bearer ${TOKEN}`, "Content-Type": "application/json" },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  if (!r.ok) throw new Error(`${method} ${route}: ${r.status} ${await r.text()}`);
+  return r.headers.get("content-type")?.includes("json") ? r.json() : Buffer.from(await r.arrayBuffer());
+}
+
+async function waitForApi(label) {
+  await until(`${label}: backend`, 90000, async () => (await fetch(`${API}/health`)).ok);
+}
+
+// Kills every posEye process by id, then waits until none is left.
+async function stopApp(label) {
+  for (const [, pid] of running()) spawnSync("taskkill", ["/F", "/T", "/PID", pid]);
+  await until(`${label}: all posEye processes gone`, 30000, () => running().length === 0);
+}
+
+// Waits for the project the app made to finish, and returns the fields that must survive an upgrade.
+const keep = (job) => ({
+  name: job.name, stage: job.stage, percent: job.percent, frameCount: job.frameCount, geotagged: job.geotagged,
+  isGeoreferenced: job.isGeoreferenced, hasModel: job.hasModel, assets: job.assets, modelStats: job.modelStats,
+});
+
+async function makeProject() {
+  fs.mkdirSync(input, { recursive: true });
+  const video = path.join(input, "flight.mp4"), srt = path.join(input, "flight.srt");
+  const ffmpeg = process.env.POSEYE_TEST_FFMPEG || path.join(dir, "resources", "ffmpeg.exe");
+  execFileSync(ffmpeg, ["-y", "-loglevel", "error", "-f", "lavfi", "-i", "testsrc2=size=1920x480:rate=10:duration=6", "-vf", "crop=640:480:x=200*t:y=0", video]);
+  fs.writeFileSync(srt, Array.from({ length: 6 }, (_, i) =>
+    `${i + 1}\n00:00:0${i},000 --> 00:00:0${i + 1},000\n[latitude: 48.00${i}000] [longitude: 11.000000] [rel_alt: 40.0 abs_alt: 500.0]\n`).join("\n"));
+  // The app takes the project only once its engine answers, so try again for a short while.
+  const created = await until("project accepted", 120000, async () => {
+    try { return await api("POST", "/jobs", { videoPath: video, srtPath: srt, preset: "low", name: PROJECT_NAME }); } catch { return null; }
+  });
+  const job = await until("project finished", 600000, async () => {
+    const now = await api("GET", `/jobs/${created.id}`);
+    if (now.stage === "error") throw new Error(`project failed: ${now.error}`);
+    return now.stage === "ready" && now;
+  });
+  assert.ok(job.hasModel && job.isGeoreferenced, `the project made by the previous version is complete: ${JSON.stringify(keep(job))}`);
+  return job;
 }
 
 (async () => {
   assert.equal(sha256(previous), previousSha.toLowerCase(), "previous installer SHA-256");
-  fs.rmSync(jobDir, { recursive: true, force: true });
+  assert.deepEqual(running(), [], "close posEye first");
+  const prefsBefore = fs.existsSync(prefsFile) ? fs.readFileSync(prefsFile) : null;
+  const engine = await startEngine(ENGINE_PORT);
+  let jobId = null, jobFolder = null;
+  try {
+    // 1. The previous stable version makes a project with its own pipeline.
+    run(previous, ["/S", `/D=${dir}`]);
+    assert.ok(fs.existsSync(exe), "previous version installed");
+    fs.mkdirSync(appData, { recursive: true });
+    fs.writeFileSync(prefsFile, JSON.stringify(PREFS));
+    let app = startApp("previous");
+    await waitForApi("previous");
+    const made = await makeProject();
+    jobId = made.id;
+    jobFolder = path.join(appData, "jobs", jobId);
+    const expected = keep(made);
+    const modelBefore = crypto.createHash("sha256").update(await api("GET", `/jobs/${jobId}/assets/model.glb`)).digest("hex");
+    await stopApp("previous");
+    const before = hashTree(jobFolder);
+    console.log("previous version made a project:", JSON.stringify(expected), Object.keys(before).length, "files");
 
-  // 1. Previous stable version, a project made with it.
-  run(previous, ["/S", `/D=${dir}`]);
-  assert.ok(fs.existsSync(exe), "previous version installed");
-  writeV100Project();
-  const before = hashTree(jobDir);
-  console.log("previous installed, project written:", Object.keys(before).length, "files");
+    // 2. Uninstall the previous version. Project data and settings must stay.
+    run(findUninstaller(), ["/S", `_?=${dir}`]);
+    assert.ok(!fs.existsSync(exe), "previous version removed");
+    assert.deepEqual(hashTree(jobFolder), before, "project data after uninstalling the previous version");
+    assert.deepEqual(fs.readFileSync(prefsFile), Buffer.from(JSON.stringify(PREFS)), "settings after uninstalling the previous version");
 
-  // 2. Uninstall the previous version. Project data must stay.
-  run(findUninstaller(), ["/S", `_?=${dir}`]);
-  assert.ok(!fs.existsSync(exe), "previous version removed");
-  assert.deepEqual(hashTree(jobDir), before, "project data after uninstalling the previous version");
+    // 3. Install the candidate over the same folder. Files must be unchanged before it starts.
+    run(candidate, ["/S", `/D=${dir}`]);
+    assert.ok(fs.existsSync(exe), "candidate installed");
+    for (const f of ["resources/ffmpeg.exe", "resources/posEye.Orchestrator.exe", "resources/THIRD_PARTY_NOTICES.md"]) {
+      assert.ok(fs.existsSync(path.join(dir, f)), `candidate has ${f}`);
+    }
+    assert.deepEqual(hashTree(jobFolder), before, "project data after installing the candidate");
+    console.log("candidate installed over the previous version; project files unchanged");
 
-  // 3. Install the candidate over the same folder, then check the project is unchanged.
-  run(candidate, ["/S", `/D=${dir}`]);
-  assert.ok(fs.existsSync(exe), "candidate installed");
-  for (const f of ["resources/ffmpeg.exe", "resources/posEye.Orchestrator.exe", "resources/THIRD_PARTY_NOTICES.md"]) {
-    assert.ok(fs.existsSync(path.join(dir, f)), `candidate has ${f}`);
+    // 4. The candidate opens the project and shows the same results.
+    app = startApp("candidate");
+    await waitForApi("candidate");
+    const listed = await api("GET", "/jobs");
+    assert.ok(listed.some((j) => j.id === jobId), "the project is listed after the upgrade");
+    const after = await api("GET", `/jobs/${jobId}`);
+    assert.deepEqual(keep(after), expected, "project fields after the upgrade");
+    const modelAfter = crypto.createHash("sha256").update(await api("GET", `/jobs/${jobId}/assets/model.glb`)).digest("hex");
+    assert.equal(modelAfter, modelBefore, "model after the upgrade is the same file");
+    assert.deepEqual(fs.readFileSync(prefsFile), Buffer.from(JSON.stringify(PREFS)), "settings after the upgrade");
+    console.log("candidate opened the project with its results and settings");
+    await stopApp("candidate");
+
+    // 5. Uninstall the candidate. Project data and settings must stay.
+    run(findUninstaller(), ["/S", `_?=${dir}`]);
+    assert.ok(!fs.existsSync(exe), "candidate removed");
+    for (const [file, digest] of Object.entries(before)) {
+      if (file === "job.json") continue; // the app may save the project's state when it opens it
+      assert.equal(sha256(path.join(jobFolder, file)), digest, `${file} after uninstalling the candidate`);
+    }
+    console.log("upgrade check passed");
+  } catch (err) {
+    console.error(err);
+    process.exitCode = 1;
+  } finally {
+    for (const [, pid] of running()) spawnSync("taskkill", ["/F", "/T", "/PID", pid]);
+    engine.close();
+    if (jobFolder) fs.rmSync(jobFolder, { recursive: true, force: true });
+    if (prefsBefore) fs.writeFileSync(prefsFile, prefsBefore);
+    else fs.rmSync(prefsFile, { force: true });
+    fs.rmSync(input, { recursive: true, force: true });
   }
-  assert.deepEqual(hashTree(jobDir), before, "project data after installing the candidate");
-  console.log("candidate installed over the previous version; project unchanged");
-
-  // 4. Uninstall the candidate. Project data must stay.
-  run(findUninstaller(), ["/S", `_?=${dir}`]);
-  assert.ok(!fs.existsSync(exe), "candidate removed");
-  assert.deepEqual(hashTree(jobDir), before, "project data after uninstalling the candidate");
-
-  fs.rmSync(jobDir, { recursive: true, force: true });
-  console.log("upgrade check passed");
-})().catch((err) => {
-  console.error(err);
-  process.exit(1);
-});
+})();
