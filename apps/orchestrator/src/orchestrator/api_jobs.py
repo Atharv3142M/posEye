@@ -9,11 +9,13 @@ from datetime import datetime
 from fastapi import Depends, HTTPException
 from orchestrator.geomap import MapUnavailable, describe_map
 from orchestrator.jobs import ResumeConflict
-from orchestrator import quality
+from orchestrator import disk_estimate, quality
+from orchestrator.manifest import ManifestError
+from orchestrator.overrides import OverrideError, clear_override, engine_frames, overrides, pending_changes, set_override, stale_outputs
 from fastapi import APIRouter
 from orchestrator import main as _main
 from orchestrator.main import _import, verify_api_token
-from orchestrator.api_models import CreateJob, JobOut, _out
+from orchestrator.api_models import CreateJob, JobOut, OverrideBody, _out
 
 router = APIRouter()
 
@@ -38,7 +40,9 @@ async def reproduce_job(job_id: str) -> JobOut:
             blurThreshold=job.blur_threshold, captureStart=job.capture_start, captureEnd=job.capture_end, pauseForGcp=job.pause_for_gcp,
         ),
         # The worker checks these before it extracts anything; hashing a long video here would block the request.
-        {"projectId": job.id, "inputs": {kind: (inputs.get(kind) or {}).get("sha256") for kind in ("video", "telemetry")}},
+        # The repeat applies the same frame overrides, so it uses the same frames as the project it repeats.
+        {"projectId": job.id, "inputs": {kind: (inputs.get(kind) or {}).get("sha256") for kind in ("video", "telemetry")},
+         "overrides": overrides(_main._manifest(job))},
     )
 
 @router.post("/jobs/{job_id}/retry-heights", response_model=JobOut, dependencies=[Depends(verify_api_token)])
@@ -101,12 +105,68 @@ def resume_job(job_id: str) -> JobOut:
     if not job:
         raise HTTPException(404, "Unknown job")
     _main._require_free_space()
+    manifest = _main._manifest(job)
+    if "overridesAtRun" in manifest and stale_outputs(manifest) is not None:
+        # The frames were made before the overrides changed; resuming would keep the old frames under the new overrides.
+        raise HTTPException(409, "Frame overrides changed after this run's frames were made, so it cannot be resumed. Run the project again from the video.")
     try:
         _main.store.claim_resume(job)
     except ResumeConflict as exc:
         raise HTTPException(409, str(exc)) from exc
     threading.Thread(target=_main.store.run_resumed, args=(job,), name=f"poseye-worker-{job.id}", daemon=True).start()
     return _out(job)
+
+def _overrides_view(job) -> dict:
+    try:
+        manifest = _main.store.save_manifest(job)
+    except (ManifestError, OSError) as exc:
+        raise HTTPException(409, "The project manifest cannot be read, so frame overrides cannot be recorded.") from exc
+    return {"overrides": overrides(manifest), "staleOutputs": stale_outputs(manifest), "engineFrames": len(engine_frames(manifest)),
+            "pendingChanges": pending_changes(manifest),
+            "minFrames": _main.store._extract_config(job).min_retained_frames}
+
+
+def _override_job(job_id: str):
+    """Any project that has stopped can take overrides for its next run; one that is still running cannot."""
+    job = _main.store.get(job_id)
+    if not job:
+        raise HTTPException(404, "Unknown job")
+    if _main.store.is_worker_running(job.id):
+        raise HTTPException(409, "Overrides can be changed once this project has stopped running.")
+    return job
+
+
+@router.get("/jobs/{job_id}/overrides", dependencies=[Depends(verify_api_token)])
+def job_overrides(job_id: str) -> dict:
+    """Frames left out of the next run, and whether the outputs are out of date. The frame record is never changed."""
+    return _overrides_view(_override_job(job_id))
+
+
+@router.post("/jobs/{job_id}/overrides", dependencies=[Depends(verify_api_token)])
+def add_override(job_id: str, body: OverrideBody) -> dict:
+    job = _override_job(job_id)
+    _overrides_view(job)  # refuses an unreadable manifest before anything is written
+    if body.action == "include" and not job.video_path.is_file():
+        raise HTTPException(409, f"The video {job.video_path.name} is no longer where the project was made, so this frame cannot be taken again.")
+    try:
+        items = set_override(_main.store.save_manifest(job), body.index, body.reason, body.action)
+    except OverrideError as exc:
+        raise HTTPException(409, str(exc)) from exc
+    _main.store.save_manifest(job, overrides=items)
+    return _overrides_view(job)
+
+
+@router.delete("/jobs/{job_id}/overrides/{index}", dependencies=[Depends(verify_api_token)])
+def remove_override(job_id: str, index: int) -> dict:
+    job = _override_job(job_id)
+    _overrides_view(job)
+    try:
+        items = clear_override(_main.store.save_manifest(job), index)
+    except OverrideError as exc:
+        raise HTTPException(409, str(exc)) from exc
+    _main.store.save_manifest(job, overrides=items)
+    return _overrides_view(job)
+
 
 def _start_job(body: CreateJob, reproduces: dict | None = None, *, gps_accuracy: float | None = None, height_retry_of: str | None = None) -> JobOut:
 
@@ -125,6 +185,11 @@ def _start_job(body: CreateJob, reproduces: dict | None = None, *, gps_accuracy:
 
 
     _main._require_free_space()
+    disk_problem, disk_warning = disk_estimate.check_project_disk(video, body.fps if body.fps and body.fps > 0 else 3.0, _main.JOBS_ROOT)
+    if disk_problem:
+        raise HTTPException(507, disk_problem)
+    if disk_warning:
+        _main._app_log("WARNING", disk_warning)
 
     if body.captureStart and body.captureEnd:
 

@@ -160,6 +160,18 @@ class CaptureProbeBody(BaseModel):
 
     blurThreshold: float | None = None
 
+
+class DiskCheckBody(BaseModel):
+    videoPath: str
+    fps: float = 3.0
+
+
+class OverrideBody(BaseModel):
+    index: int
+    reason: str
+    action: str = "exclude"
+
+
 class Drawing(BaseModel):
     type: Literal["note", "line", "area"]
     points: list[tuple[FiniteFloat, FiniteFloat]]

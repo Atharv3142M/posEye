@@ -10,9 +10,10 @@ from orchestrator.presets import detect_preset
 from orchestrator.system import system_diagnostics_report
 from orchestrator.import_paths import REGISTRY
 from fastapi import APIRouter
+from orchestrator import disk_estimate
 from orchestrator import main as _main
 from orchestrator.main import _STATUS_LOCK, _import, _store_status, verify_api_token
-from orchestrator.api_models import CaptureProbeBody, ImportGrants, ProbeBody, TelemetryProbeBody
+from orchestrator.api_models import CaptureProbeBody, DiskCheckBody, ImportGrants, ProbeBody, TelemetryProbeBody
 
 router = APIRouter()
 
@@ -162,6 +163,7 @@ def probe_telemetry(body: TelemetryProbeBody) -> dict:
 def probe_capture(body: CaptureProbeBody) -> dict:
     """Capture warnings measured on a sample of frames, before processing starts. Heuristics, not a prediction."""
 
+    from pipeline import coverage_estimate
     from pipeline.capture_check import assess
     from pipeline.capture_sample import SampleError, sample_flight
     from pipeline.probe import probe_video, video_timing
@@ -177,19 +179,35 @@ def probe_capture(body: CaptureProbeBody) -> dict:
     except Exception:
         timing = None  # the packet read can fail on a damaged file; the other checks still run
     telemetry = None
+    coverage = None
     if body.srtPath:
         try:
-            telemetry = describe(parse_srt(_import(body.srtPath)))
+            srt_samples = parse_srt(_import(body.srtPath))
         except OSError as exc:
             raise HTTPException(400, f"Could not read the telemetry file: {exc.strerror}") from exc
+        telemetry = describe(srt_samples)
+        coverage = coverage_estimate.estimate(srt_samples)
     threshold = body.blurThreshold if body.blurThreshold and body.blurThreshold > 0 else 40.0
     try:
         sample = sample_flight(video, info.duration_s or 0.0)
     except SampleError as exc:
         raise HTTPException(400, str(exc)) from exc
     result = assess(video={"durationS": info.duration_s}, timing=timing, telemetry=telemetry,
-                    sharpness=sample["sharpness"], blur_threshold=threshold, movement=sample["movement"])
-    return {**result, "sampledFrames": len(sample["sharpness"]), "blurThreshold": threshold}
+                    sharpness=sample["sharpness"], blur_threshold=threshold, movement=sample["movement"],
+                    texture=sample["texture"], repeats=sample["repeats"])
+    return {**result, "sampledFrames": len(sample["sharpness"]), "blurThreshold": threshold, "coverageEstimate": coverage}
+
+
+@router.post("/probe/disk", dependencies=[Depends(verify_api_token)])
+def probe_disk_endpoint(body: DiskCheckBody) -> dict:
+    """Approximate disk space a project from this video needs, against the free space on the projects drive.
+    Returns null as the estimate when the video cannot be probed, so the screen says so rather than guessing."""
+    video = _import(body.videoPath)
+    if not video.is_file():
+        raise HTTPException(400, f"Video not found: {video}")
+    fps = body.fps if body.fps and body.fps > 0 else 3.0
+    plan = disk_estimate.project_disk(video, fps, _main.JOBS_ROOT)
+    return {"estimate": plan}
 
 @router.get("/presets/default", dependencies=[Depends(verify_api_token)])
 
