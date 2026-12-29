@@ -142,5 +142,21 @@ fix(viewer): preserve double-sided material rendering on camera reset
 4. Open a Pull Request against the `main` branch of `Atharv3142M/posEye`.
 5. Ensure all GitHub Actions CI checks are green.
 
+### What CI runs
+
+CI is one workflow, `.github/workflows/ci.yml`, with two Windows jobs:
+
+- **Pipeline and orchestrator tests** (about 2 minutes): the Python test suites, with the pinned FFmpeg build.
+- **Desktop build** (about 6 to 9 minutes): TypeScript typecheck, desktop unit tests, the Vite bundle, the Electron package and the NSIS installer. It then installs, runs and uninstalls that installer, and upgrades from the published 1.0.0 installer.
+
+Which jobs run depends on what changed:
+
+- A pull request that changes only Markdown files or `Docs/`-style documentation skips both Windows jobs. A skipped job counts as passed.
+- Any other change to a pull request runs everything.
+- A push to `main` runs everything. A new push to a pull request cancels the run still going for it.
+- The FFmpeg and library source bundle is built only for release tags, plus once a week and on a manual run.
+
+Use the Actions tab's manual run to rebuild the library source bundle outside a release.
+
 
 A review-ready PR needs a reproduction or screenshot (when applicable), the expected behavior, checks actually run, and explicit gaps. Never upload unreviewed logs, private footage, coordinates, or local paths.

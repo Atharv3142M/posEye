@@ -217,7 +217,8 @@ def compare(odm: Path, sizes: dict[str, tuple[int, int]], header: str, points: l
             continue
         residual, = compute_residuals([{"id": name, "type": "checkpoint", "dx": off[0], "dy": off[1], "dz": off[2]}])
         residuals.append(residual)
-        row.update(residual.as_dict(), **found, marking3D=round(float(np.linalg.norm(marking)), 3))
+        # Where the checkpoint is, in the project's coordinates, so its spread can be judged.
+        row.update(residual.as_dict(), **found, marking3D=round(float(np.linalg.norm(marking)), 3), x=round(float(truth[0]), 3), y=round(float(truth[1]), 3))
 
     warnings = [f"{r['id']}: its marks lie up to {r['worstPixels']:.0f} pixels from where they should meet. Either one is on the wrong spot, or the cameras are bent there."
                 for r in rows if r.get("worstPixels", 0) > MISMARKED_PX]

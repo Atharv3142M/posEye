@@ -19,7 +19,10 @@ type Compared = {
   overlap: { left: number; right: number; bottom: number; top: number };
   overlapM2: number;
   missing: number;
-  change: { thresholdM: number; fillM3: number | null; cutM3: number | null; netM3: number | null; withheldReason: string | null; caution: string | null };
+  change: { thresholdM: number; fillM3: number | null; cutM3: number | null; netM3: number | null; volumes: "shown" | "withheld"; withheldReason: string | null; caution: string | null };
+  validation: { name: string; status: "ok" | "check" | "withheld" | "not-checked"; detail: string }[];
+  cells: { unknownM2: number; notMeasuredM2: number; indeterminateM2: number; raisedM2: number; loweredM2: number };
+  provisional: boolean;
   areas: Area[];
 };
 
@@ -115,10 +118,12 @@ export default function Compare() {
 
   useEffect(() => {
     if (!other) return;
+    let live = true; // a slow response for a previous pair must not overwrite the current one
     setMaps(null);
     Promise.all([fetchJson<MapData>(`/jobs/${id}/map`), fetchJson<MapData>(`/jobs/${other}/map`)])
-      .then(([earlier, later]) => setMaps({ earlier, later }))
-      .catch((err) => setFailure(errorText(err)));
+      .then(([earlier, later]) => { if (live) setMaps({ earlier, later }); })
+      .catch((err) => { if (live) setFailure(errorText(err)); });
+    return () => { live = false; };
   }, [id, other]);
 
   useEffect(() => {
@@ -128,15 +133,18 @@ export default function Compare() {
 
   useEffect(() => {
     if (!other) return;
+    let live = true; // only the newest request may write the result; older ones are dropped
     setRefusal(null);
     setFailure(null);
     fetchJson<Compared>(`/jobs/${id}/compare/${other}?threshold=${shown}&showUnchecked=${showUnchecked}`, { method: "POST" })
-      .then(setResult)
+      .then((next) => { if (live) setResult(next); })
       .catch((err) => {
+        if (!live) return;
         setResult(null);
         if (err instanceof ApiError && err.status === 409) setRefusal(refusalText(err.message));
         else setFailure(errorText(err));
       });
+    return () => { live = false; };
   }, [id, other, shown, showUnchecked]);
 
   // Each map follows the others: a pan or zoom in one moves the rest, so one place stays in one place on every map.
@@ -214,19 +222,24 @@ export default function Compare() {
           : <span>Line-up: {result.alignment.offsetM.every((v) => v === 0) ? "checked, no shift" : "shifted"}, the surfaces differ by {result.alignment.residualM.toFixed(2)} m rms</span>)}
       </header>
 
-      {refusal && <p role="alert" style={{ color: "#8a1c1c", margin: 0 }}>These two flights cannot be compared: {refusal}</p>}
+      {refusal && <p role="alert" style={{ color: "#8a1c1c", margin: 0 }}>These two flights cannot be compared. {refusal}</p>}
       {failure && <p role="alert" style={{ color: "#8a1c1c", margin: 0 }}>{failure}</p>}
       {!others.length && !failure && <p style={{ margin: 0 }}>Finish a second project of the same site to compare with. To try it, see scripts/history/make_test_projects.py.</p>}
 
       <section style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 8, flex: 1, minHeight: 360 }}>
         <figure style={{ margin: 0, minHeight: 0, display: "flex", flexDirection: "column" }}><figcaption>Earlier: {names[id] ?? ""}</figcaption><div style={{ position: "relative", flex: 1, minHeight: 320 }}><div ref={(el) => { boxes.current.earlier = el; }} role="application" aria-label="Earlier map. Arrow keys move it, plus and minus zoom." style={{ position: "absolute", inset: 0, background: "#f4f4f2" }} />{maps?.earlier.heights.dsm && <Legend heights={{ ...maps.earlier.heights, ...colourRanges(maps, sharedRange).earlier }} layer="dsm" slope={false} />}</div></figure>
         <figure style={{ margin: 0, minHeight: 0, display: "flex", flexDirection: "column" }}><figcaption>Later: {names[other] ?? ""}</figcaption><div style={{ position: "relative", flex: 1, minHeight: 320 }}><div ref={(el) => { boxes.current.later = el; }} role="application" aria-label="Later map. Arrow keys move it, plus and minus zoom." style={{ position: "absolute", inset: 0, background: "#f4f4f2" }} />{maps?.later.heights.dsm && <Legend heights={{ ...maps.later.heights, ...colourRanges(maps, sharedRange).later }} layer="dsm" slope={false} />}</div></figure>
-        <figure style={{ margin: 0, minHeight: 0, display: "flex", flexDirection: "column" }}><figcaption>Change: red rose, blue fell, clear under {shown.toFixed(1)} m</figcaption><div ref={(el) => { boxes.current.change = el; }} role="application" aria-label="Change map. Arrow keys move it, plus and minus zoom." style={{ flex: 1, minHeight: 320, background: "#f4f4f2" }} /></figure>
+        <figure style={{ margin: 0, minHeight: 0, display: "flex", flexDirection: "column" }}><figcaption>Change: red rose and blue fell by {shown.toFixed(1)} m or more; grey moved less, so it is not known to have changed; amber is steep, rough or next to a gap, not measured; clear is unknown</figcaption><div ref={(el) => { boxes.current.change = el; }} role="application" aria-label="Change map. Arrow keys move it, plus and minus zoom." style={{ flex: 1, minHeight: 320, background: "#f4f4f2" }} /></figure>
       </section>
 
       <section aria-label="Volumes">
         {result && (
           <>
+            {(() => {
+              const measured = result.validation.find((c) => c.name === "steepRoughAndEdges");
+              return measured && measured.status !== "ok" ? <p role="status" style={{ margin: 0 }}><strong>{Math.round((result.cells.notMeasuredM2 / result.overlapM2) * 100)}% not measured:</strong> {measured.detail}</p> : null;
+            })()}
+            {result.provisional && <p role="status" style={{ margin: 0 }}><strong>Provisional.</strong> Ground that should not change is still over the threshold in places, so these changes are not yet trusted.</p>}
             {result.change.caution && <p role="status" style={{ margin: 0 }}>Caution: {result.change.caution}</p>}
             {result.change.withheldReason ? (
               <p style={{ margin: 0 }}>Volumes withheld. {result.change.withheldReason}{result.alignment.heightCheck === "check" && result.missing <= 0.01 ? " Tick “Show volumes and the change map anyway” to see them." : ""}</p>
@@ -235,6 +248,20 @@ export default function Compare() {
                 Whole overlap, {Math.round(result.overlapM2).toLocaleString()} m²: fill {volumeText(result.change.fillM3)}, cut {volumeText(result.change.cutM3)}, net {volumeText(result.change.netM3)}.
                 Height changes under {result.change.thresholdM.toFixed(1)} m are not counted. Water and vegetation can differ from one run to the next by more than that, so read the change over them with care.
               </p>
+            )}
+            {result && (
+              <details>
+                <summary>Checks and evidence</summary>
+                <ul>
+                  {result.validation.map((c) => <li key={c.name}>{c.name}: {c.status}. {c.detail}</li>)}
+                </ul>
+                <p style={{ margin: "4px 0" }}>
+                  Indeterminate {Math.round(result.cells.indeterminateM2).toLocaleString()} m², not measured {Math.round(result.cells.notMeasuredM2).toLocaleString()} m², unknown {Math.round(result.cells.unknownM2).toLocaleString()} m².
+                </p>
+                {result.change.volumes === "shown" && (
+                  <a href={`${apiBaseSync()}/jobs/${id}/compare/${other}/change.tif?threshold=${shown}${showUnchecked ? "&showUnchecked=true" : ""}`} download>Download change GeoTIFF</a>
+                )}
+              </details>
             )}
             {result.areas.length > 0 && (
               <table>

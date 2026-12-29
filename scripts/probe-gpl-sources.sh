@@ -30,6 +30,13 @@ if git clone -q --bare https://code.videolan.org/videolan/x264 "$out/x264.git" 2
     say "x264 commit #${count_expected} on master: $sha X264_BUILD=$build rev-list-count=$cnt (expected build $build_expected, count $count_expected)"
     if [ "$build" = "$build_expected" ] && [ "$cnt" = "$count_expected" ]; then
       say "x264 match: 0.${build}.${cnt} at $sha"
+      xa="$out/x264-$sha.tar.gz"
+      xaurl="https://code.videolan.org/videolan/x264/-/archive/$sha/x264-$sha.tar.gz"
+      if curl -fsSL --retry 2 -m 600 -o "$xa" "$xaurl"; then
+        say "x264 0.165.3223 url=$xaurl commit=$sha sha256=$(sha256sum "$xa" | cut -d' ' -f1) bytes=$(stat -c %s "$xa")"
+      else
+        say "x264 archive probe failed: $xaurl"
+      fi
     else
       say "x264 no match at this commit"
     fi
@@ -41,7 +48,7 @@ else
 fi
 
 # x265: the commit 0aa41217 must be present and describe as 4.3-107-g0aa41217.
-if git clone -q --bare https://code.videolan.org/videolan/x265 "$out/x265.git" 2>/dev/null; then
+if git clone -q --bare https://code.videolan.org/videolan/x265 "$out/x265.git" 2> "$out/x265-clone.err"; then
   desc=$(git -C "$out/x265.git" describe --tags --long 0aa41217 2>/dev/null || echo "not present")
   say "x265 0aa41217 describe: $desc (expected 4.3-107-g0aa41217)"
   if [ "$desc" = "4.3-107-g0aa41217" ]; then
@@ -54,9 +61,9 @@ if git clone -q --bare https://code.videolan.org/videolan/x265 "$out/x265.git" 2
     fi
   fi
 else
-  say "x265 clone failed: https://code.videolan.org/videolan/x265"
+  say "x265 clone failed: https://code.videolan.org/videolan/x265: $(tail -2 "$out/x265-clone.err" | tr '\n' ' ')"
 fi
 
-rm -rf "$out/x264.git" "$out/x265.git"
+rm -rf "$out/x264.git" "$out/x265.git" "$out/x265-clone.err"
 echo "Report: $report"
 exit 0
