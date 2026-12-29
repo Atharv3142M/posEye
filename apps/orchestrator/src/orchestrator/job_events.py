@@ -4,9 +4,15 @@ import asyncio
 import logging
 import re
 
-
+from orchestrator.job_model import (
+    CANCELLATION_STAGES,
+    TERMINAL_STAGES,
+    VALID_TRANSITIONS,
+    Job,
+    JobEvent,
+    Stage,
+)
 from orchestrator.nodeodm import NodeODMError
-from orchestrator.job_model import CANCELLATION_STAGES, Job, JobEvent, Stage, TERMINAL_STAGES, VALID_TRANSITIONS
 
 logger = logging.getLogger("orchestrator.jobs")
 

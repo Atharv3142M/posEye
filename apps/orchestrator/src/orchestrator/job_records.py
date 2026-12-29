@@ -11,9 +11,9 @@ from typing import Any
 
 from pipeline.extract import ExtractConfig
 
-from orchestrator.presets import canonical_preset, detect_preset
-from orchestrator.job_model import Job, TERMINAL_STAGES
+from orchestrator.job_model import TERMINAL_STAGES, Job
 from orchestrator.job_outputs import point_cloud_file
+from orchestrator.presets import canonical_preset, detect_preset
 
 logger = logging.getLogger("orchestrator.jobs")
 
@@ -41,6 +41,8 @@ class JobRecords:
         pause_for_gcp: bool = False,
         reproduces: dict[str, Any] | None = None,
         capture_check: dict[str, Any] | None = None,
+        gps_accuracy: float | None = None,
+        height_retry_of: str | None = None,
     ) -> Job:
         job_id = uuid.uuid4().hex[:12]
         job = Job(
@@ -59,6 +61,8 @@ class JobRecords:
             capture_end=capture_end,
             pause_for_gcp=pause_for_gcp,
             reproduces=reproduces or {},
+            gps_accuracy=gps_accuracy,
+            height_retry_of=height_retry_of,
         )
         job.work_dir.mkdir(parents=True, exist_ok=True)
         with self.lock:
@@ -86,6 +90,7 @@ class JobRecords:
             "preset": job.preset, "fps": config.fps, "blurThreshold": config.blur_threshold, "masks": config.generate_masks,
             "minMovement": config.min_movement, "minRetainedFrames": config.min_retained_frames, "jpegQuality": config.jpeg_quality,
             "pauseForGcp": job.pause_for_gcp,
+            **({"gpsAccuracy": job.gps_accuracy} if job.gps_accuracy is not None else {}),
         }
 
     def _manifest_of_older_project(self, job: Job) -> dict[str, Any]:
@@ -116,6 +121,30 @@ class JobRecords:
         with self.lock:
             return sorted(self.jobs.values(), key=lambda j: j.created_at, reverse=True)
 
+    def delete(self, job: Job) -> bool:
+        """Remove a finished project. True when the engine is still stopping its task (it will be retried)."""
+        with self._deletion_lock:
+            if job.stage not in TERMINAL_STAGES or self.is_worker_running(job.id):
+                raise RuntimeError(
+                    f"Cannot delete active job '{job.id}' in stage '{job.stage}'. Cancel it first and wait for worker termination."
+                )
+
+            with self.lock:
+                self.jobs.pop(job.id, None)
+
+            engine_stopping = False
+            if job.nodeodm_uuid and job.stage != "ready":
+                # Otherwise the engine keeps computing for it, and the next project waits behind that.
+                # Recorded first, so a cancel that fails (engine offline) is retried after the folder is gone.
+                self._remember_cancel(job.nodeodm_url, job.nodeodm_uuid)
+                engine_stopping = not self._try_cancel(job.nodeodm_url, job.nodeodm_uuid)
+                if engine_stopping:
+                    self._start_cancel_retry()
+
+            # Safe cleanup of workspace
+            shutil.rmtree(job.work_dir, ignore_errors=True)
+            return engine_stopping
+
     def persist(self, job: Job) -> None:
         """Atomic metadata persistence protecting against incomplete writes."""
         odm_dir = job.work_dir / "odm"
@@ -144,6 +173,8 @@ class JobRecords:
             "pauseForGcp": job.pause_for_gcp,
             "gcp": job.gcp,
             "reproduces": job.reproduces,
+            **({"gpsAccuracy": job.gps_accuracy} if job.gps_accuracy is not None else {}),
+            **({"heightRetryOf": job.height_retry_of} if job.height_retry_of else {}),
             "checkpoint": job.checkpoint,
             "resumes": job.resumes,
             "stageHistory": job.stage_history,
@@ -181,27 +212,3 @@ class JobRecords:
             os.replace(tmp_file, final_file)
         except Exception as exc:
             logger.error("Failed to persist job %s metadata: %s", job.id, exc)
-
-    def delete(self, job: Job) -> bool:
-        """Remove a finished project. True when the engine is still stopping its task (it will be retried)."""
-        with self._deletion_lock:
-            if job.stage not in TERMINAL_STAGES or self.is_worker_running(job.id):
-                raise RuntimeError(
-                    f"Cannot delete active job '{job.id}' in stage '{job.stage}'. Cancel it first and wait for worker termination."
-                )
-
-            with self.lock:
-                self.jobs.pop(job.id, None)
-
-            engine_stopping = False
-            if job.nodeodm_uuid and job.stage != "ready":
-                # Otherwise the engine keeps computing for it, and the next project waits behind that.
-                # Recorded first, so a cancel that fails (engine offline) is retried after the folder is gone.
-                self._remember_cancel(job.nodeodm_url, job.nodeodm_uuid)
-                engine_stopping = not self._try_cancel(job.nodeodm_url, job.nodeodm_uuid)
-                if engine_stopping:
-                    self._start_cancel_retry()
-
-            # Safe cleanup of workspace
-            shutil.rmtree(job.work_dir, ignore_errors=True)
-            return engine_stopping

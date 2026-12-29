@@ -1,19 +1,16 @@
 from __future__ import annotations
 
 import json
-import logging
 import os
 import threading
 import time
 from datetime import datetime, timezone
 
-
 from orchestrator.job_model import Job
-
-logger = logging.getLogger("orchestrator.jobs")
 
 
 class JobCancellation:
+    # Engine tasks of deleted projects whose cancel did not reach the engine. Kept on disk so a restart retries them.
     def _pending_cancels(self) -> list[dict[str, str]]:
         try:
             return json.loads(self._pending_cancel_path.read_text(encoding="utf-8"))

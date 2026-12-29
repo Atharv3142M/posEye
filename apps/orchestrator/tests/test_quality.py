@@ -84,8 +84,17 @@ def test_rejected_frames_come_from_the_record(odm, tmp_path):
     manifest = {"frames": {"counts": {"kept": 96, "blurred": 70, "little-movement": 27}}, "outputs": [{"name": "model.glb"}]}
     report = quality.build(_job(tmp_path), manifest, None)
     assert report["frames"] == {"sampled": 193, "kept": 96, "rejected": {"blurred": 70, "little-movement": 27},
-                                "placedByEngine": None, "gpsButNotPlaced": None}
+                                "blurThreshold": None, "minMovement": None, "placedByEngine": None, "gpsButNotPlaced": None}
     assert report["exports"] == [{"name": "model.glb"}]
+
+
+def test_the_frame_thresholds_that_decided_the_frames_are_reported(odm, tmp_path):
+    selection = {"fps": 3.0, "blurThreshold": 40.0, "minMovement": 0.02, "rules": ["blurred: ..."]}
+    manifest = {"frames": {"counts": {"kept": 5, "blurred": 2}, "samples": [], "selection": selection}, "outputs": []}
+    report = quality.build(_job(tmp_path), manifest, None)
+    assert report["frames"]["blurThreshold"] == 40.0 and report["frames"]["minMovement"] == 0.02
+    page = quality.render_html(report)
+    assert "Blur threshold" in page and "Minimum movement" in page
 
 
 def test_the_lens_models_list_their_frames_and_estimated_values(odm, tmp_path):
@@ -138,3 +147,17 @@ def test_the_evidence_page_carries_the_record_and_escapes_user_text(odm, tmp_pat
     assert "Measurement status" in page and "Heights agree." in page
     assert "ab" * 32 in page and "/home/someone" not in page and "secret" not in page
     assert report["inputs"] == {"video": {"sha256": "ab" * 32, "bytes": 1234}}
+
+
+def test_the_page_names_the_height_reference_and_the_checkpoints_far_off(odm, tmp_path):
+    job = _job(tmp_path, accuracy={"checkpoints": {"count": 30, "rmsZ": 0.1, "rms3D": 0.2}, "checkpointReport": {"surveyCrs": "EPSG:32632"}})
+    page = quality.render_html(quality.build(job, {"frames": None, "outputs": []}, None))
+    assert "Height reference" in page and "unknown: the survey" in page
+
+def test_a_recorded_camera_height_fault_withholds_metric_values_without_the_folder(tmp_path):
+    manifest = {"frames": None, "outputs": [],
+                "alignment": {"heightAgreement": {"status": "warn", "count": 30, "spreadM": 1.847, "thresholdM": 0.5,
+                                                 "message": "The solved camera heights differ from GPS by 1.85 m."}}}
+    report = quality.build(_job(tmp_path, accuracy={"checkpoints": {"count": 30, "rmsZ": 0.1, "rms3D": 0.2}}), manifest, None)
+    assert report["measurementEligibility"]["measurements"] == {"distance": "invalid", "area": "invalid", "volume": "invalid"}
+    assert any("1.85 m" in w for w in report["warnings"])

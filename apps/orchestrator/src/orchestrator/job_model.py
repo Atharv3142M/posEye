@@ -8,8 +8,8 @@ from typing import Any
 
 from orchestrator.nodeodm import nodeodm_url
 
-
 Stage = str
+
 
 ACTIVE_STAGES = {
     "queued",
@@ -24,9 +24,16 @@ ACTIVE_STAGES = {
     "postprocessing",
     "converting",
 }
+
+
 CANCELLATION_STAGES = {"cancellation_requested", "cancelling"}
+
+
 TERMINAL_STAGES = {"ready", "cancelled", "error", "interrupted"}
+
+
 ALL_STAGES = ACTIVE_STAGES | CANCELLATION_STAGES | TERMINAL_STAGES
+
 
 LIFECYCLE_ORDER = [
     "queued",
@@ -43,8 +50,11 @@ LIFECYCLE_ORDER = [
     "ready",
 ]
 
+
 # Build state transition model
 VALID_TRANSITIONS: dict[str, set[str]] = {}
+
+
 for idx, stage in enumerate(LIFECYCLE_ORDER[:-1]):
     # Any active stage can transition forward in lifecycle or to cancellation/failure
     VALID_TRANSITIONS[stage] = set(LIFECYCLE_ORDER[idx + 1:]) | {
@@ -55,12 +65,23 @@ for idx, stage in enumerate(LIFECYCLE_ORDER[:-1]):
         "interrupted",
     }
 
+
 VALID_TRANSITIONS["cancellation_requested"] = {"cancelling", "cancelled", "error", "interrupted"}
+
+
 VALID_TRANSITIONS["cancelling"] = {"cancelled", "error", "interrupted"}
+
+
 # Terminal states are strictly immutable
 VALID_TRANSITIONS["ready"] = set()
+
+
 VALID_TRANSITIONS["cancelled"] = set()
+
+
 VALID_TRANSITIONS["error"] = set()
+
+
 VALID_TRANSITIONS["interrupted"] = set()
 
 
@@ -81,6 +102,8 @@ class ResumeConflict(RuntimeError):
 
 
 @dataclass
+
+
 class JobEvent:
     stage: Stage
     percent: float
@@ -92,6 +115,8 @@ class JobEvent:
 
 
 @dataclass
+
+
 class Job:
     id: str
     video_path: Path
@@ -132,6 +157,8 @@ class Job:
     pause_for_gcp: bool = False
     gcp: dict[str, Any] = field(default_factory=dict)
     reproduces: dict[str, Any] = field(default_factory=dict)  # the project this one repeats, and the inputs it must have
+    gps_accuracy: float | None = None  # the engine's GPS prior in metres; None keeps the engine default
+    height_retry_of: str | None = None  # the project whose camera heights warned, when this one is the retry
     # What finished steps left behind, with what is needed to prove it is still the same (see resume_point).
     checkpoint: dict[str, Any] = field(default_factory=dict)
     resumes: list[dict[str, Any]] = field(default_factory=list)

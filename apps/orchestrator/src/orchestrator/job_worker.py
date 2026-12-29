@@ -13,9 +13,17 @@ from pipeline.errors import ExtractCanceledError, ExtractError, PipelineError
 
 from orchestrator import checkpoints
 from orchestrator.convert import ConvertError
-from orchestrator.gcp import CHECK_FILE_NAME, GCP_FILE_NAME, MANIFEST_NAME, MAX_GCP_BYTES, GcpValidation, read_manifest, validate_gcp_file
+from orchestrator.gcp import (
+    CHECK_FILE_NAME,
+    GCP_FILE_NAME,
+    MANIFEST_NAME,
+    MAX_GCP_BYTES,
+    GcpValidation,
+    read_manifest,
+    validate_gcp_file,
+)
+from orchestrator.job_model import TERMINAL_STAGES, Job, ResumeConflict
 from orchestrator.nodeodm import NodeODMError
-from orchestrator.job_model import Job, ResumeConflict, TERMINAL_STAGES
 
 logger = logging.getLogger("orchestrator.jobs")
 
@@ -143,7 +151,7 @@ class JobWorker:
             finally:
                 with self.lock:
                     self._line.remove(job.id)
-        except (ExtractCanceledError, ) as exc:
+        except (ExtractCanceledError, ):
             job.duration_s = round(time.monotonic() - _start, 2)
             job.duration_seconds = job.duration_s
             job.cancelled_at = datetime.now(timezone.utc).isoformat()
@@ -170,7 +178,10 @@ class JobWorker:
             job.error = str(exc)
             job.error_code = "UNKNOWN"
             job.failed_at = datetime.now(timezone.utc).isoformat()
-            (job.work_dir / "error.txt").write_text(traceback.format_exc(), encoding="utf-8")
+            try:
+                (job.work_dir / "error.txt").write_text(traceback.format_exc(), encoding="utf-8")
+            except OSError as write_exc:
+                logger.warning("Could not write the error details of job %s: %s", job.id, write_exc)
             self._emit(job, "error", job.percent, str(exc))
         finally:
             with self.lock:

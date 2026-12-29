@@ -27,7 +27,7 @@ from datetime import datetime, timezone
 
 from pathlib import Path
 
-from typing import Any, Literal
+from typing import Literal
 
 
 
@@ -51,13 +51,14 @@ from orchestrator import tagdraft
 from orchestrator.checkpoints import check_independent
 from orchestrator.gcp import CHECK_FILE_NAME, GCP_FILE_NAME, MANIFEST_NAME, build_gcp_text, read_manifest, validate_gcp_file
 from orchestrator.geomap import MapUnavailable, describe_map, flight_position, project_grid, tile
+from orchestrator.overrides import OverrideError, clear_override, engine_frames, overrides, pending_changes, set_override, stale_outputs
 from orchestrator.replay import FRAME_NAME, ReplayUnavailable, describe_replay, video_response
 
 from orchestrator.jobs import GcpSubmissionConflict, JobStore, ResumeConflict, export_files, point_cloud_file
 
 from orchestrator.manifest import ManifestError, compare
 
-from orchestrator import projects_lock, quality
+from orchestrator import disk_estimate, projects_lock, quality
 from orchestrator.presets import detect_preset
 
 from orchestrator.system import jobs_root, system_diagnostics_report, system_status
@@ -420,6 +421,8 @@ class JobOut(BaseModel):
     durationS: float = 0.0
 
     durationSeconds: float = 0.0
+
+    heightRetryAvailable: bool = False  # the camera heights warned on a finished project that has not been retried yet
 
     startedAt: str | None = None
 
@@ -853,6 +856,7 @@ class CaptureProbeBody(BaseModel):
 def probe_capture(body: CaptureProbeBody) -> dict:
     """Capture warnings measured on a sample of frames, before processing starts. Heuristics, not a prediction."""
 
+    from pipeline import coverage_estimate
     from pipeline.capture_check import assess
     from pipeline.capture_sample import SampleError, sample_flight
     from pipeline.probe import probe_video, video_timing
@@ -868,19 +872,40 @@ def probe_capture(body: CaptureProbeBody) -> dict:
     except Exception:
         timing = None  # the packet read can fail on a damaged file; the other checks still run
     telemetry = None
+    coverage = None
     if body.srtPath:
         try:
-            telemetry = describe(parse_srt(_import(body.srtPath)))
+            srt_samples = parse_srt(_import(body.srtPath))
         except OSError as exc:
             raise HTTPException(400, f"Could not read the telemetry file: {exc.strerror}") from exc
+        telemetry = describe(srt_samples)
+        coverage = coverage_estimate.estimate(srt_samples)
     threshold = body.blurThreshold if body.blurThreshold and body.blurThreshold > 0 else 40.0
     try:
         sample = sample_flight(video, info.duration_s or 0.0)
     except SampleError as exc:
         raise HTTPException(400, str(exc)) from exc
     result = assess(video={"durationS": info.duration_s}, timing=timing, telemetry=telemetry,
-                    sharpness=sample["sharpness"], blur_threshold=threshold, movement=sample["movement"])
-    return {**result, "sampledFrames": len(sample["sharpness"]), "blurThreshold": threshold}
+                    sharpness=sample["sharpness"], blur_threshold=threshold, movement=sample["movement"],
+                    texture=sample["texture"], repeats=sample["repeats"])
+    return {**result, "sampledFrames": len(sample["sharpness"]), "blurThreshold": threshold, "coverageEstimate": coverage}
+
+
+class DiskCheckBody(BaseModel):
+    videoPath: str
+    fps: float = 3.0
+
+
+@app.post("/probe/disk", dependencies=[Depends(verify_api_token)])
+def probe_disk_endpoint(body: DiskCheckBody) -> dict:
+    """Approximate disk space a project from this video needs, against the free space on the projects drive.
+    Returns null as the estimate when the video cannot be probed, so the screen says so rather than guessing."""
+    video = _import(body.videoPath)
+    if not video.is_file():
+        raise HTTPException(400, f"Video not found: {video}")
+    fps = body.fps if body.fps and body.fps > 0 else 3.0
+    plan = disk_estimate.project_disk(video, fps, JOBS_ROOT)
+    return {"estimate": plan}
 
 
 @app.get("/presets/default", dependencies=[Depends(verify_api_token)])
@@ -914,7 +939,43 @@ async def reproduce_job(job_id: str) -> JobOut:
             blurThreshold=job.blur_threshold, captureStart=job.capture_start, captureEnd=job.capture_end, pauseForGcp=job.pause_for_gcp,
         ),
         # The worker checks these before it extracts anything; hashing a long video here would block the request.
-        {"projectId": job.id, "inputs": {kind: (inputs.get(kind) or {}).get("sha256") for kind in ("video", "telemetry")}},
+        # The repeat applies the same frame overrides, so it uses the same frames as the project it repeats.
+        {"projectId": job.id, "inputs": {kind: (inputs.get(kind) or {}).get("sha256") for kind in ("video", "telemetry")},
+         "overrides": overrides(_manifest(job))},
+    )
+
+
+@app.post("/jobs/{job_id}/retry-heights", response_model=JobOut, dependencies=[Depends(verify_api_token)])
+async def retry_heights(job_id: str) -> JobOut:
+    """Run a finished project again with the engine's GPS prior at 1 m, when its camera heights warned.
+
+    The original project is not changed. The retry is a new project, linked to the first one, and the manifest of
+    the retry records both height checks. Nothing starts unless the person asks for it.
+    """
+    job = store.get(job_id)
+    if not job:
+        raise HTTPException(404, "Unknown job")
+    if job.stage != "ready":
+        raise HTTPException(409, "Finish the project before retrying it.")
+    if job.gps_accuracy is not None or job.height_retry_of:
+        raise HTTPException(409, "This project is already a height retry.")
+    try:
+        heights = height_agreement(job.work_dir)
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        heights = None
+    if not heights or heights.get("status") != "warn":
+        raise HTTPException(409, "The camera heights agree with GPS, so there is nothing to retry.")
+    # One retry at a time: a second click or request must not start a second linked project.
+    if any(j.height_retry_of == job.id and j.stage not in ("error", "cancelled", "interrupted") for j in store.jobs.values()):
+        raise HTTPException(409, "A GPS-accuracy retry of this project already exists.")
+    return _start_job(
+        CreateJob(
+            videoPath=str(job.video_path), srtPath=str(job.srt_path) if job.srt_path else None, preset=job.preset,
+            generateMasks=job.generate_masks, name=f"{job.name} (GPS accuracy 1)", description=job.description, fps=job.fps,
+            blurThreshold=job.blur_threshold, captureStart=job.capture_start, captureEnd=job.capture_end, pauseForGcp=job.pause_for_gcp,
+        ),
+        gps_accuracy=1.0,
+        height_retry_of=job.id,
     )
 
 
@@ -973,6 +1034,10 @@ def resume_job(job_id: str) -> JobOut:
     if not job:
         raise HTTPException(404, "Unknown job")
     _require_free_space()
+    manifest = _manifest(job)
+    if "overridesAtRun" in manifest and stale_outputs(manifest) is not None:
+        # The frames were made before the overrides changed; resuming would keep the old frames under the new overrides.
+        raise HTTPException(409, "Frame overrides changed after this run's frames were made, so it cannot be resumed. Run the project again from the video.")
     try:
         store.claim_resume(job)
     except ResumeConflict as exc:
@@ -981,7 +1046,7 @@ def resume_job(job_id: str) -> JobOut:
     return _out(job)
 
 
-def _start_job(body: CreateJob, reproduces: dict | None = None) -> JobOut:
+def _start_job(body: CreateJob, reproduces: dict | None = None, *, gps_accuracy: float | None = None, height_retry_of: str | None = None) -> JobOut:
 
     video = _import(body.videoPath)
 
@@ -998,6 +1063,11 @@ def _start_job(body: CreateJob, reproduces: dict | None = None) -> JobOut:
 
 
     _require_free_space()
+    disk_problem, disk_warning = disk_estimate.check_project_disk(video, body.fps if body.fps and body.fps > 0 else 3.0, JOBS_ROOT)
+    if disk_problem:
+        raise HTTPException(507, disk_problem)
+    if disk_warning:
+        _app_log("WARNING", disk_warning)
 
     if body.captureStart and body.captureEnd:
 
@@ -1056,6 +1126,10 @@ def _start_job(body: CreateJob, reproduces: dict | None = None) -> JobOut:
         reproduces=reproduces,
 
         capture_check=capture_check,
+
+        gps_accuracy=gps_accuracy,
+
+        height_retry_of=height_retry_of,
 
     )
 
@@ -1383,7 +1457,7 @@ def job_asset(job_id: str, asset: str) -> Response:
         return JSONResponse(_manifest(job))
 
     if asset.startswith("record") and asset.endswith(".zip"):
-        from orchestrator.bundle import CATEGORIES, write_bundle
+        from orchestrator.bundle import CATEGORIES, clear_old_records, new_record_path, write_bundle
 
         kept_part = asset[len("record"):-len(".zip")]
         keep = set()
@@ -1395,11 +1469,14 @@ def job_asset(job_id: str, asset: str) -> Response:
             raise HTTPException(409, "The record can be shared when the project is finished.")
         if not (job.work_dir / "project_manifest.json").is_file():
             raise HTTPException(404, "This project has no record to share.")
-        out = job.work_dir / "shared" / "posEye-project-record.zip"
+        shared = job.work_dir / "shared"
+        # Each export gets its own file, so a download still reading an earlier one is never replaced.
+        out = new_record_path(shared)
         try:
             write_bundle(job.work_dir, out, set(CATEGORIES) - keep)
         except OSError as exc:
             raise HTTPException(500, f"The record could not be written: {exc.strerror}") from exc
+        clear_old_records(shared, keep=out)
         return FileResponse(out, media_type="application/zip", filename=f"{job.name}_record.zip")
 
     if asset in annotations.EXPORTS:
@@ -1520,6 +1597,64 @@ def job_replay(job_id: str) -> dict:
         return describe_replay(job.work_dir, manifest, srt_path=job.srt_path, georeferenced=job.is_georeferenced)
     except ReplayUnavailable as exc:
         raise HTTPException(409, str(exc)) from exc
+
+
+class OverrideBody(BaseModel):
+    index: int
+    reason: str
+    action: str = "exclude"
+
+
+def _overrides_view(job) -> dict:
+    try:
+        manifest = store.save_manifest(job)
+    except (ManifestError, OSError) as exc:
+        raise HTTPException(409, "The project manifest cannot be read, so frame overrides cannot be recorded.") from exc
+    return {"overrides": overrides(manifest), "staleOutputs": stale_outputs(manifest), "engineFrames": len(engine_frames(manifest)),
+            "pendingChanges": pending_changes(manifest),
+            "minFrames": store._extract_config(job).min_retained_frames}
+
+
+def _override_job(job_id: str):
+    """Any project that has stopped can take overrides for its next run; one that is still running cannot."""
+    job = store.get(job_id)
+    if not job:
+        raise HTTPException(404, "Unknown job")
+    if store.is_worker_running(job.id):
+        raise HTTPException(409, "Overrides can be changed once this project has stopped running.")
+    return job
+
+
+@app.get("/jobs/{job_id}/overrides", dependencies=[Depends(verify_api_token)])
+def job_overrides(job_id: str) -> dict:
+    """Frames left out of the next run, and whether the outputs are out of date. The frame record is never changed."""
+    return _overrides_view(_override_job(job_id))
+
+
+@app.post("/jobs/{job_id}/overrides", dependencies=[Depends(verify_api_token)])
+def add_override(job_id: str, body: OverrideBody) -> dict:
+    job = _override_job(job_id)
+    _overrides_view(job)  # refuses an unreadable manifest before anything is written
+    if body.action == "include" and not job.video_path.is_file():
+        raise HTTPException(409, f"The video {job.video_path.name} is no longer where the project was made, so this frame cannot be taken again.")
+    try:
+        items = set_override(store.save_manifest(job), body.index, body.reason, body.action)
+    except OverrideError as exc:
+        raise HTTPException(409, str(exc)) from exc
+    store.save_manifest(job, overrides=items)
+    return _overrides_view(job)
+
+
+@app.delete("/jobs/{job_id}/overrides/{index}", dependencies=[Depends(verify_api_token)])
+def remove_override(job_id: str, index: int) -> dict:
+    job = _override_job(job_id)
+    _overrides_view(job)
+    try:
+        items = clear_override(store.save_manifest(job), index)
+    except OverrideError as exc:
+        raise HTTPException(409, str(exc)) from exc
+    store.save_manifest(job, overrides=items)
+    return _overrides_view(job)
 
 
 @app.get("/jobs/{job_id}/replay/video", dependencies=[Depends(verify_api_token)])
@@ -1993,6 +2128,17 @@ async def job_events(websocket: WebSocket, job_id: str) -> None:
 
 
 
+def _height_retry_available(job) -> bool:
+    """True when a finished project's camera heights warned and no GPS-accuracy retry exists for it yet."""
+    if job.stage != "ready" or job.gps_accuracy is not None or job.height_retry_of:
+        return False
+    try:
+        heights = height_agreement(job.work_dir)
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return False
+    return bool(heights and heights.get("status") == "warn")
+
+
 def _out(job) -> JobOut:
 
     odm_dir = job.work_dir / "odm"
@@ -2070,6 +2216,8 @@ def _out(job) -> JobOut:
         durationS=getattr(job, "duration_s", 0.0),
 
         durationSeconds=getattr(job, "duration_seconds", getattr(job, "duration_s", 0.0)),
+
+        heightRetryAvailable=_height_retry_available(job),
 
         startedAt=getattr(job, "started_at", None),
 

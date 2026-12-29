@@ -7,6 +7,10 @@ export type Eligibility = {
   overall: MeasureStatus;
   measurements: Record<MeasureKind, MeasureStatus>;
   reasons: string[];
+  /** The height reference the checkpoints use, or a statement that it is unknown. */
+  heightReference?: string;
+  /** Checkpoints whose 3D error is far above the rest, with their error in metres. */
+  checkpointError?: { outliers?: { id: string; error3DM: number }[] } | null;
 };
 
 const LABEL: Record<MeasureStatus, string> = {

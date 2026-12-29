@@ -15,14 +15,58 @@ import cv2
 import httpx
 from pipeline.errors import PipelineError
 from pipeline.extract import extract_frames
+from pipeline.ffmpeg import resolve_ffmpeg
 from pipeline.filters import FILTER_VERSION
-from pipeline.srt import PARSER_VERSION
+from pipeline.srt import PARSER_VERSION, parse_srt
 
 from orchestrator import checkpoints
-from orchestrator.accuracy import GCP_GEOJSON_PATH, TimestampProvenance, parse_odm_accuracy
-from orchestrator.convert import ConvertError, convert_textured_model, extract_all_zip, validate_glb
-from orchestrator.gcp import CHECK_FILE_NAME, GCP_FILE_NAME, MANIFEST_NAME, GcpValidation, read_manifest, verify_frames, write_frame_manifest
+from orchestrator.accuracy import (
+    GCP_GEOJSON_PATH,
+    TimestampProvenance,
+    parse_odm_accuracy,
+)
+from orchestrator.convert import (
+    ConvertError,
+    convert_textured_model,
+    extract_all_zip,
+    validate_glb,
+)
+from orchestrator.engine import ProcessingEngine, engine_for_url
+from orchestrator.gcp import (
+    CHECK_FILE_NAME,
+    GCP_FILE_NAME,
+    MANIFEST_NAME,
+    GcpValidation,
+    read_manifest,
+    verify_frames,
+    write_frame_manifest,
+)
 from orchestrator.geomap import TELEMETRY_FILE, flight_position
+from orchestrator.job_cancellation import JobCancellation
+from orchestrator.job_events import JobEvents
+from orchestrator.job_model import (  # noqa: F401 (re-exported)
+    ACTIVE_STAGES,
+    ALL_STAGES,
+    CANCELLATION_STAGES,
+    CHECKPOINT_VERSION,
+    LIFECYCLE_ORDER,
+    TERMINAL_STAGES,
+    VALID_TRANSITIONS,
+    GcpSubmissionConflict,
+    InvalidStateTransitionError,
+    Job,
+    JobEvent,
+    ResumeConflict,
+    Stage,
+)
+from orchestrator.job_outputs import (  # noqa: F401 (re-exported)
+    _inspect_georeferencing,
+    alignment_record,
+    export_files,
+    point_cloud_file,
+)
+from orchestrator.job_records import JobRecords
+from orchestrator.job_worker import JobWorker
 from orchestrator.manifest import (
     MANIFEST_FILE,
     SCHEMA,
@@ -34,16 +78,11 @@ from orchestrator.manifest import (
     without_folders,
     write_project_manifest,
 )
-from orchestrator.engine import ProcessingEngine, engine_for_url
 from orchestrator.nodeodm import NodeODMError, TaskLost, nodeodm_url
+from orchestrator.overrides import overrides
+from orchestrator.overrides_apply import apply_overrides
 from orchestrator.presets import preset_options
 from orchestrator.system import running_engine_image
-from orchestrator.job_cancellation import JobCancellation
-from orchestrator.job_events import JobEvents
-from orchestrator.job_records import JobRecords
-from orchestrator.job_worker import JobWorker
-from orchestrator.job_model import ACTIVE_STAGES, ALL_STAGES, CANCELLATION_STAGES, CHECKPOINT_VERSION, GcpSubmissionConflict, InvalidStateTransitionError, Job, JobEvent, LIFECYCLE_ORDER, ResumeConflict, Stage, TERMINAL_STAGES, VALID_TRANSITIONS  # noqa: F401 (re-exported)
-from orchestrator.job_outputs import _inspect_georeferencing, alignment_record, export_files, point_cloud_file  # noqa: F401 (re-exported)
 
 logger = logging.getLogger("orchestrator.jobs")
 
@@ -91,7 +130,8 @@ class JobStore(JobRecords, JobCancellation, JobEvents, JobWorker):
         for meta in self.root.glob("*/job.json"):
             try:
                 data = json.loads(meta.read_text(encoding="utf-8"))
-            except Exception:
+            except Exception as exc:
+                logger.warning("Skipped project record %s: it could not be read: %s", meta, exc)
                 continue
             job_id = data.get("id") or meta.parent.name
             raw_stage = data.get("stage") or "queued"
@@ -175,6 +215,8 @@ class JobStore(JobRecords, JobCancellation, JobEvents, JobWorker):
                 pause_for_gcp=bool(data.get("pauseForGcp", False)),
                 gcp=data.get("gcp") or {},
                 reproduces=data.get("reproduces") or {},
+                gps_accuracy=data.get("gpsAccuracy"),
+                height_retry_of=data.get("heightRetryOf"),
                 checkpoint={} if paused_problem else data.get("checkpoint") or {},
                 resumes=data.get("resumes") or [],
                 stage_history=data.get("stageHistory") or [],
@@ -189,6 +231,12 @@ class JobStore(JobRecords, JobCancellation, JobEvents, JobWorker):
                     job.stage_history.append({"stage": job.stage, "at": datetime.now(timezone.utc).isoformat()})
                 self.persist(job)
             self.jobs[job_id] = job
+
+    def _software(self) -> dict[str, Any]:
+        return {
+            "poseye": self.app_version, "python": platform.python_version(), "opencv": cv2.__version__, "ffmpeg": None,
+            "platform": platform.platform(), "telemetryParser": PARSER_VERSION, "frameFilter": FILTER_VERSION,
+        }
 
     def save_manifest(self, job: Job, **sections: Any) -> dict[str, Any]:
         """Bring the project's manifest up to date and return it. Raises ManifestError or OSError and then changes nothing."""
@@ -223,9 +271,44 @@ class JobStore(JobRecords, JobCancellation, JobEvents, JobWorker):
                     "vertices": job.model_stats.get("vertexCount"), "triangles": job.model_stats.get("triangleCount"),
                 },
             }
+            retry = self._height_retry_record(job)
+            if retry is not None:
+                manifest["heightRetry"] = retry
             if manifest != saved:
                 write_project_manifest(path, manifest)
             return manifest
+
+    def _height_retry_record(self, job: Job) -> dict[str, Any] | None:
+        """Both camera-height checks of a retried project, so the manifest shows what was tried and what it gave.
+
+        The original project keeps its own result. This record only compares the two checks; agreeing with GPS
+        does not show that the model is accurate.
+        """
+        from orchestrator.cameras import height_agreement
+
+        if job.gps_accuracy is None or not job.height_retry_of:
+            return None
+        parent = self.get(job.height_retry_of)
+        if parent is None:
+            return None
+
+        def summary(project: Job) -> dict[str, Any]:
+            try:
+                heights = height_agreement(project.work_dir) or {}
+            except (OSError, ValueError, KeyError, TypeError, AttributeError):
+                heights = {"status": "unknown"}
+            keys = ("status", "count", "medianM", "spreadM", "thresholdM")
+            return {k: heights[k] for k in keys if k in heights} | {"durationSeconds": round(project.duration_s, 1)}
+
+        first, second = summary(parent), summary(job)
+        return {
+            "retryOf": parent.id,
+            "setting": f"gps-accuracy {job.gps_accuracy:g}",
+            "firstRun": first,
+            "retry": second,
+            "outcome": "passed" if second.get("status") == "ok" else "still-warns" if second.get("status") == "warn" else "unknown",
+            "guidance": "Agreement with GPS altitude does not prove the model is accurate. Check it against surveyed points before relying on measurements.",
+        }
 
     def cancel(self, job: Job) -> None:
         with self.lock:
@@ -249,34 +332,24 @@ class JobStore(JobRecords, JobCancellation, JobEvents, JobWorker):
 
     @staticmethod
     def _try_cancel(url: str, uuid_task: str) -> bool:
-        """True when the engine no longer runs this task. A short timeout: the operator is waiting on the delete."""
-        client = engine_for_url(url, timeout=5.0)
+        """True when the engine no longer runs this task. A short timeout: the operator is waiting on the delete.
+
+        Any failure answers False and is logged: an unexpected reply must not kill the retry thread.
+        """
         try:
-            info = client.status(uuid_task)
-        except TaskLost:
-            return True  # the engine no longer knows the task
-        except httpx.HTTPError:
+            client = engine_for_url(url, timeout=5.0)
+            try:
+                info = client.status(uuid_task)
+            except TaskLost:
+                return True  # the engine no longer knows the task
+            except httpx.HTTPError:
+                return False
+            if info.completed or info.failed or info.canceled:
+                return True
+            return client.cancel(uuid_task)
+        except Exception as exc:
+            logger.warning("Engine cancel of task %s is still pending: %s", uuid_task, exc)
             return False
-        if info.completed or info.failed or info.canceled:
-            return True
-        return client.cancel(uuid_task)
-
-    def _software(self) -> dict[str, Any]:
-        return {
-            "poseye": self.app_version, "python": platform.python_version(), "opencv": cv2.__version__, "ffmpeg": None,
-            "platform": platform.platform(), "telemetryParser": PARSER_VERSION, "frameFilter": FILTER_VERSION,
-        }
-
-    def _made_with(self, job: Job) -> dict[str, Any]:
-        """Everything besides the input files that decides what the prepared frames look like."""
-        return {"settings": self._settings(job), "telemetryParser": PARSER_VERSION, "frameFilter": FILTER_VERSION}
-
-    @staticmethod
-    def _engine_options(job: Job) -> list[dict[str, str]]:
-        # ODM works out how well the model fits the control points, and lists the cameras that checkpoints are measured with,
-        # only when it also makes its report.
-        with_points = job.gcp.get("status") == "submitted"
-        return [o for o in preset_options(job.preset) if not (with_points and o["name"] == "skip-report")]
 
     def resume_point(self, job: Job) -> str | None:
         """The step a stopped project can continue from, judged without reading large files; the worker verifies it."""
@@ -295,6 +368,20 @@ class JobStore(JobRecords, JobCancellation, JobEvents, JobWorker):
         if job.nodeodm_uuid and job.stage != "cancelled" and saved.get("engineOptions") == self._engine_options(job):
             return "engine"
         return "frames"
+
+    @staticmethod
+    def _engine_options(job: Job) -> list[dict[str, str]]:
+        # ODM works out how well the model fits the control points, and lists the cameras that checkpoints are measured with,
+        # only when it also makes its report.
+        with_points = job.gcp.get("status") == "submitted"
+        options = [o for o in preset_options(job.preset) if not (with_points and o["name"] == "skip-report")]
+        if job.gps_accuracy is not None:
+            options.append({"name": "gps-accuracy", "value": f"{job.gps_accuracy:g}"})
+        return options
+
+    def _made_with(self, job: Job) -> dict[str, Any]:
+        """Everything besides the input files that decides what the prepared frames look like."""
+        return {"settings": self._settings(job), "telemetryParser": PARSER_VERSION, "frameFilter": FILTER_VERSION}
 
     def _continue_from_checkpoint(self, job: Job, _start: float) -> None:
         """Continue from the latest step whose result is proven unchanged. Never falls back to the video by itself."""
@@ -399,16 +486,26 @@ class JobStore(JobRecords, JobCancellation, JobEvents, JobWorker):
             inputs["video"].update(record.get("video", {}))
             if inputs["telemetry"]:
                 inputs["telemetry"].update(record.get("telemetry", {}))
-            self._record(job, inputs=inputs, frames=frames_section(record["samples"]) if "samples" in record else None, software={
+            self._record(job, inputs=inputs, frames=frames_section(record["samples"], record.get("filter")) if "samples" in record else None, software={
                 **self._software(), "ffmpeg": record.get("ffmpeg")})
 
         if job.canceled:
             self._finish_cancel(job, _start, "Extraction canceled")
             return
 
+        saved = read_project_manifest(job.work_dir / MANIFEST_FILE) or {}
+        # A repeat starts with the overrides of the project it repeats, until its own manifest says otherwise.
+        active = overrides(saved) if "overrides" in saved else [dict(o) for o in job.reproduces.get("overrides") or []]
+        applied = None
+        if active:
+            applied = apply_overrides(
+                frames_dir=extract_dir / "frames", samples=record.get("samples", []), active=active, video=job.video_path,
+                telemetry=parse_srt(job.srt_path) if job.srt_path else [], ffmpeg=resolve_ffmpeg(),
+                min_frames=self._extract_config(job).min_retained_frames)
+        self._record(job, overrides=active, overridesAtRun=active, engineFrames=applied)
         job.frames_dir = extract_dir / "frames"
-        job.geotagged = result.geotagged
-        job.frame_count = len(result.frames)
+        job.geotagged = result.geotagged + ((applied["geotaggedAdded"] - applied["geotaggedRemoved"]) if applied else 0)
+        job.frame_count = applied["frames"] if applied else len(result.frames)
         job.extract_stats = result.as_dict()
         if not job.capture_start and result.capture_start:
             job.capture_start = result.capture_start

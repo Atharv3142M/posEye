@@ -4,7 +4,6 @@ from pathlib import Path
 from typing import Any
 
 
-
 def point_cloud_file(odm: Path) -> Path | None:
     """The full point cloud. ODM also writes many small preview tiles (entwine_pointcloud) that are LAZ files too."""
     return next((p for p in sorted(odm.rglob("*.laz")) if "entwine_pointcloud" not in p.relative_to(odm).parts), None)

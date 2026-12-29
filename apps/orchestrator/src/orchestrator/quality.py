@@ -18,6 +18,7 @@ from rasterio.errors import RasterioError
 from orchestrator.cameras import height_agreement
 from orchestrator.eligibility import assess
 from orchestrator.geomap import DRIVER, _orthophoto_file
+from orchestrator.manifest import trace
 
 DRIFT_M = 6.0  # the frame benchmark counts a camera further than this from its GPS position as a bent path
 MIN_CHECKPOINTS = 30  # ASPRS 2023 asks for this many independent points
@@ -79,6 +80,13 @@ def _offsets(frames: list[dict[str, Any]] | None) -> dict[str, Any] | None:
     }
 
 
+def _checkpoint_points(report: dict[str, Any]) -> list[dict[str, Any]] | None:
+    """The measured checkpoints with their places and errors. None for a record that has no places, so the spread is not judged."""
+    points = [{"id": str(p["id"]), "x": p["x"], "y": p["y"], "error3D": p.get("error3D")}
+              for p in report.get("points") or [] if "x" in p and "y" in p and p.get("error3D") is not None]
+    return points or None
+
+
 def build(job: Any, manifest: dict[str, Any], frames: list[dict[str, Any]] | None) -> dict[str, Any]:
     """The report as a dict. `frames` are the map's frame positions, or None when the project has no position on Earth."""
     odm = job.work_dir / "odm"
@@ -92,7 +100,8 @@ def build(job: Any, manifest: dict[str, Any], frames: list[dict[str, Any]] | Non
     unplaced_gps = sum(1 for f in frames or [] if f.get("solved") is None and f.get("gps") is not None)
     lenses = _lenses(odm)
     coverage = _coverage(job.work_dir)
-    heights = height_agreement(job.work_dir)
+    # The project's own record of the camera-height check, used when the solved cameras are not in the folder any more.
+    heights = height_agreement(job.work_dir) or (manifest.get("alignment") or {}).get("heightAgreement")
 
     warnings: list[str] = []
     if not job.is_georeferenced:
@@ -124,10 +133,13 @@ def build(job: Any, manifest: dict[str, Any], frames: list[dict[str, Any]] | Non
         },
         "frames": {
             "sampled": sum(counts.values()) if counts else None, "kept": counts.get("kept"), "rejected": rejected or None,
+            "blurThreshold": (record.get("selection") or {}).get("blurThreshold"),
+            "minMovement": (record.get("selection") or {}).get("minMovement"),
             "placedByEngine": placed if frames is not None else None,
             "gpsButNotPlaced": unplaced_gps if frames is not None else None,
         },
         "cameras": {"count": sum(m["frames"] for m in lenses) or None, "models": lenses},
+        "trace": trace(manifest),
         "gpsAgreement": offsets,
         "heightAgreement": heights,
         "coverage": coverage,
@@ -138,7 +150,8 @@ def build(job: Any, manifest: dict[str, Any], frames: list[dict[str, Any]] | Non
         },
         "measurementEligibility": assess(
             georeferenced=bool(job.is_georeferenced), checkpoints=job.accuracy.get("checkpoints"),
-            checkpoint_problem=bool(checkpoint.get("problem")), heights=heights, gps=offsets, coverage=coverage),
+            checkpoint_problem=bool(checkpoint.get("problem")), heights=heights, gps=offsets, coverage=coverage,
+            checkpoint_points=_checkpoint_points(checkpoint), survey_crs=checkpoint.get("surveyCrs")),
         "warnings": warnings,
         "exports": manifest.get("outputs") or [],
         # What the project's own record says about the flight and the run. Only names, hashes and sizes: no paths.
@@ -170,6 +183,7 @@ def render_html(report: dict[str, Any]) -> str:
     cp = ac.get("checkpoints") or {}
     eligibility = report.get("measurementEligibility") or {}
     kind_rows = "".join(f"<tr><th scope='row'>{e(k)}</th><td>{e(v)}</td></tr>" for k, v in (eligibility.get("measurements") or {}).items())
+    kind_rows += f"<tr><th scope='row'>Height reference</th><td>{e(eligibility.get('heightReference') or 'unknown: not assessed')}</td></tr>"
     reasons = "".join(f"<li>{e(r)}</li>" for r in eligibility.get("reasons") or []) or "<li>None</li>"
     capture = report.get("captureCheck") or {}
     capture_rows = "".join(
@@ -178,6 +192,8 @@ def render_html(report: dict[str, Any]) -> str:
     alignment = report.get("alignment") or {}
     heights = alignment.get("heightAgreement") or {}
     align_rows = rows([(k, heights[k]) for k in ("status", "reason", "medianM", "spreadM", "cameras") if k in heights]) or "<tr><td>Not recorded</td></tr>"
+    trace = report.get("trace") or {}
+    outs = "".join(f"<tr><td>{e(name)}</td><td><code>{e(sha)}</code></td></tr>" for name, sha in (trace.get("outputs") or {}).items()) or "<tr><td colspan='2'>None</td></tr>"
     inputs = "".join(f"<tr><td>{e(k)}</td><td>{e(v.get('bytes'))}</td><td><code>{e(v.get('sha256'))}</code></td></tr>"
                      for k, v in (report.get("inputs") or {}).items()) or "<tr><td colspan='3'>None</td></tr>"
     return f"""<!DOCTYPE html>
@@ -190,7 +206,7 @@ th[scope=row]{{width:14rem;font-weight:600}}h2{{font-size:1.1rem;margin-top:1.8r
 <p class="note">{e(report['note'])}</p>
 <section><h2>Warnings</h2><ul>{warnings}</ul></section>
 {table('Processing', [('Quality preset', pr.get('preset')), ('Engine', pr.get('engineVersion')), ('Engine image', pr.get('image')), ('Processing time (s)', pr.get('processingSeconds')), ('Resumed', pr.get('resumes'))])}
-{table('Frames', [('Sampled', fr.get('sampled')), ('Kept', fr.get('kept')), ('Rejected', ', '.join(f'{k}: {v}' for k, v in (fr.get('rejected') or {}).items()) or None), ('Placed by the engine', fr.get('placedByEngine')), ('GPS but not placed', fr.get('gpsButNotPlaced'))])}
+{table('Frames', [('Sampled', fr.get('sampled')), ('Kept', fr.get('kept')), ('Blur threshold', fr.get('blurThreshold')), ('Minimum movement', fr.get('minMovement')), ('Rejected', ', '.join(f'{k}: {v}' for k, v in (fr.get('rejected') or {}).items()) or None), ('Placed by the engine', fr.get('placedByEngine')), ('GPS but not placed', fr.get('gpsButNotPlaced'))])}
 <section><h2>Cameras</h2><p>Frames by camera model. The lens values were estimated by the engine; they are not a calibration.</p>
 <table><tr><th>Model</th><th>Frames</th><th>Projection</th><th>Size (px)</th><th>Focal</th><th>Distortion</th></tr>{models or "<tr><td colspan='6'>None</td></tr>"}</table></section>
 {table('Camera to GPS', [('Cameras compared', ga.get('count')), ('Median (m)', ga.get('medianM')), ('95th percentile (m)', ga.get('p95M')), ('Largest (m)', ga.get('maxM')), (f'Beyond {DRIFT_M:g} m', ga.get('beyondThresholdCount'))])}
@@ -200,8 +216,12 @@ th[scope=row]{{width:14rem;font-weight:600}}h2{{font-size:1.1rem;margin-top:1.8r
 <table><tr><th>Check</th><th>Status</th><th>What was measured</th></tr>{capture_rows}</table></section>
 <section><h2>Alignment</h2><table>{align_rows}</table></section>
 <section><h2>Inputs</h2><table><tr><th>Input</th><th>Bytes</th><th>SHA-256</th></tr>{inputs}</table></section>
+<section><h2>Trace</h2><p class="muted small">Which inputs, kept frames, settings and engine made each output. It records what was used; it does not show how the engine combined them.</p>
+<table><tr><th>Kept frames</th><td>{e(trace.get('keptFrames'))}</td></tr><tr><th>Engine</th><td>{e(trace.get('engineVersion'))}</td></tr>
+<tr><th>Engine image</th><td><code>{e(trace.get('engineImage'))}</code></td></tr></table>
+<table><tr><th>Output</th><th>SHA-256</th></tr>{outs}</table></section>
 {table('Coverage', [('Picture area (m²)', cv.get('areaM2')), ('Share of its bounding box', None if cv.get('fractionOfBounds') is None else f"{cv['fractionOfBounds']:.1%}")])}
-{table('Accuracy at checkpoints', [('Checkpoints submitted', ac.get('submittedCheckpoints')), ('Measured', cp.get('count')), ('Horizontal RMS (m)', cp.get('rmsXY')), ('Height RMS (m)', cp.get('rmsZ')), ('Together RMS (m)', cp.get('rms3D')), ('Largest (m)', cp.get('max3D'))])}
+{table('Accuracy at checkpoints', [('Checkpoints submitted', ac.get('submittedCheckpoints')), ('Measured', cp.get('count')), ('Horizontal RMS (m)', cp.get('rmsXY')), ('Height RMS (m)', cp.get('rmsZ')), ('Together RMS (m)', cp.get('rms3D')), ('Largest (m)', cp.get('max3D')), ('Far off the rest', ', '.join(o['id'] for o in cp.get('outliers') or []) or None)])}
 <section><h2>Files</h2><table><tr><th>Name</th><th>Bytes</th><th>SHA-256</th></tr>{exports or "<tr><td colspan='3'>None</td></tr>"}</table></section>
 </body></html>
 """

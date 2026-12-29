@@ -1,7 +1,6 @@
 """Failures that would lose hours of work or mislead the operator."""
 
 import json
-import logging
 import threading
 import time
 import zipfile
