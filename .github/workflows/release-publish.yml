@@ -43,7 +43,6 @@ jobs:
     steps:
       - name: Check out the release notes
         uses: actions/checkout@v4
-        with:
 
       - name: Download the checked bundles
         uses: actions/download-artifact@v4
@@ -63,7 +62,7 @@ jobs:
             if gh api "repos/$REPO/git/ref/tags/$tag" >/dev/null 2>&1; then echo "Tag $tag already exists; stop."; exit 1; fi
             if gh api "repos/$REPO/releases/tags/$tag" >/dev/null 2>&1; then echo "Release $tag already exists; stop."; exit 1; fi
             # The installer and the checksum file must be the ones the check wrote
-            local inst; inst=$(ls "$dir"/posEye.Setup*.exe 2>/dev/null | head -1 || true)
+            local inst; inst=$(find "$dir" -maxdepth 1 -name "posEye.Setup*.exe" | head -1)
             [ -n "$inst" ] || { echo "No installer in the checked bundle for $ver"; exit 1; }
             local sum; sum=$(sha256sum "$inst" | cut -d' ' -f1)
             grep -q "$sum" "$dir/SHA256SUMS.txt" || { echo "SHA256SUMS.txt does not list $sum"; exit 1; }

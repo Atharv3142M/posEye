@@ -37,7 +37,6 @@ jobs:
     steps:
       - name: Check out the release bundles
         uses: actions/checkout@v4
-        with:
 
       - name: Fetch the FFmpeg and zlib sources and check the pins
         shell: pwsh
