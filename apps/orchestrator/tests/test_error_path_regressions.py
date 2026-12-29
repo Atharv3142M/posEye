@@ -34,12 +34,12 @@ class _Engine:
     def __init__(self, url=None, timeout=None):
         self.url = url
 
-    def task_info(self, uuid):
+    def status(self, uuid):
         if uuid in _Engine.task_errors:
             raise _Engine.task_errors[uuid]
         return TaskInfo(uuid, 20, 0, "", {})
 
-    def cancel_task(self, uuid):
+    def cancel(self, uuid):
         if _Engine.cancel_error is not None:
             raise _Engine.cancel_error
         _Engine.cancelled.append(uuid)
@@ -51,7 +51,7 @@ def engine(monkeypatch):
     _Engine.task_errors = {}
     _Engine.cancel_error = None
     _Engine.cancelled = []
-    monkeypatch.setattr(jobs_mod, "NodeODMClient", _Engine)
+    monkeypatch.setattr(jobs_mod, "engine_for_url", lambda url, timeout=30.0: _Engine(url, timeout))
     return _Engine
 
 
