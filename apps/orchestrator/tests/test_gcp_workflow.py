@@ -64,7 +64,7 @@ class _FakeNodeODM:
     def __init__(self, url=None, timeout=None):  # timeout: the real client takes it too
         pass
 
-    def create_task(self, images_dir, options, zip_path=None, name="", extra_files=None):
+    def submit(self, images_dir, options, zip_path=None, name="", extra_files=None):
         extras = list(extra_files or [])
         _FakeNodeODM.calls.append({
             "images": sorted(p.name for p in images_dir.iterdir()),
@@ -75,10 +75,10 @@ class _FakeNodeODM:
     def wait(self, uuid, progress=None, should_stop=None):
         return SimpleNamespace(gpu_sift_detected=False)
 
-    def cancel_task(self, uuid):
+    def cancel(self, uuid):
         return True
 
-    def download_asset(self, uuid, asset, dest):
+    def fetch_output(self, uuid, asset, dest):
         with zipfile.ZipFile(dest, "w") as zf:
             zf.writestr("odm_georeferencing/proj.txt", "+proj=utm +zone=15 +datum=WGS84 +units=m +no_defs")
             zf.writestr("odm_georeferencing/coords.txt", "WGS84 UTM 15N\n544000 5320000\n")
@@ -94,7 +94,7 @@ def env(tmp_path, monkeypatch):
     _FakeNodeODM.calls = []
     _FakeNodeODM.geojson = FIXTURE_GEOJSON.read_text(encoding="utf-8")
     monkeypatch.setattr(jobs_mod, "extract_frames", extract)
-    monkeypatch.setattr(jobs_mod, "NodeODMClient", _FakeNodeODM)
+    monkeypatch.setattr(jobs_mod, "engine_for_url", _FakeNodeODM)
 
     def fake_convert(src, dest, transform_out=None):
         dest.write_bytes(b"glTF")
@@ -623,8 +623,8 @@ def test_tagger_failed_reexport_keeps_last_valid_file(env, monkeypatch):
 def test_a_fast_project_with_control_points_asks_for_the_residuals(env, monkeypatch):
     """ODM works out the residuals with its report, which Fast skips; without them the result looks unaligned."""
     sent = []
-    create = _FakeNodeODM.create_task
-    monkeypatch.setattr(_FakeNodeODM, "create_task", lambda self, frames, options, **kw: (sent.append(options), create(self, frames, options, **kw))[1])
+    create = _FakeNodeODM.submit
+    monkeypatch.setattr(_FakeNodeODM, "submit", lambda self, frames, options, **kw: (sent.append(options), create(self, frames, options, **kw))[1])
     store = JobStore(env.root)
     for pause in (True, False):
         job = store.create(env.tmp / "video.mp4", preset="low", pause_for_gcp=pause)
