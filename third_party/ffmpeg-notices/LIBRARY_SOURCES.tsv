@@ -40,8 +40,8 @@ zimg	no	release-3.0.6-253-g67e0603	obtained	https://codeload.github.com/sekrit-t
 bzip2	no	not stated	not-obtained	-	-	Linked (libbzip2) but its version is not in LIBRARY_VERSIONS.txt, so no exact source was chosen.
 fontconfig	no	not stated	not-obtained	-	-	Linked (libfontconfig) but its version is not in LIBRARY_VERSIONS.txt, so no exact source was chosen.
 gmp	no	not stated	not-obtained	-	-	Linked (libgmp) but its version is not in LIBRARY_VERSIONS.txt, so no exact source was chosen.
-gnutls	no	not stated	not-obtained	-	-	Linked (libgnutls) but its version is not in LIBRARY_VERSIONS.txt, so no exact source was chosen.
+gnutls	no	3.8.13	obtained	https://www.gnupg.org/ftp/gcrypt/gnutls/v3.8/gnutls-3.8.13.tar.xz	ffed8ec1bf09c2426d4f14aae377de4753b53e537d685e604e99a8b16ca9c97e	Version from the string 'GnuTLS 3.8.13' in the shipped ffmpeg.exe (checked against its SHA-256 ed8f66cb...). Tarball from the GnuPG FTP, 7275324 bytes, hashed by hand in this check. Not checked against a published checksum or the .sig.
 iconv	no	not stated	not-obtained	-	-	Linked (libiconv) but its version is not in LIBRARY_VERSIONS.txt, so no exact source was chosen.
 libxml2	no	not stated	not-obtained	-	-	Linked (libxml2) but its version is not in LIBRARY_VERSIONS.txt, so no exact source was chosen.
-zlib	no	not stated	not-obtained	-	-	Linked (zlib) but its version is not in LIBRARY_VERSIONS.txt, so no exact source was chosen.
+zlib	no	1.3.2	obtained	https://github.com/madler/zlib/releases/download/v1.3.2/zlib-1.3.2.tar.gz	bb329a0a2cd0274d05519d61c667c062e06990d72e125ee2dfa8de64f0119d16	Version from the string 'deflate 1.3.2' in the shipped ffmpeg.exe. Tag v1.3.2 from the zlib GitHub release, 1502830 bytes, hashed by hand in this check. The LGPL build in 1.0.1 uses zlib 1.3.1; that is a different build.
 lzma	no	not stated	not-obtained	-	-	Linked (liblzma / xz) but its version is not in LIBRARY_VERSIONS.txt, so no exact source was chosen.
