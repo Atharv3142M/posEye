@@ -68,7 +68,7 @@ jobs:
           pwsh -NoProfile -File verify-release.ps1 -Installer $inst.FullName
           if ($LASTEXITCODE -ne 0) { throw "verify-release.ps1 failed" }
           # Keep the installer next to the checked files so the publish step can find it
-          Copy-Item $inst.FullName "${{ matrix.bundle }}/" -Force
+          Copy-Item $inst.FullName "." -Force
           Write-Host "PASS  ${{ matrix.version }}: every check passed on CI run ${{ matrix.run_id }}"
 
       - name: Keep the checked bundle for the publish step
