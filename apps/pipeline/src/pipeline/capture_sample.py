@@ -19,6 +19,7 @@ from pipeline.filters import image_movement, laplacian_variance
 SAMPLE_WIDTH = 640  # the frame filter judges pictures at this width too
 DEFAULT_COUNT = 12
 DEFAULT_GAP_S = 0.5
+REPEAT_MEAN_DIFF = 1.0  # grey levels (0-255) on average; a pair closer than this is the same picture
 
 
 class SampleError(RuntimeError):
@@ -37,19 +38,26 @@ def _grab(ffmpeg: str, video: Path, at_s: float) -> np.ndarray:
 
 def sample_flight(video: str | Path, duration_s: float, *, count: int = DEFAULT_COUNT, gap_s: float = DEFAULT_GAP_S,
                   should_stop: Callable[[], bool] | None = None) -> dict[str, list]:
-    """Sharpness of `count` frames spread over the middle of the flight, and the movement between each frame and the next one."""
+    """Sharpness and texture of `count` frames spread over the middle of the flight, the movement between each frame
+    and the next one, and whether that next frame repeats the first one."""
     if duration_s <= gap_s * 2:
-        return {"sharpness": [], "movement": []}
+        return {"sharpness": [], "movement": [], "texture": [], "repeats": []}
     ffmpeg = resolve_ffmpeg()
     path = Path(video)
     starts = np.linspace(0.05 * duration_s, 0.95 * duration_s - gap_s, count)
     sharpness: list[float] = []
     movement: list[float | None] = []
+    texture: list[float] = []
+    repeats: list[bool] = []
     for start in starts:
         if should_stop and should_stop():
             break
         first = _grab(ffmpeg, path, float(start))
         second = _grab(ffmpeg, path, float(start) + gap_s)
+        grey_a = cv2.cvtColor(first, cv2.COLOR_BGR2GRAY)
+        grey_b = cv2.cvtColor(second, cv2.COLOR_BGR2GRAY)
         sharpness.append(laplacian_variance(first))
-        movement.append(image_movement(cv2.cvtColor(first, cv2.COLOR_BGR2GRAY), cv2.cvtColor(second, cv2.COLOR_BGR2GRAY)))
-    return {"sharpness": sharpness, "movement": movement}
+        texture.append(float(np.std(grey_a)))
+        repeats.append(float(np.mean(cv2.absdiff(grey_a, grey_b))) < REPEAT_MEAN_DIFF)
+        movement.append(image_movement(grey_a, grey_b))
+    return {"sharpness": sharpness, "movement": movement, "texture": texture, "repeats": repeats}

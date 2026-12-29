@@ -3,10 +3,9 @@ from __future__ import annotations
 import shutil
 import subprocess
 import tempfile
-import time
 import warnings
 from dataclasses import dataclass, field
-from datetime import datetime, timedelta, timezone
+from datetime import timedelta
 from pathlib import Path
 from typing import Callable
 
@@ -203,7 +202,7 @@ def extract_frames(
     if record is not None:
         record["ffmpeg"] = ffmpeg_version(ffmpeg)
         record["video"] = {
-            "durationS": info.duration_s, "width": info.width, "height": info.height, "rotation": info.rotation,
+            "durationS": info.duration_s, "width": info.width, "height": info.height, "rotation": info.rotation, "codec": info.codec,
             "creationTime": info.creation_time.isoformat() if info.creation_time else None, **video_timing(video, should_stop),
         }
     _emit(progress, "extracting", 6.0, f"Extracting stills from {video.name}...")
@@ -272,6 +271,15 @@ def extract_frames(
         samples_log[path] = entry
     if record is not None:
         record["samples"] = list(samples_log.values())
+        record["filter"] = {
+            "fps": config.fps, "blurThreshold": config.blur_threshold, "minMovement": config.min_movement,
+            "rules": [
+                "blurred: the sharpness (variance of the Laplacian of the grey frame) is below blurThreshold.",
+                "little-movement: the picture moved less than minMovement of its width since the last kept frame.",
+                "kept: sharp enough, and moved enough since the last kept frame (or there is no earlier kept frame).",
+                "unreadable: the frame could not be read or scored.",
+            ],
+        }
     dropped_blur = sum(1 for s in scores if s.sharpness < config.blur_threshold)
     dropped_dup = max(0, len(scores) - dropped_blur - len(kept))
 
