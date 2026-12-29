@@ -54,6 +54,18 @@ jobs:
         run: |
           set -euo pipefail
 
+          # gh_try <gh api args...>: prints the result and returns 0 when found,
+          # returns 3 only for HTTP 404 (not found), and stops on any other failure.
+          # gh prints the error body to stdout, so the exit status is what decides.
+          gh_try() {
+            local errf out rc
+            errf=$(mktemp)
+            out=$(gh api "$@" 2>"$errf") && { rm -f "$errf"; printf '%s' "$out"; return 0; }
+            rc=$?
+            if grep -q 'HTTP 404' "$errf"; then rm -f "$errf"; return 3; fi
+            cat "$errf" >&2; rm -f "$errf"; exit "$rc"
+          }
+
           # publish <version> <tag> <commit> <prerelease: true|false> <make_latest: true|false> <notes file>
           publish() {
             local ver="$1" tag="$2" commit="$3" prerelease="$4" latest="$5" notes="$6"
@@ -70,8 +82,9 @@ jobs:
             grep -q "$sum" "$dir/SHA256SUMS.txt" || { echo "SHA256SUMS.txt does not list $sum"; exit 1; }
 
             # 2. Tag: create it, or reuse it only if it already sits on the pinned commit
-            local tag_sha
-            tag_sha=$(gh api "repos/$REPO/git/ref/tags/$tag" --jq '.object.sha' 2>/dev/null || true)
+            local tag_sha="" rc=0
+            tag_sha=$(gh_try "repos/$REPO/git/ref/tags/$tag" --jq '.object.sha') && rc=0 || rc=$?
+            if [ "$rc" -eq 3 ]; then tag_sha=""; elif [ "$rc" -ne 0 ]; then exit "$rc"; fi
             if [ -n "$tag_sha" ]; then
               if [ "$tag_sha" != "$commit" ]; then
                 echo "Tag $tag exists at $tag_sha, not $commit. Stop."; exit 1
@@ -83,10 +96,11 @@ jobs:
             fi
 
             # 3. Release: create it, or reuse it if it is for this tag and is already published
-            local rel_id draft
-            rel_id=$(gh api "repos/$REPO/releases/tags/$tag" --jq '.id' 2>/dev/null || true)
+            local rel_id="" draft
+            rel_id=$(gh_try "repos/$REPO/releases/tags/$tag" --jq '.id') && rc=0 || rc=$?
+            if [ "$rc" -eq 3 ]; then rel_id=""; elif [ "$rc" -ne 0 ]; then exit "$rc"; fi
             if [ -n "$rel_id" ]; then
-              draft=$(gh api "repos/$REPO/releases/$rel_id" --jq '.draft')
+              draft=$(gh_try "repos/$REPO/releases/$rel_id" --jq '.draft')
               [ "$draft" = "false" ] || { echo "Release $tag exists as a draft. Stop."; exit 1; }
               echo "Release $tag already exists (id $rel_id); adding only missing assets"
             else
