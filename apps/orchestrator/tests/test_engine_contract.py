@@ -25,7 +25,6 @@ class _NodeODMTransport(httpx.BaseTransport):
     """Answers the NodeODM routes the adapter uses, with one completed, one failed and one unknown task."""
 
     def handle_request(self, request: httpx.Request) -> httpx.Response:
-        url = str(request.url)
         path = request.url.path
         if path.endswith("/info") and "/task/" not in path:
             return httpx.Response(200, json={"version": "3.6.2-test"})
