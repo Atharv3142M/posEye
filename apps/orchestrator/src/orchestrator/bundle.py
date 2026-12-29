@@ -14,6 +14,10 @@ from __future__ import annotations
 
 import copy
 import json
+import os
+import tempfile
+import threading
+import uuid
 import zipfile
 from pathlib import Path
 from typing import Any
@@ -32,6 +36,23 @@ _KEYS: dict[str, frozenset[str]] = {
     "sensors": frozenset({"altitudeReference", "altitudeReferences", "cameras", "models", "platform", "parser"}),
 }
 BUNDLE_NAME = "posEye-project-record.zip"
+RECORD_PREFIX = "posEye-project-record-"
+
+
+def new_record_path(shared_dir: Path) -> Path:
+    """A file name no other export uses. A download can be streaming an older record, and Windows refuses to replace a file that is open."""
+    return shared_dir / f"{RECORD_PREFIX}{uuid.uuid4().hex}.zip"
+
+
+def clear_old_records(shared_dir: Path, keep: Path) -> None:
+    """Delete earlier records except `keep`. A file a download still has open cannot be deleted on Windows; it is left for the next export."""
+    for old in shared_dir.glob(f"{RECORD_PREFIX}*.zip"):
+        if old == keep:
+            continue
+        try:
+            old.unlink()
+        except OSError:
+            pass
 
 
 def _strip(node: Any, keys: frozenset[str], path: str, removed: list[str]) -> Any:
@@ -66,6 +87,9 @@ def preview(manifest: dict[str, Any], remove: set[str]) -> dict[str, Any]:
     return {"remove": sorted(remove), "removedPaths": removed, "kept": [c for c in CATEGORIES if c not in remove]}
 
 
+_WRITE_LOCK = threading.Lock()
+
+
 def write_bundle(work_dir: Path, out: Path, remove: set[str]) -> dict[str, Any]:
     """Write the zip to `out`. Its contents are the redacted manifest and the offline check, both as JSON."""
     manifest_path = work_dir / "project_manifest.json"
@@ -73,14 +97,22 @@ def write_bundle(work_dir: Path, out: Path, remove: set[str]) -> dict[str, Any]:
         raise FileNotFoundError("This project has no manifest to share.")
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
     redacted, removed = redact(manifest, remove)
-    check = verify(work_dir)
+    check = verify(work_dir, include_names="names" not in remove)
     check["folder"] = "project"  # the folder name can hold the user's name
     info = {"removedPaths": removed, "remove": sorted(remove), "schema": "poseye.project-record-bundle", "schemaVersion": 1}
     out.parent.mkdir(parents=True, exist_ok=True)
-    tmp = out.with_suffix(out.suffix + ".part")
-    with zipfile.ZipFile(tmp, "w", zipfile.ZIP_DEFLATED) as bundle:
-        bundle.writestr("manifest.json", json.dumps(redacted, indent=2))
-        bundle.writestr("verification.json", json.dumps(check, indent=2))
-        bundle.writestr("bundle.json", json.dumps(info, indent=2))
-    tmp.replace(out)
+    # Builds in this process take turns. On Windows, replacing `out` while another build is replacing it
+    # fails with "Access is denied"; the lock makes the replace one step at a time.
+    with _WRITE_LOCK:
+        # A unique temp name per call: two requests for the same record must not write or move each other's partial file.
+        fd, tmp_name = tempfile.mkstemp(dir=out.parent, prefix=out.name + ".", suffix=".part")
+        tmp = Path(tmp_name)
+        try:
+            with os.fdopen(fd, "wb") as raw, zipfile.ZipFile(raw, "w", zipfile.ZIP_DEFLATED) as bundle:
+                bundle.writestr("manifest.json", json.dumps(redacted, indent=2))
+                bundle.writestr("verification.json", json.dumps(check, indent=2))
+                bundle.writestr("bundle.json", json.dumps(info, indent=2))
+            os.replace(tmp, out)
+        finally:
+            tmp.unlink(missing_ok=True)
     return info

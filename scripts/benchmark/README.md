@@ -1,5 +1,30 @@
 # Frame selection benchmark
 
+## Harness tools (offline unless noted)
+
+| Tool | What it does | Runs in CI |
+| --- | --- | --- |
+| `datasets.py` | Lists, checks and (with `--yes`) fetches the datasets in `datasets.json`, verified by MD5 | `test_datasets.py` |
+| `fixtures/` | `synthetic-small`: 30 rendered frames as text (truth, SRT, solved cameras), good and bent runs, SHA-256 listed in `fixture.json` | `test_fixture.py` |
+| `result_schema.py` | Writes the `poseye.benchmark-run` v1 provenance (command, repo SHA, NodeODM digest, input SHA-256, work size) and validates it | `test_result_schema.py` |
+| `validate_gis.py` | Checks rasters (rasterio/GDAL) and GeoJSON: CRS, metre units for projected CRS, finite bounds, COG layout with `--cog` | `test_validate_gis.py` |
+| `report.py` | Turns `result.json` records into a report that lists failures and counts outcomes per preset | `test_report.py` |
+| `reconstruct.py` | Runs extraction and the pinned engine on one video; writes the record and the GIS check | not in CI (needs Docker and footage) |
+
+Heavy runs are in `.github/workflows/benchmark.yml`: manual, or weekly, with a 150-minute limit. Results are uploaded as artifacts and never committed.
+
+## Datasets
+
+`datasets.json` lists the footage the benchmark can use: licence, attribution, the exact files with MD5 and size, and whether independent truth exists. Footage is never committed.
+
+```bash
+python scripts/benchmark/datasets.py list
+python scripts/benchmark/datasets.py check <dir>                  # verify files already on disk, offline
+python scripts/benchmark/datasets.py fetch path5 <dir> --yes      # download; refused without --yes; each file verified
+python scripts/benchmark/test_datasets.py                          # offline unit tests, run in CI
+```
+
+
 Measures what posEye's frame filter does to a real reconstruction. Needs Docker, FFmpeg and the Python packages from `scripts/setup.ps1`. Keep videos and results outside the repository.
 
 | Flight | Source | Why |
