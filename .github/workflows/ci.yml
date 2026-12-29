@@ -467,13 +467,20 @@ jobs:
       - name: Install, run and uninstall the built installer
         run: node scripts/smoke-installed.cjs "${{ steps.verify_installer.outputs.installer_path }}"
 
-      - name: Upgrade from the published 1.0.0 installer
+      - name: Upgrade from the published 1.0.0 installer, with a saved project
         # Downloads the stable installer from its release and checks its SHA-256 before it runs.
-        # Installs 1.0.0, writes a project in its layout, installs this build over it, and checks the data.
+        # 1.0.0 makes a project with a stand-in engine, this build installs over it, and the project must still open.
         shell: bash
         run: |
           curl -sSfL -o prev.exe "https://github.com/Atharv3142M/posEye/releases/download/v1.0.0/posEye.Setup.1.0.0.exe"
           node scripts/smoke-upgrade.cjs "${{ steps.verify_installer.outputs.installer_path }}" prev.exe 521dcc70ae8dd67c9b8cd9961fe2602fe8f5dfd2f4ad762f354171876b22b9a6
+
+      - name: Upgrade from the published 1.0.1 installer, with a saved project
+        # The same check from the latest release. 1.0.1 writes the same project layout as 1.0.0.
+        shell: bash
+        run: |
+          curl -sSfL -o prev.exe "https://github.com/Atharv3142M/posEye/releases/download/v1.0.1/posEye.Setup.1.0.1.exe"
+          node scripts/smoke-upgrade.cjs "${{ steps.verify_installer.outputs.installer_path }}" prev.exe fba54f458053dbf7ea18a3c5a44fde6a22034cec23dae5ff3e4f9b81a7d2d44e
 
       - name: Fetch and verify the FFmpeg 9.1 source archive
         working-directory: apps/desktop
