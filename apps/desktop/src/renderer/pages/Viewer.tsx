@@ -64,7 +64,11 @@ function RepeatCheck({ job }: { job: Job }) {
   const [result, setResult] = useState<Comparison | null>(null);
   const [error, setError] = useState<string | null>(null);
   useEffect(() => {
-    fetchJson<Comparison>(`/jobs/${job.reproduces}/compare/${job.id}`).then(setResult).catch((err) => setError(errorText(err)));
+    let live = true; // a late answer for a previous job must not show under this one
+    fetchJson<Comparison>(`/jobs/${job.reproduces}/compare/${job.id}`)
+      .then((next) => { if (live) setResult(next); })
+      .catch((err) => { if (live) setError(errorText(err)); });
+    return () => { live = false; };
   }, [job.id, job.reproduces]);
   return (
     <section className="section">
@@ -84,7 +88,7 @@ function RepeatCheck({ job }: { job: Job }) {
 }
 
 /** The engine's heights at a selected place, as stored in its files. */
-function HeightFacts({ jobId, at }: { jobId: string; at: XY }) {
+function HeightFacts({ jobId, at, reference }: { jobId: string; at: XY; reference?: string }) {
   const [found, setFound] = useState<PlaceHeights | "failed" | null>(null);
   const [x, y] = at;
   useEffect(() => {
@@ -99,6 +103,7 @@ function HeightFacts({ jobId, at }: { jobId: string; at: XY }) {
   if (dsm == null && dtm == null) return <><dt>Heights</dt><dd>None here</dd></>;
   return (
     <>
+      <dt>Height reference</dt><dd>{reference ?? "unknown"}</dd>
       {dsm != null && <><dt>Surface</dt><dd>{dsm.toFixed(2)} m</dd></>}
       {dtm != null && <><dt>Ground</dt><dd>{dtm.toFixed(2)} m</dd></>}
       {dsm != null && dtm != null && <><dt>Above ground</dt><dd>{(dsm - dtm).toFixed(2)} m</dd></>}
@@ -112,7 +117,7 @@ const NONE: Drawing[] = [];
 type SelectionProps = { jobId: string; map: MapData; selected: Selection | null; onSelect: (selection: Selection | null) => void };
 
 /** The frame or place selected on the map and in the 3D view. */
-function SelectionSection({ jobId, map, selected, onSelect, hint }: SelectionProps & { hint: string }) {
+function SelectionSection({ jobId, map, selected, onSelect, hint, heightReference }: SelectionProps & { hint: string; heightReference?: string }) {
   const { crs, frames } = map;
   const name = selected && "frame" in selected ? selected.frame : null;
   const frame = frames.find((f) => f.name === name);
@@ -132,7 +137,7 @@ function SelectionSection({ jobId, map, selected, onSelect, hint }: SelectionPro
         {selected && "at" in selected && (
           <dl className="facts">
             <dt>Position</dt><dd>{formatPosition(selected.at, crs.unit)}</dd>
-            {(map.heights.dsm || map.heights.dtm) && <HeightFacts jobId={jobId} at={selected.at} />}
+            {(map.heights.dsm || map.heights.dtm) && <HeightFacts jobId={jobId} at={selected.at} reference={heightReference} />}
           </dl>
         )}
         {frame && (
@@ -194,7 +199,11 @@ function MeasurementStatus({ eligibility }: { eligibility: Eligibility | null | 
               </Fragment>
             ))}
           </dl>
-          {eligibility.reasons[0] && <p className="muted small">{eligibility.reasons[0]}</p>}
+          <dl className="facts">
+            <dt>Height reference</dt>
+            <dd>{eligibility.heightReference ?? "unknown"}</dd>
+          </dl>
+          {eligibility.reasons.map((reason) => <p key={reason} className="muted small">{reason}</p>)}
         </>
       )}
     </section>
@@ -215,7 +224,7 @@ function MapInspector({ jobId, map, drawings, pictures, rows, selected, onSelect
         <h2>Drawn on top</h2>
         <div className="stack" style={{ gap: 8 }}>{rows}</div>
       </section>
-      <SelectionSection jobId={jobId} map={map} selected={selected} onSelect={onSelect} hint="Click one, or any place on the map. The 3D view goes there when you open it." />
+      <SelectionSection jobId={jobId} map={map} selected={selected} onSelect={onSelect} heightReference={eligibility?.heightReference} hint="Click one, or any place on the map. The 3D view goes there when you open it." />
       <section className="section">
         <h2>Coordinates</h2>
         <dl className="facts">
@@ -313,9 +322,11 @@ function ProjectViewer({ id }: { id: string }) {
   useEffect(() => { localStorage.setItem("pose-inspector-width", String(inspectorWidth)); }, [inspectorWidth]);
   useEffect(() => {
     if (!job?.isGeoreferenced || eligibility !== undefined) return;
+    let live = true;
     fetchJson<{ measurementEligibility?: Eligibility }>(`/jobs/${id}/quality`)
-      .then((report) => setEligibility(report.measurementEligibility ?? null))
-      .catch(() => setEligibility(null));
+      .then((report) => { if (live) setEligibility(report.measurementEligibility ?? null); })
+      .catch(() => { if (live) setEligibility(null); });
+    return () => { live = false; };
   }, [id, onMap, job?.isGeoreferenced, eligibility]);
   useEffect(() => {
     if (!wantsMap || map || mapError) return;
@@ -342,7 +353,11 @@ function ProjectViewer({ id }: { id: string }) {
 
   useEffect(() => {
     if (!map || items || itemsError) return;
-    fetchJson<Drawing[]>(`/jobs/${id}/map/annotations`).then(setItems).catch((err) => setItemsError(errorText(err)));
+    let live = true;
+    fetchJson<Drawing[]>(`/jobs/${id}/map/annotations`)
+      .then((next) => { if (live) setItems(next); })
+      .catch((err) => { if (live) setItemsError(errorText(err)); });
+    return () => { live = false; };
   }, [id, map, items, itemsError]);
 
   const open = items?.find((item) => item.id === openId) ?? null;
@@ -424,9 +439,9 @@ function ProjectViewer({ id }: { id: string }) {
     { label: "3D model", type: "GLB", file: "model.glb", name: `${name}.glb`, made: job?.hasModel },
     { label: "Point cloud", type: "LAZ", file: "model.laz", name: `${name}.laz`, made: job?.assets?.laz },
     { label: "Orthophoto", type: "GeoTIFF", file: "orthophoto.tif", name: `${name}_orthophoto.tif`, made: job?.assets?.orthophoto },
-    { label: "Surface elevation", type: "DSM", file: "dsm.tif", name: `${name}_dsm.tif`, made: job?.assets?.dsm },
-    { label: "Terrain elevation", type: "DTM", file: "dtm.tif", name: `${name}_dtm.tif`, made: job?.assets?.dtm },
-    { label: "Quality report", type: "PDF", file: "report.pdf", name: `${name}_report.pdf`, made: job?.assets?.report },
+    { label: "Surface elevation", type: "DSM", file: "dsm.tif", name: `${name}_dsm.tif`, made: job?.assets?.dsm, missing: "Made at Balanced quality and above." },
+    { label: "Terrain elevation", type: "DTM", file: "dtm.tif", name: `${name}_dtm.tif`, made: job?.assets?.dtm, missing: "Made at High quality and above." },
+    { label: "Quality report", type: "PDF", file: "report.pdf", name: `${name}_report.pdf`, made: job?.assets?.report, missing: job?.preset === "low" ? "Fast skips the quality report. Make the project at Balanced or above to get one." : "This project has no quality report." },
     { label: "Quality summary", type: "HTML", file: "quality-report.html", name: `${name}_quality.html`, made: job?.hasModel },
     { label: "Project record", type: "JSON", file: "manifest.json", name: `${name}_manifest.json`, made: Boolean(job),
       note: "Full copy for reproducing or backing up. It contains the location, file names and times of this project. To pass it on to others, use the shared record below." },
@@ -444,6 +459,21 @@ function ProjectViewer({ id }: { id: string }) {
       const next = await fetchJson<Job>(`/jobs/${id}/reproduce`, { method: "POST" });
       nav(`/processing/${next.id}`);
     } catch (err) {
+      toast(`Could not run it again. ${errorText(err)}`, "err");
+    }
+  }
+
+  const [retrying, setRetrying] = useState(false);
+  async function retryHeights() {
+    if (retrying) return;
+    const minutes = Math.max(1, Math.round((job?.durationSeconds ?? 0) / 60));
+    if (!window.confirm(`The camera heights disagree with GPS altitude, so the model may be shifted over the site.\n\nRun this project again with the engine's GPS accuracy set to 1 m? It takes about ${minutes} minutes and uses disk space while it runs.\n\nThe original project is kept as it is. Agreement with GPS does not prove the model is accurate.`)) return;
+    setRetrying(true);
+    try {
+      const next = await fetchJson<Job>(`/jobs/${id}/retry-heights`, { method: "POST" });
+      nav(`/processing/${next.id}`);
+    } catch (err) {
+      setRetrying(false);
       toast(`Could not run it again. ${errorText(err)}`, "err");
     }
   }
@@ -522,6 +552,7 @@ function ProjectViewer({ id }: { id: string }) {
                 <Button variant="ghost" disabled={!e.made} onClick={() => save(e.file, e.name)}>
                   {e.label}<span className="muted small">{e.made ? e.type : "Not generated"}</span>
                 </Button>
+                {!e.made && e.missing && <p className="muted small" style={{ padding: "0 12px 8px", maxWidth: 320 }}>{e.missing}</p>}
                 {"note" in e && e.note && <p className="muted small" style={{ padding: "0 12px 8px", maxWidth: 320 }}>{e.note}</p>}
               </Fragment>
             ))}
@@ -737,7 +768,7 @@ function ProjectViewer({ id }: { id: string }) {
                 </div>
               )}
             </section>
-            {shift && map && <SelectionSection jobId={id} map={map} selected={selection} onSelect={setSelection} hint="Step through them to look from each camera, or double-click the model to go to a place. The map shows the same one." />}
+            {shift && map && <SelectionSection jobId={id} map={map} selected={selection} onSelect={setSelection} heightReference={eligibility?.heightReference} hint="Step through them to look from each camera, or double-click the model to go to a place. The map shows the same one." />}
             {job.hasModel && <section className="section">
               <h2>Scale and position</h2>
               <GcpAlignmentWarning job={job} />
@@ -765,6 +796,7 @@ function ProjectViewer({ id }: { id: string }) {
                 <dt>Finished</dt><dd>{formatDateTime(job.completedAt)}</dd>
               </dl>
               {job.hasModel && <div style={{ marginTop: 10 }}><Button onClick={() => void repeat()}>Run again and compare</Button></div>}
+              {job.heightRetryAvailable && <div role="status" style={{ marginTop: 10 }}><p>The camera heights disagree with GPS altitude. The model may be shifted over the site, and its measurements are withheld until this is resolved.</p><Button disabled={retrying} onClick={() => void retryHeights()}>{retrying ? "Starting the retry…" : "Try again with GPS accuracy 1 m"}</Button></div>}
             </section>
             {job.hasModel && job.reproduces && <RepeatCheck key={job.id} job={job} />}
           </aside>

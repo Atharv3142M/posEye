@@ -30,6 +30,7 @@ export type Job = {
   gcp?: Record<string, any>;
   /** Id of the project this one repeats. */
   reproduces?: string | null;
+  heightRetryAvailable?: boolean; // the camera heights warned; a retry with GPS accuracy 1 can be started
   /** Finished step a stopped project can continue from; null when it can only start again from the video. */
   resumeFrom?: "queue" | "frames" | "engine" | "archive" | null;
   createdAt: string;
@@ -360,9 +361,11 @@ export async function downloadAsset(jobId: string, asset: string, defaultFilenam
 export function formatDuration(seconds: number | undefined | null): string {
   if (seconds === undefined || seconds === null || isNaN(seconds) || seconds < 0) return "—";
   if (seconds < 1) return "< 1s";
-  if (seconds < 60) return `${Math.round(seconds)}s`;
-  const m = Math.floor(seconds / 60);
-  const s = Math.round(seconds % 60);
+  // Round the whole duration first, so 299.6 s reads as 5m 0s rather than 4m 60s.
+  const total = Math.round(seconds);
+  if (total < 60) return `${total}s`;
+  const m = Math.floor(total / 60);
+  const s = total % 60;
   if (m < 60) return `${m}m ${s}s`;
   const h = Math.floor(m / 60);
   const remM = m % 60;

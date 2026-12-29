@@ -1,0 +1,13 @@
+{
+ "schema": "poseye.benchmark-fixture",
+ "schemaVersion": 1,
+ "name": "synthetic-small",
+ "files": {
+  "manifest.json": "7a0567b28f6ae452a7d184218e63cc8ed795854f95336bc75bf8f8291555a648",
+  "runs/bent/shots.geojson": "7e20cb608b38796318d42cdc9730b8dddbcc95aa845b4d1e862740b357c9670b",
+  "runs/bent/telemetry.srt": "4c2b91b1b671612d151f6d49b151dcc94ae7a8c888f41d867244cb9b6e051919",
+  "runs/good/shots.geojson": "5af99c810153d577fd5be5ff244b57613c3d995ce0f446fde2f8f9a397169631",
+  "runs/good/telemetry.srt": "4c2b91b1b671612d151f6d49b151dcc94ae7a8c888f41d867244cb9b6e051919",
+  "truth.json": "92fb7ae795d355ead4e3c4869ee5a67d9e9c02916e0b507a32cacbe239820707"
+ }
+}

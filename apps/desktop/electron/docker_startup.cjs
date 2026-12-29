@@ -93,7 +93,10 @@ function pullImage({ endpoint, image, digest, onProgress = () => {}, stallMs = 3
     let failure = null;
     let stall;
     const req = http.request({ ...target, method: "POST", path: `/images/create?fromImage=${encodeURIComponent(name)}&tag=${encodeURIComponent(digest || tag)}` });
+    let finished = false;
     const settle = (err) => {
+      if (finished) return;
+      finished = true;
       clearTimeout(stall);
       signal?.removeEventListener("abort", onAbort);
       if (err) { req.destroy(); reject(err); } else resolve();
@@ -101,6 +104,8 @@ function pullImage({ endpoint, image, digest, onProgress = () => {}, stallMs = 3
     const onAbort = () => settle(cancelledError());
     signal?.addEventListener("abort", onAbort, { once: true });
     const alive = () => {
+      // Data can still arrive after a failure; re-arming the stall timer then would keep the process alive.
+      if (finished) return;
       clearTimeout(stall);
       stall = setTimeout(() => settle(new Error(`The engine download received no data for ${Math.round(stallMs / 1000)} seconds (timeout)`)), stallMs);
     };

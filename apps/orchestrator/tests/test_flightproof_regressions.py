@@ -18,6 +18,7 @@ from orchestrator import bundle, cameras, eligibility, verify
 from orchestrator.manifest import MANIFEST_FILE, SCHEMA, fingerprint, read_project_manifest
 from pipeline import capture_check
 
+SPREAD = [{"id": f"CP{i}", "x": x, "y": y, "error3D": 0.1} for i, (x, y) in enumerate([(0, 0), (100, 0), (0, 100), (100, 100), (50, 50), (20, 80)])]
 START = datetime(2026, 12, 20, 10, 0, 0, tzinfo=timezone.utc)
 GROUND = 153.0
 X0, Y0, SPACING = 476000.0, 4046000.0, 25.0
@@ -54,7 +55,7 @@ def test_known_tilt_is_found_and_withholds_every_metric_value(tmp_path):
     heights = cameras.height_agreement(project)
     assert heights["status"] == "warn"
     assert heights["tiltMPerM"][0] == pytest.approx(0.05, abs=0.005)
-    result = eligibility.assess(georeferenced=True, checkpoints=GOOD_CHECKS, checkpoint_problem=False,
+    result = eligibility.assess(georeferenced=True, checkpoints=GOOD_CHECKS, checkpoint_problem=False, checkpoint_points=SPREAD,
                                 heights=heights, gps=None, coverage=None)
     assert result["overall"] == eligibility.INVALID
     assert set(result["measurements"].values()) == {eligibility.INVALID}
@@ -64,7 +65,7 @@ def test_a_flat_flight_with_noise_under_the_limit_keeps_its_checked_status(tmp_p
     project = _flight(tmp_path / "flat", 36, noise=0.1)
     heights = cameras.height_agreement(project)
     assert heights["status"] == "ok"
-    result = eligibility.assess(georeferenced=True, checkpoints=GOOD_CHECKS, checkpoint_problem=False,
+    result = eligibility.assess(georeferenced=True, checkpoints=GOOD_CHECKS, checkpoint_problem=False, checkpoint_points=SPREAD,
                                 heights=heights, gps=None, coverage={"fractionOfBounds": 0.9})
     assert result["overall"] == eligibility.VALIDATED
 
@@ -79,7 +80,7 @@ def test_a_constant_altitude_offset_is_not_read_as_a_bent_path(tmp_path):
 
 
 def test_no_gps_input_is_relative_whatever_the_checks_say():
-    result = eligibility.assess(georeferenced=False, checkpoints=GOOD_CHECKS, checkpoint_problem=False,
+    result = eligibility.assess(georeferenced=False, checkpoints=GOOD_CHECKS, checkpoint_problem=False, checkpoint_points=SPREAD,
                                 heights={"status": "ok"}, gps={"count": 30, "beyondThresholdCount": 0},
                                 coverage={"fractionOfBounds": 1.0})
     assert result["overall"] == eligibility.RELATIVE
@@ -87,7 +88,7 @@ def test_no_gps_input_is_relative_whatever_the_checks_say():
 
 
 def test_low_overlap_keeps_volumes_unverified_and_says_why():
-    result = eligibility.assess(georeferenced=True, checkpoints=GOOD_CHECKS, checkpoint_problem=False,
+    result = eligibility.assess(georeferenced=True, checkpoints=GOOD_CHECKS, checkpoint_problem=False, checkpoint_points=SPREAD,
                                 heights={"status": "ok"}, gps=None, coverage={"fractionOfBounds": 0.2})
     assert result["measurements"]["volume"] == eligibility.UNVERIFIED
     assert result["measurements"]["distance"] == eligibility.VALIDATED
