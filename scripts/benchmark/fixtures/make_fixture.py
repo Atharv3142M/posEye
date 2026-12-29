@@ -51,6 +51,11 @@ def sha256(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
+def _write(path: Path, text: str) -> None:
+    """Write LF bytes on every platform. Text mode would write CRLF on Windows and change the hashes."""
+    path.write_bytes(text.encode("utf-8"))
+
+
 def build(truth_path: Path, out: Path) -> None:
     truth = json.loads(truth_path.read_text(encoding="utf-8"))
     out.mkdir(parents=True, exist_ok=True)
@@ -66,8 +71,8 @@ def build(truth_path: Path, out: Path) -> None:
     for name, offs in (("good", zeros), ("bent", bent)):
         d = out / "runs" / name
         d.mkdir(parents=True, exist_ok=True)
-        (d / "shots.geojson").write_text(json.dumps(shots(truth, offs), indent=1) + "\n", encoding="utf-8")
-        (d / "telemetry.srt").write_text(srt, encoding="utf-8")
+        _write(d / "shots.geojson", json.dumps(shots(truth, offs), indent=1) + "\n")
+        _write(d / "telemetry.srt", srt)
     manifest = {
         "schema": "poseye.height-benchmark-manifest", "schemaVersion": 1,
         "dataset": {"name": "synthetic-small (rendered flat terrain, exact GPS)",
@@ -80,11 +85,11 @@ def build(truth_path: Path, out: Path) -> None:
              "options": [], "family": "synthetic", "claimedLabel": "BAD"},
         ],
     }
-    (out / "manifest.json").write_text(json.dumps(manifest, indent=1) + "\n", encoding="utf-8")
+    _write(out / "manifest.json", json.dumps(manifest, indent=1) + "\n")
     files = sorted(p.relative_to(out).as_posix() for p in out.rglob("*") if p.is_file() and p.name != "fixture.json")
-    (out / "fixture.json").write_text(json.dumps({
+    _write(out / "fixture.json", json.dumps({
         "schema": "poseye.benchmark-fixture", "schemaVersion": VERSION, "name": "synthetic-small",
-        "files": {f: sha256(out / f) for f in files}}, indent=1) + "\n", encoding="utf-8")
+        "files": {f: sha256(out / f) for f in files}}, indent=1) + "\n")
 
 
 if __name__ == "__main__":
