@@ -5,7 +5,7 @@ import pytest
 
 from pipeline import capture_check
 
-GOOD_VIDEO = {"durationS": 120.0}
+GOOD_VIDEO = {"durationS": 120.0, "width": 3840, "height": 2160, "codec": "hevc"}
 GOOD_TELEMETRY = {"positions": 500, "longestGapS": 0.5}
 SHARP = [300.0] * 20
 MOVING = [0.1] * 20
@@ -107,3 +107,16 @@ def test_few_repeats_are_ok_and_missing_measures_are_unknown():
 def test_a_flat_picture_is_warned_with_its_spread():
     assert _status(_assess(texture=[5.0] * 20), "texture") == "warn"
     assert _status(_assess(texture=[40.0] * 20), "texture") == "ok"
+
+
+def test_the_format_is_reported_with_size_and_codec():
+    result = _assess()
+    assert _status(result, "format") == "ok"
+    detail = next(c["detail"] for c in result["checks"] if c["id"] == "format")
+    assert "3840 x 2160" in detail and "hevc" in detail
+
+
+def test_a_missing_codec_is_unknown_not_a_warning():
+    result = _assess(video={**GOOD_VIDEO, "codec": None})
+    assert _status(result, "format") == "unknown"
+    assert result["warnings"] == 0

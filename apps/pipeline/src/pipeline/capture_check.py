@@ -39,6 +39,16 @@ def assess(*, video: dict[str, Any], timing: dict[str, Any] | None, telemetry: d
     elif duration is not None:
         checks.append(_check("length", "Flight length", "ok", f"The video lasts {duration:.0f} s."))
 
+    width, height, codec = video.get("width"), video.get("height"), video.get("codec")
+    if width and height:
+        size = f"{width} x {height} pixels"
+        if codec:
+            checks.append(_check("format", "Video format", "ok", f"{size}, codec {codec}."))
+        else:
+            checks.append(_check("format", "Video format", "unknown", f"{size}. The codec could not be read."))
+    else:
+        checks.append(_check("format", "Video format", "unknown", "The picture size could not be read."))
+
     if timing and timing.get("variableFrameRate"):
         checks.append(_check("frame-rate", "Variable frame rate", "warn",
                              "The frames are not at a steady rate, so times are interpolated.",
