@@ -83,3 +83,24 @@ Preparation takes as long as before (table above). Opening a folder of four or f
 | Mavic Air 2, Air 2S and Mavic Pro telemetry with video | One flight of each with its SRT. Only the telemetry files were tested |
 | Accuracy | More flights with surveyed points kept out of the control file, at Balanced |
 | Beta | 1.0.0 released, then the owner's go-ahead |
+
+## Packaged run on a Windows PC with Docker (open)
+
+Not run yet. It needs a Windows 11 PC with Docker Desktop. Only the owner's PC may be used. Steps:
+
+1. Install the 1.1.0-beta.1 installer from its release page and check its SHA-256 against `SHA256SUMS.txt`. Start Docker Desktop and wait until it reports running.
+2. Start posEye. Wait for **Engine ready**. Create project A from a 20 s clip with its SRT, at Fast.
+3. When A reaches the reconstruction stage (about 40%), end the app from Task Manager (not the window), with its engine task running.
+4. Reopen posEye. Find A in the list and press **Resume**. Create project B from the same clip at Fast, and while A is still running, press **Start** on B.
+5. Let both finish.
+
+**Pass when all of these hold:**
+- After step 4, A resumes at the engine stage (its record shows `from: engine`), with no second upload. The engine task list in Docker's NodeODM shows one task for A, not two.
+- A ends ready with every frame placed, and its record lists the resume.
+- B waits in the queue (status `queued`) while A runs. B sends its own engine task only after A ends.
+- B ends ready with its record and a model.
+- No error is shown in the app, and the app log has no traceback.
+
+Record the Windows, Docker Desktop and NodeODM versions, the installer SHA-256 and the result of each step in `Docs/RELEASE_PLAN_1.0.md` or issue 13.
+
+A failure in step 4 is a bug: keep the project folder and the app log, and do not run the steps again until it is fixed.
