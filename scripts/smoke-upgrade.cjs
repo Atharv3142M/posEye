@@ -1,7 +1,7 @@
 // Upgrade check on a Windows runner, with a project that a released version made with its own engine run.
 // 1. Installs the previous stable installer, writes a settings file, and runs it with a stand-in engine (smoke-resume.cjs)
 //    to make a real project: a georeferenced model, orthophoto and heights made by that version's own pipeline.
-// 2. Closes it, uninstalls it, installs this build over the same folder, and checks that the project files are unchanged.
+// 2. Runs this build's installer over the installed previous version, as an upgrading user would, and checks the project files are unchanged.
 // 3. Starts this build and checks, through its API, that the project is still listed as finished with the same results,
 //    and that the settings file is unchanged. Then closes it, uninstalls it, and checks that the project data survived.
 // The engine is a stand-in, so the outputs come from the stand-in's files, not from a real reconstruction.
@@ -146,19 +146,17 @@ async function makeProject() {
     const before = hashTree(jobFolder);
     console.log("previous version made a project:", JSON.stringify(expected), Object.keys(before).length, "files");
 
-    // 2. Uninstall the previous version. Project data and settings must stay.
-    run(findUninstaller(), ["/S", `_?=${dir}`]);
-    assert.ok(!fs.existsSync(exe), "previous version removed");
-    assert.deepEqual(hashTree(jobFolder), before, "project data after uninstalling the previous version");
-    assert.deepEqual(fs.readFileSync(prefsFile), Buffer.from(JSON.stringify(PREFS)), "settings after uninstalling the previous version");
-
-    // 3. Install the candidate over the same folder. Files must be unchanged before it starts.
+    // 2. Run the candidate installer over the installed previous version, as a user upgrading would. The installer
+    //    itself replaces the old version. Project data and settings must be unchanged after it.
+    assert.deepEqual(hashTree(jobFolder), before, "project data before the upgrade");
+    assert.deepEqual(fs.readFileSync(prefsFile), Buffer.from(JSON.stringify(PREFS)), "settings before the upgrade");
     run(candidate, ["/S", `/D=${dir}`]);
     assert.ok(fs.existsSync(exe), "candidate installed");
     for (const f of ["resources/ffmpeg.exe", "resources/posEye.Orchestrator.exe", "resources/THIRD_PARTY_NOTICES.md"]) {
       assert.ok(fs.existsSync(path.join(dir, f)), `candidate has ${f}`);
     }
-    assert.deepEqual(hashTree(jobFolder), before, "project data after installing the candidate");
+    assert.deepEqual(hashTree(jobFolder), before, "project data after installing the candidate over the previous version");
+    assert.deepEqual(fs.readFileSync(prefsFile), Buffer.from(JSON.stringify(PREFS)), "settings after installing the candidate");
     console.log("candidate installed over the previous version; project files unchanged");
 
     // 4. The candidate opens the project and shows the same results.
