@@ -409,6 +409,22 @@ jobs:
           Write-Host ("Differing unpacked files: " + $diff.Count)
           $diff | Select-Object -First 40 | ForEach-Object { Write-Host $_ }
 
+          # Diagnostic: where the two installers differ, byte by byte and by PE section.
+          python "$root\scripts\compare_builds.py" installer $first "release\$env:INSTALLER_NAME" (Join-Path $root "sbom\installer-diff.txt")
+          python "$root\scripts\compare_builds.py" tree $firstApp $secondApp (Join-Path $root "sbom\unpacked-tree-diff.txt")
+          $p1 = Join-Path $env:RUNNER_TEMP "nsis-first"; $p2 = Join-Path $env:RUNNER_TEMP "nsis-second"
+          & 7z x -y "-o$p1" $first | Out-Null
+          & 7z x -y "-o$p2" "release\$env:INSTALLER_NAME" | Out-Null
+          python "$root\scripts\compare_builds.py" tree $p1 $p2 (Join-Path $root "sbom\nsis-payload-diff.txt")
+          foreach ($inner in @("app-64.7z")) {
+            if ((Test-Path (Join-Path $p1 $inner)) -and (Test-Path (Join-Path $p2 $inner))) {
+              $q1 = Join-Path $env:RUNNER_TEMP "app-first"; $q2 = Join-Path $env:RUNNER_TEMP "app-second"
+              & 7z x -y "-o$q1" (Join-Path $p1 $inner) | Out-Null
+              & 7z x -y "-o$q2" (Join-Path $p2 $inner) | Out-Null
+              python "$root\scripts\compare_builds.py" tree $q1 $q2 (Join-Path $root "sbom\app-archive-diff.txt")
+            }
+          }
+
       - name: Log FFmpeg source availability (report only)
         # Records whether the official FFmpeg 9.1 archive and its signature can be fetched from CI,
         # and the archive's SHA-256. Nothing is pinned or verified here: the release key fingerprint
@@ -500,6 +516,10 @@ jobs:
             sbom/ffmpeg-buildconf.txt
             sbom/repeat-build.txt
             sbom/repeat-build-diff.txt
+            sbom/installer-diff.txt
+            sbom/unpacked-tree-diff.txt
+            sbom/nsis-payload-diff.txt
+            sbom/app-archive-diff.txt
             sbom/ffmpeg-source-probe.txt
             apps/desktop/release/posEye-ffmpeg-9.1-sources.tar
             apps/desktop/release/posEye-ffmpeg-9.1-sources.tar.sha256
