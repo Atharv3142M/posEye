@@ -25,6 +25,24 @@ class VideoInfo:
     codec: str | None = None
 
 
+# Codecs the bundled FFmpeg cannot decode, with the message the app shows for them.
+UNSUPPORTED_CODEC_MESSAGES = {
+    "av1": (
+        "This video is AV1, which posEye cannot read yet. "
+        "Convert it to H.264 or HEVC, for example with HandBrake, and try again."
+    ),
+}
+
+
+def unsupported_video_codec(text: str) -> str | None:
+    """Return the key of an unsupported video codec in the ffmpeg -i output, if any."""
+    for m in re.finditer(r"Stream #\d+:\d+[^:\n]*:\s*Video:\s*([A-Za-z0-9_]+)", text):
+        codec = m.group(1).lower()
+        if codec in UNSUPPORTED_CODEC_MESSAGES:
+            return codec
+    return None
+
+
 def ffmpeg_version(ffmpeg: str | None = None) -> str:
     try:
         bin_path = ffmpeg or resolve_ffmpeg()
@@ -78,7 +96,14 @@ def probe_video(path: str | Path) -> VideoInfo:
     codec = codec_m.group(1).lower() if codec_m else None
 
     if duration is None and width is None:
-        raise VideoUnreadable(text.strip()[:400] or f"Unreadable video: {video}")
+        detail = text.strip()[:400]
+        message = (
+            "This video could not be read. It may be damaged or in a format posEye doesn't support."
+        )
+        raise VideoUnreadable(f"{message}\n\nFFmpeg said:\n{detail}" if detail else message)
+    unsupported = unsupported_video_codec(text)
+    if unsupported:
+        raise VideoUnreadable(UNSUPPORTED_CODEC_MESSAGES[unsupported])
     return VideoInfo(video, duration, width, height, fps, video.stat().st_size, creation_time, rotation, codec)
 
 
