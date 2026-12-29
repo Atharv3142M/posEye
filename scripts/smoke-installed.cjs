@@ -37,11 +37,22 @@ async function evaluate(url, expression) {
   return result.result.value;
 }
 
+// Saves a PNG of the app window through the DevTools protocol.
+async function capture(url, file) {
+  const ws = new WebSocket(url);
+  await new Promise((ok, fail) => { ws.onopen = ok; ws.onerror = () => fail(new Error("no DevTools connection")); });
+  const reply = new Promise((ok) => { ws.onmessage = (m) => ok(JSON.parse(m.data)); });
+  ws.send(JSON.stringify({ id: 2, method: "Page.captureScreenshot", params: { format: "png" } }));
+  const { result } = await reply;
+  ws.close();
+  fs.writeFileSync(file, Buffer.from(result.data, "base64"));
+}
+
 async function launch() {
   const app = spawn(exe, [`--remote-debugging-port=${PORT}`], { stdio: "inherit" });
   const page = await until("app window", 60000, async () =>
     (await (await fetch(`http://127.0.0.1:${PORT}/json`)).json()).find((p) => p.type === "page" && p.url.startsWith("poseye://app/")));
-  return { app, evaluate: (expression) => evaluate(page.webSocketDebuggerUrl, expression) };
+  return { app, evaluate: (expression) => evaluate(page.webSocketDebuggerUrl, expression), capture: (file) => capture(page.webSocketDebuggerUrl, file) };
 }
 
 (async () => {
@@ -88,14 +99,16 @@ async function launch() {
   console.log("closed, no process left");
 
   await checkResume({
-    ffmpeg: path.join(dir, "resources", "ffmpeg.exe"), folder: path.join(process.env.TEMP, "poseye-smoke-input"), until,
+    // The test clip is made by the full test-generator build when CI sets it; the app itself runs the packaged ffmpeg.
+    ffmpeg: process.env.POSEYE_TEST_FFMPEG || path.join(dir, "resources", "ffmpeg.exe"), folder: path.join(process.env.TEMP, "poseye-smoke-input"), until,
+    shotPath: path.join(process.env.RUNNER_TEMP || process.env.TEMP, "poseye-viewer-3d.png"),
     launch: async () => {
-      const { app, evaluate } = await launch();
+      const { app, evaluate, capture } = await launch();
       const kill = async () => {
         spawnSync("taskkill", ["/F", "/T", "/PID", String(app.pid)]);
         await until("all posEye processes gone", 20000, () => running().length === 0);
       };
-      return { evaluate, kill };
+      return { evaluate, kill, capture };
     },
   });
 

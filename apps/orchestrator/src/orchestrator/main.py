@@ -27,7 +27,7 @@ from datetime import datetime, timezone
 
 from pathlib import Path
 
-from typing import Any, Literal
+from typing import Literal
 
 
 
@@ -1416,7 +1416,7 @@ def job_asset(job_id: str, asset: str) -> Response:
         return JSONResponse(_manifest(job))
 
     if asset.startswith("record") and asset.endswith(".zip"):
-        from orchestrator.bundle import CATEGORIES, write_bundle
+        from orchestrator.bundle import CATEGORIES, clear_old_records, new_record_path, write_bundle
 
         kept_part = asset[len("record"):-len(".zip")]
         keep = set()
@@ -1428,11 +1428,14 @@ def job_asset(job_id: str, asset: str) -> Response:
             raise HTTPException(409, "The record can be shared when the project is finished.")
         if not (job.work_dir / "project_manifest.json").is_file():
             raise HTTPException(404, "This project has no record to share.")
-        out = job.work_dir / "shared" / "posEye-project-record.zip"
+        shared = job.work_dir / "shared"
+        # Each export gets its own file, so a download still reading an earlier one is never replaced.
+        out = new_record_path(shared)
         try:
             write_bundle(job.work_dir, out, set(CATEGORIES) - keep)
         except OSError as exc:
             raise HTTPException(500, f"The record could not be written: {exc.strerror}") from exc
+        clear_old_records(shared, keep=out)
         return FileResponse(out, media_type="application/zip", filename=f"{job.name}_record.zip")
 
     if asset in annotations.EXPORTS:

@@ -1,20 +1,19 @@
 """Sampling a real (generated) video: a sharp moving picture and a blank one give different numbers."""
 from __future__ import annotations
 
-import shutil
 import subprocess
 from pathlib import Path
 
 import pytest
 
 from pipeline import capture_sample
-from pipeline.ffmpeg import resolve_ffmpeg
+from pipeline.ffmpeg import generator_ffmpeg, ffmpeg_for_tests, resolve_ffmpeg
 
-pytestmark = pytest.mark.skipif(shutil.which("ffmpeg") is None, reason="needs ffmpeg")
+pytestmark = pytest.mark.skipif(ffmpeg_for_tests() is None, reason="needs ffmpeg (FFMPEG_PATH or PATH)")
 
 
 def _video(path: Path, source: str) -> Path:
-    subprocess.run([resolve_ffmpeg(), "-v", "error", "-y", "-f", "lavfi", "-i", source, "-t", "6", "-r", "10",
+    subprocess.run([generator_ffmpeg(), "-v", "error", "-y", "-f", "lavfi", "-i", source, "-t", "6", "-r", "10",
                     "-pix_fmt", "yuv420p", str(path)], check=True, timeout=120)
     return path
 
@@ -51,7 +50,7 @@ def test_a_textured_pan_moves_by_the_distance_it_travels(tmp_path):
     texture = tmp_path / "texture.png"
     cv2.imwrite(str(texture), cv2.cvtColor(canvas, cv2.COLOR_GRAY2BGR))
     video = tmp_path / "pan.mp4"
-    subprocess.run([resolve_ffmpeg(), "-v", "error", "-y", "-loop", "1", "-i", str(texture), "-t", "6",
+    subprocess.run([generator_ffmpeg(), "-v", "error", "-y", "-loop", "1", "-i", str(texture), "-t", "6",
                     "-vf", "crop=640:480:x='min(120*t\\,1200)':y=0,format=yuv420p", "-r", "10", str(video)], check=True, timeout=120)
     movement = [m for m in capture_sample.sample_flight(video, 6.0, count=4)["movement"] if m is not None]
     assert movement and all(0.07 < m < 0.11 for m in movement)
