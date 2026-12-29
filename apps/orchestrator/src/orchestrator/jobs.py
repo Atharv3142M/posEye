@@ -1026,7 +1026,7 @@ class JobStore:
             inputs["video"].update(record.get("video", {}))
             if inputs["telemetry"]:
                 inputs["telemetry"].update(record.get("telemetry", {}))
-            self._record(job, inputs=inputs, frames=frames_section(record["samples"]) if "samples" in record else None, software={
+            self._record(job, inputs=inputs, frames=frames_section(record["samples"], record.get("filter")) if "samples" in record else None, software={
                 **self._software(), "ffmpeg": record.get("ffmpeg")})
 
         if job.canceled:
