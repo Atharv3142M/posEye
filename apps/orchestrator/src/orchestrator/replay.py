@@ -21,12 +21,13 @@ from rasterio.warp import transform as reproject
 from orchestrator.geomap import GEOGRAPHIC, MapUnavailable, _solved_cameras, _telemetry, project_grid
 
 MAX_OFFSET_S = 1.5  # the same tolerance the extraction uses to match a frame to a telemetry sample
-FRAME_NAME = re.compile(r"image_\d{6}\.jpg")  # the names extraction gives kept frames; nothing else is served
+FRAME_NAME = re.compile(r"(image|forced)_\d{6}\.jpg")  # kept frames, and frames a person put back; nothing else is served
 REASONS = {
     "kept": "Kept: sharp enough, and the picture had moved on from the last kept frame.",
     "blurred": "Dropped: too blurry.",
     "little-movement": "Dropped: the picture had barely moved since the last kept frame.",
     "unreadable": "Dropped: the frame could not be read.",
+    "left-out": "Left out by you: the filter kept it, but it is not used in the run.",
 }
 
 
@@ -60,6 +61,10 @@ def describe_replay(work_dir: Path, manifest: dict[str, Any] | None, *, srt_path
     samples = ((manifest or {}).get("frames") or {}).get("samples") or []
     if not samples:
         raise ReplayUnavailable("This project has no record of which frames were kept, so it cannot be replayed.")
+    # What the outputs were made from: the overrides at the last run, not ones set since and not yet processed.
+    applied = {(o.get("index"), o.get("action")): o for o in (manifest or {}).get("overridesAtRun") or []}
+    excluded = {i: o for (i, a), o in applied.items() if a == "exclude"}
+    included = {i: o for (i, a), o in applied.items() if a == "include"}
 
     crs = cameras = index = None
     notice = None
@@ -81,13 +86,24 @@ def describe_replay(work_dir: Path, manifest: dict[str, Any] | None, *, srt_path
     rows = []
     for sample in samples:
         t = sample.get("timeS")
+        frame_index = sample.get("index")
         outcome = sample.get("outcome")
         name = sample.get("file") if outcome == "kept" else None
+        reason = REASONS.get(outcome, "Dropped.")
+        override = None
+        if outcome == "kept" and frame_index in excluded:
+            outcome, name, override = "left-out", None, "exclude"
+            reason = f"{REASONS['left-out']} {excluded[frame_index].get('reason') or ''}".strip()
+        elif outcome != "kept" and frame_index in included:
+            outcome, override = "kept", "include"
+            name = f"forced_{int(frame_index):06d}.jpg"
+            reason = f"Put back by you from the video: {included[frame_index].get('reason') or ''}".strip()
         row: dict[str, Any] = {
-            "index": sample.get("index"),
+            "index": frame_index,
             "timeS": round(float(t), 4) if isinstance(t, (int, float)) and math.isfinite(t) else None,
             "outcome": outcome,
-            "reason": REASONS.get(outcome, "Dropped."),
+            "override": override,
+            "reason": reason,
             "sharpness": sample.get("sharpness"),
             "movement": sample.get("movement"),
             "name": name if name and FRAME_NAME.fullmatch(name) else None,
