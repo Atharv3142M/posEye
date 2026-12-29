@@ -21,13 +21,16 @@ import httpx
 from pipeline.errors import ExtractCanceledError, ExtractError, PipelineError
 from pipeline.extract import ExtractConfig, extract_frames
 from pipeline.filters import FILTER_VERSION
-from pipeline.srt import PARSER_VERSION
+from pipeline.srt import PARSER_VERSION, parse_srt
+from pipeline.ffmpeg import resolve_ffmpeg
 
 from orchestrator import checkpoints
 from orchestrator.accuracy import GCP_GEOJSON_PATH, TimestampProvenance, parse_odm_accuracy
 from orchestrator.convert import ConvertError, convert_textured_model, extract_all_zip, validate_glb
 from orchestrator.gcp import CHECK_FILE_NAME, GCP_FILE_NAME, MANIFEST_NAME, MAX_GCP_BYTES, GcpValidation, read_manifest, validate_gcp_file, verify_frames, write_frame_manifest
 from orchestrator.geomap import TELEMETRY_FILE, flight_position
+from orchestrator.overrides import overrides
+from orchestrator.overrides_apply import apply_overrides
 from orchestrator.manifest import (
     MANIFEST_FILE,
     SCHEMA,
@@ -39,7 +42,8 @@ from orchestrator.manifest import (
     without_folders,
     write_project_manifest,
 )
-from orchestrator.nodeodm import NodeODMClient, NodeODMError, TaskLost, nodeodm_url
+from orchestrator.engine import ProcessingEngine, engine_for_url
+from orchestrator.nodeodm import NodeODMError, TaskLost, nodeodm_url
 from orchestrator.presets import canonical_preset, detect_preset, preset_options
 from orchestrator.system import running_engine_image
 
@@ -274,9 +278,11 @@ def _paused_job_problem(work_dir: Path) -> str | None:
 
 
 class JobStore:
-    def __init__(self, root: Path, app_version: str | None = None):
+    def __init__(self, root: Path, app_version: str | None = None, *, readonly: bool = False):
         self.root = root
         self.app_version = app_version
+        # A read-only store only reports what is on disk: it never reconciles, persists, or retries engine cancels.
+        self.readonly = readonly
         self._manifest_lock = threading.Lock()
         self.root.mkdir(parents=True, exist_ok=True)
         self.jobs: dict[str, Job] = {}
@@ -291,7 +297,8 @@ class JobStore:
         self._cancel_lock = threading.Lock()  # guards the pending file only; never held across a network call
         self._cancel_retry_running = False
         self._load_existing()
-        self._start_cancel_retry()
+        if not readonly:
+            self._start_cancel_retry()
 
     def _load_existing(self) -> None:
         for meta in self.root.glob("*/job.json"):
@@ -317,7 +324,7 @@ class JobStore:
 
             paused_problem = None
             # Startup recovery: reconcile abandoned or interrupted jobs
-            if raw_stage not in TERMINAL_STAGES:
+            if raw_stage not in TERMINAL_STAGES and not self.readonly:
                 paused_problem = _paused_job_problem(meta.parent) if raw_stage == "awaiting_gcp" and not valid_model else None
                 # With a checkpoint, the model may be a leftover of an earlier attempt or lack its georeferencing record.
                 if valid_model and not data.get("checkpoint"):
@@ -588,7 +595,7 @@ class JobStore:
 
         if job.nodeodm_uuid:
             try:
-                NodeODMClient(job.nodeodm_url).cancel_task(job.nodeodm_uuid)
+                engine_for_url(job.nodeodm_url).cancel(job.nodeodm_uuid)
             except Exception as exc:
                 logger.debug("Failed to cancel NodeODM task %s: %s", job.nodeodm_uuid, exc)
 
@@ -649,16 +656,16 @@ class JobStore:
         Any failure answers False and is logged: an unexpected reply must not kill the retry thread.
         """
         try:
-            client = NodeODMClient(url, timeout=5.0)
+            client = engine_for_url(url, timeout=5.0)
             try:
-                info = client.task_info(uuid_task)
+                info = client.status(uuid_task)
             except TaskLost:
                 return True  # the engine no longer knows the task
             except httpx.HTTPError:
                 return False
             if info.completed or info.failed or info.canceled:
                 return True
-            return client.cancel_task(uuid_task)
+            return client.cancel(uuid_task)
         except Exception as exc:
             logger.warning("Engine cancel of task %s is still pending: %s", uuid_task, exc)
             return False
@@ -927,7 +934,7 @@ class JobStore:
 
         if job.nodeodm_uuid and job.checkpoint.get("engineOptions") == self._engine_options(job):
             try:
-                info = NodeODMClient(job.nodeodm_url).task_info(job.nodeodm_uuid)
+                info = engine_for_url(job.nodeodm_url).status(job.nodeodm_uuid)
                 usable = not (info.failed or info.canceled)
             except httpx.TransportError as exc:
                 if job.nodeodm_url == nodeodm_url():  # The work may still be there, so do not replace it.
@@ -1026,9 +1033,19 @@ class JobStore:
             self._finish_cancel(job, _start, "Extraction canceled")
             return
 
+        saved = read_project_manifest(job.work_dir / MANIFEST_FILE) or {}
+        # A repeat starts with the overrides of the project it repeats, until its own manifest says otherwise.
+        active = overrides(saved) if "overrides" in saved else [dict(o) for o in job.reproduces.get("overrides") or []]
+        applied = None
+        if active:
+            applied = apply_overrides(
+                frames_dir=extract_dir / "frames", samples=record.get("samples", []), active=active, video=job.video_path,
+                telemetry=parse_srt(job.srt_path) if job.srt_path else [], ffmpeg=resolve_ffmpeg(),
+                min_frames=self._extract_config(job).min_retained_frames)
+        self._record(job, overrides=active, overridesAtRun=active, engineFrames=applied)
         job.frames_dir = extract_dir / "frames"
-        job.geotagged = result.geotagged
-        job.frame_count = len(result.frames)
+        job.geotagged = result.geotagged + ((applied["geotaggedAdded"] - applied["geotaggedRemoved"]) if applied else 0)
+        job.frame_count = applied["frames"] if applied else len(result.frames)
         job.extract_stats = result.as_dict()
         if not job.capture_start and result.capture_start:
             job.capture_start = result.capture_start
@@ -1160,11 +1177,11 @@ class JobStore:
         for old in self.list():
             if old.stage not in TERMINAL_STAGES - {"ready"} or not old.nodeodm_uuid:
                 continue
-            client = NodeODMClient(old.nodeodm_url)
+            client = engine_for_url(old.nodeodm_url)
             try:
-                if client.task_info(old.nodeodm_uuid).completed:
+                if client.status(old.nodeodm_uuid).completed:
                     continue
-                client.cancel_task(old.nodeodm_uuid)
+                client.cancel(old.nodeodm_uuid)
             except httpx.TransportError:
                 return  # The upload that follows reports an engine that does not answer.
             except (TaskLost, httpx.HTTPError):
@@ -1179,10 +1196,10 @@ class JobStore:
         self._emit(job, "uploading", 36.0, f"Uploading {job.frame_count} frames to NodeODM")
 
         job.nodeodm_url = nodeodm_url()
-        client = NodeODMClient(job.nodeodm_url)
+        client = engine_for_url(job.nodeodm_url)
         self._stop_orphaned_tasks()
         options = self._engine_options(job)
-        uuid_task = client.create_task(
+        uuid_task = client.submit(
             frames_dir,
             options,
             extra_files=extra_files,
@@ -1194,7 +1211,7 @@ class JobStore:
         self._record_engine(job, client, options)
 
         if job.canceled:
-            client.cancel_task(uuid_task)
+            client.cancel(uuid_task)
             self._finish_cancel(job, _start, "Task canceled during upload")
             return
 
@@ -1202,7 +1219,7 @@ class JobStore:
         self._await_engine(job, _start)
 
     def _await_engine(self, job: Job, _start: float) -> None:
-        client, uuid_task = NodeODMClient(job.nodeodm_url), job.nodeodm_uuid
+        client, uuid_task = engine_for_url(job.nodeodm_url), job.nodeodm_uuid
         try:
             task_info = client.wait(
                 uuid_task,
@@ -1222,12 +1239,12 @@ class JobStore:
                 pass
 
         if job.canceled:
-            client.cancel_task(uuid_task)
+            client.cancel(uuid_task)
             self._finish_cancel(job, _start, "Task canceled during reconstruction")
             return
 
         self._emit(job, "postprocessing", 86.0, "Downloading reconstruction assets from NodeODM")
-        archive = client.download_asset(uuid_task, "all.zip", job.work_dir / "all.zip")
+        archive = client.fetch_output(uuid_task, "all.zip", job.work_dir / "all.zip")
         if job.checkpoint:
             job.checkpoint["archive"] = fingerprint(archive, lambda: job.canceled)
             self.persist(job)
@@ -1323,14 +1340,14 @@ class JobStore:
         job.completed_at = datetime.now(timezone.utc).isoformat()
         self._emit(job, "ready", 100.0, "Model ready")
 
-    def _record_engine(self, job: Job, client: NodeODMClient, options: list[dict[str, str]]) -> None:
+    def _record_engine(self, job: Job, client: ProcessingEngine, options: list[dict[str, str]]) -> None:
         """What the engine says it is and which options it kept; both stay empty if it does not say."""
         try:
-            info = client.info()
+            info = client.health()
         except Exception:
             info = {}
         try:
-            accepted = client.task_info(job.nodeodm_uuid).raw.get("options")
+            accepted = client.status(job.nodeodm_uuid).raw.get("options")
         except Exception:
             accepted = None
         self._record(job, engine={

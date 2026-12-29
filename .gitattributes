@@ -1,1 +1,2 @@
 scripts/benchmark/fixtures/synthetic-small/** -text
+release-bundles/** -text

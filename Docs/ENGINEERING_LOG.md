@@ -396,3 +396,102 @@ Checked in the real app (Electron, 1280 px, fixture projects). Records are in `/
 - **Shared colour range:** `utils/height-range.ts` returns one range for both surfaces by default, or each project's own range when the option is off. Compare's Compare-page wiring follows once PR #78 is on main, because both change the same file.
 - **Checks:** `tsc --noEmit` exit 0, `vite build` exit 0, `node --test tests/shared_ranges.test.cjs` 4 of 4 pass.
 - **Viewer and Compare screens:** they have no sidebar, so the indicator is not shown there. Adding it to their header is the next step.
+
+---
+
+## 2026-12-28, section 8 step 1: engine adapter contract (no behaviour change)
+
+- **Base:** main at 0037352. Baseline `pytest apps/pipeline apps/orchestrator` for the orchestrator: 516 passed, 1 skipped before this change (Python 3.13, Linux, no GPU).
+- **Change:** `apps/orchestrator/src/orchestrator/engine.py` names the operations posEye needs from a processing engine (capabilities, health, submit, status, output lines, wait, cancel, fetch output) as `ProcessingEngine`. `NodeODMEngine` implements it by delegating each call to the existing `NodeODMClient`, so requests and errors are unchanged.
+- **Not changed yet:** `jobs.py`, `system.py` and `main.py` still construct `NodeODMClient` directly. Their tests patch `jobs_mod.NodeODMClient`, so switching them to the adapter is a separate step that changes those patch targets.
+- **Tests:** `tests/test_engine_contract.py` runs the same contract checks against `NodeODMEngine` (mocked NodeODM HTTP, including an unknown task answered with HTTP 200 and an error body) and against an in-memory fake engine. 24 passed.
+- **Not verified:** a real NodeODM container run through the adapter. The mock covers the routes used; the real engine was not started in this step.
+- **Next:** the command line (`dt-nodeodm`, currently a single-folder upload helper), then scaling.
+
+## 2026-12-28, section 8 step 2: command line (`posEye-cli`)
+
+- **Change:** `apps/orchestrator/src/orchestrator/cli.py` with `run` and `status` subcommands. It uses `JobStore` directly, the same pipeline as the API and the app. Exit codes and JSON status are in `Docs/COMMAND_LINE.md`. The CLI reads the version from package metadata instead of importing `orchestrator.main`, because importing main creates the app's job store as a side effect.
+- **Preflight:** same disk (5 GB) and memory (2 GB) thresholds as the app. A test checks they match `orchestrator.main`.
+- **Tests:** `tests/test_cli.py` (7). Argument errors, not-found, refusal, preflight match, and two end-to-end runs with real ffmpeg and a stubbed engine: one reaches `ready` with JSON that `status` agrees with; one engine failure exits 1 with `stage: error`.
+- **Checks:** `pytest apps/orchestrator` 547 passed, 1 skipped. `posEye-cli --help` and a missing-video run exit 2.
+- **Known risk:** a JobStore marks unfinished projects in its folder as interrupted on start. The CLI's help and `Docs/COMMAND_LINE.md` warn against sharing the app's folder. No lock prevents it yet.
+- **Not verified:** a real NodeODM run from the CLI; packaged Windows build of the CLI.
+
+## 2026-12-28, section 8 step 3: one writer per projects folder, adapter in the app, real-engine CLI check
+
+- **Lock:** `orchestrator/projects_lock.py` takes an OS-held exclusive lock (`fcntl.flock` on POSIX, `msvcrt.locking` on Windows) on `<projects>/.posEye.lock`. The holder record (name, pid, start time) sits beyond byte 0 and is only for the message. A crashed holder releases it; tested by killing a child that holds the lock. The app takes it before its job store reconciles the folder; `run` takes it too. A second holder gets a message naming the first.
+- **Read-only status:** `JobStore(readonly=True)` never reconciles, persists or retries cancels. Tested: a project at `reconstructing` stays so and `job.json` is byte-identical; a writable store does mark it `interrupted`, which is why writers must lock. `status` reports `folderInUse` without writing the holder record.
+- **Adapter in the app:** `jobs.py` calls `engine_for_url(...)` and the `ProcessingEngine` methods; no `NodeODMClient` left in it. `system.py` still uses the client for the health probe. Test fakes renamed to the contract's method names and their patch target is now `engine_for_url`. Test assertions unchanged; one fake attribute that clashed with the `status` method was renamed to `task_state`. Suite: 555 passed, 1 skipped.
+- **Real engine, this container:** dockerd started; `opendronemap/nodeodm:3.6.2` (digest `sha256:fcd99eb23d8db194a7d1dc95f029f518283b3d6be32dd64422395f4e7af56720`), 4 cores, 15 GB. Input: a 40 s synthetic 1280x720 clip (ffmpeg `mandelbrot`, not real footage; no GPS, so relative mode). Results:
+  - `run --preset low --json`: exit 0, stage ready, 25 frames, model written. Project `e121d96ba52d`.
+  - Ctrl+C at `reconstructing 0%` (4 s in): exit 1, stage `cancelled`, `errorCode` `CANCELLED`. The engine task reached code 50 (cancelled).
+  - Exit codes: 4 (status, not found), 2 (missing video), 5 (folder held; message names the holder). `status` while held: exit 1 for a cancelled project, `folderInUse` true; after release, false.
+- **Not verified:** real footage with GPS; the Electron app with the lock (the app's backend only imports and starts the lock in tests); Windows lock behaviour.
+
+## 2026-12-28, section 8 step 4: scaling profile (no change made)
+
+Measured on this container (4 cores, 15 GB, no GPU), branch `claude/project-thread-elthd7-cli`.
+
+| Run | Input | Frames kept | Wall | Our stages | Engine (NodeODM 3.6.2) | Peak RSS (posEye process) |
+|---|---|---|---|---|---|---|
+| A: real engine, CLI | 40 s, 1280x720, synthetic | 25 | 57.6 s | extract 1.7 s, filter 1.2 s, geotag 0.1 s, upload 0.3 s, convert 1.9 s | reconstruct 51.5 s, post 0.1 s | 436 MB |
+| B: our pipeline, stub engine | 300 s, 1280x720, synthetic | 321 (of about 900 sampled at 3 fps) | 22.0 s | extract 10.6 s, filter 10.3 s, geotag 0.5 s | not run (stub) | 203 MB |
+
+Engine memory in run A peaked near 0.8 GiB of 15.7 GiB, with the container CPU near 100%.
+
+**Where the time goes:** reconstruction inside NodeODM is by far the largest cost. Our stages scale with clip length, at about 1 s per 30 s of video for extraction and filtering each, and our process stayed at 200 to 440 MB.
+
+**Decision: no scaling change.** The numbers do not justify one. Our stages are a few percent of a real run, and memory is far below the 2 GB preflight limit, so bounded decoding, thumbnails or an intermediate cache would add complexity without a measured gain. If a user needs it, the next measurement is a 30 to 60 minute clip on this box, to see whether extraction and filtering stay linear and whether the engine's memory grows.
+
+**Not measured:** GLB size and conversion time on large meshes (the stub makes a one-triangle mesh); the packaged Windows build; the queue with two jobs.
+
+## 2026-12-28, section 8: real Electron app with the lock, and a 4K profile
+
+**Electron (Linux, xvfb, the real app from `apps/desktop`):**
+
+| Scenario | Result |
+|---|---|
+| Normal start, clean close | Backend healthy in about 1 s; the lock is released after close. |
+| Backend SIGKILLed, then app SIGKILLed, then restart | New backend starts; health 200. |
+| App window SIGKILLed, backend orphaned, relaunch | On Linux the port reclaim does nothing (`killProcessOnPort` is Windows-only). The app shows "Port 8765 remains occupied … close the process using port 8765". On Windows the existing reclaim stops a verified posEye backend. |
+| Second app instance while the first runs | The second instance quits (single-instance lock). One backend remains; the first app is unaffected. |
+| App started while `posEye-cli run` holds the folder | The backend prints "posEye cannot start: The projects folder … is in use by posEye-cli run <pid> … Close that program and try again." The app shows it as the startup error. |
+
+Fixes from these runs: the backend's refusal line is passed to the startup error, and a restart waits up to 5 s for a previous backend that is still exiting.
+
+**4K profile, the full Path5 clip** (Zenodo 17990832, `Path5.mp4` 827 MB, 3840x2160 H.264, 30000/1001 fps, 64 s, 1919 frames; telemetry `Path5.srt`). Stand-in engine, this container (4 vCPU, 15 GB):
+
+| fps | Frames kept | Wall | Extract | Filter | Peak RSS | Project folder |
+|---|---|---|---|---|---|---|
+| 3 | 166 | 64.3 s | 43.7 s | 19.1 s | 318 MB | 287 MB |
+| 10 | 187 | 110.6 s | 51.1 s | 57.7 s | 320 MB | 323 MB |
+
+Memory stayed flat, so the frame count does not raise memory here. Disk is the concern: kept frames take about 1.7 MB each in the project folder, and the preflight only requires 5 GB free. A 30-minute 4K clip at 3 fps would keep about 4,700 frames, roughly 8 GB, before the engine's own copy. The preflight does not estimate this. **Not changed:** a fix needs a size estimate from duration and fps, which is a product decision. Recommended as the next step.
+
+**Not measured:** a real engine run on 4K (the stand-in was used); clips longer than 64 s; the packaged Windows build.
+
+## 2026-12-28, section 8: approximate disk estimate before a project runs (stacked on #120)
+
+- **Module:** `orchestrator/disk_estimate.py`. Peak bytes = sampled frames (duration × fps, all counted as kept) × (2 × frame size + 2 × output size) + 50 MB. Frame size is 0.21 MB per megapixel (4K JPEG measured at 1.73 MB, 287 MB for 166 frames). Output size is 5 MB per frame (Path5 14 s repeat run: DSM, DTM and orthophoto about 150 MB for 30 frames).
+- **Why twice:** frames exist in our folder and in the engine's task copy; outputs exist in the engine's archive and our unpacked copy. Measured: our folder has no frames after a finished run.
+- **Verdicts:** refuse under the 5 GB floor (as before); refuse when free space is under half the estimate; warn when it is under the estimate, and the run goes on; say nothing otherwise. The estimate is labelled approximate in every message.
+- **Wiring:** `posEye-cli run` (refuse exit 3, warning on stderr) and the app's project start (refuse as 507 with the message, warning in the app log). A video that cannot be probed gives neither, so nothing is guessed. The app's UI does not yet show the warning; it is only in the app log.
+- **Known over-estimate:** all sampled frames are counted as kept. Measured keep rates were 71 percent (14 s repeat run, 3 fps) to 86 percent (Path5 4K, 3 fps), and 29 percent at 10 fps.
+- **Not measured:** outputs for low and medium presets (the same 5 MB per frame is used for all presets); large-area outputs; a real engine run that fills the disk.
+- **Tests:** `tests/test_disk_estimate.py` (9): calibration sanity against the measured Path5 run, monotonic in length, fps and picture size, refusal of unknown inputs, floor, refuse and warn thresholds, a real clip probed, and the CLI exit 3.
+
+### Follow-up: the estimate on the New project screen
+
+- **Refusal now uses the low end.** The estimate gives two figures: the high end (every sampled frame kept) and the low end (29 percent of frames kept, the lowest keep rate measured). The run is refused only when free space is below the low end, so an ordinary video that fits after filtering is not refused. Free space between the low and high ends is a warning, and the run can go on. The 5 GB floor is unchanged.
+- **Endpoint:** `POST /probe/disk` (authenticated) takes `videoPath` and `fps`, and returns the low and high estimates, free space, the verdict and a plain message. It returns `estimate: null` when the video cannot be probed.
+- **Screen:** New project shows a "Disk space" section in the Before you start panel, with the estimate range, free space on the projects drive, the warning or the refusal in plain words, and says the estimate is approximate. It refreshes when the video or the frame rate changes. Start is disabled on a refusal; the backend still refuses too.
+- **Checked in the real Electron app** (Linux, Xvfb, Playwright, dev server; free space 52.8 GB):
+
+| Clip | Estimate | Result on screen |
+|---|---|---|
+| Path5 4K, 64 s, 3 fps | 0.8 to 2.6 GB | No warning; the approximate note only |
+| 4K black, 1 h, 3 fps | 41 to 142 GB | Warning: may need up to 142 GB, you can go on |
+| 4K black, 2 h, 3 fps | 83 to 284 GB | Refused in plain words: needs about 83 to 284 GB, only 52.8 GB free |
+
+  Start processing stayed disabled in all three runs because this container's Docker engine is not running ("Starting Docker" is red), so the Start path itself was not exercised here.
+- **Tests:** orchestrator suite 576 passed, 1 skipped; `test_disk_estimate.py` 16 passed. Desktop `tsc --noEmit` and `vite build` pass. `node tests/run.cjs` has one failure, the Draco test, which runs Electron as root without `--no-sandbox`; it is outside this change.

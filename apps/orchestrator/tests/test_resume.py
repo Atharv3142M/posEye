@@ -4,7 +4,6 @@ from __future__ import annotations
 import json
 import shutil
 import time
-from pathlib import Path
 
 import httpx
 import pytest
@@ -20,13 +19,13 @@ from test_gcp_workflow import _FakeNodeODM, _paused_job, env  # noqa: F401  (env
 
 class _Engine(_FakeNodeODM):
     """The GCP tests' engine double, plus a task state and a hook that runs while the engine works."""
-    status: int | Exception = 20
+    task_state: int | Exception = 20
     during = None
 
-    def task_info(self, uuid):
-        if isinstance(_Engine.status, Exception):
-            raise _Engine.status
-        return TaskInfo(uuid, _Engine.status, 0, "", {})
+    def status(self, uuid):
+        if isinstance(_Engine.task_state, Exception):
+            raise _Engine.task_state
+        return TaskInfo(uuid, _Engine.task_state, 0, "", {})
 
     def wait(self, uuid, progress=None, should_stop=None):
         hook, _Engine.during = _Engine.during, None
@@ -37,8 +36,8 @@ class _Engine(_FakeNodeODM):
 
 @pytest.fixture
 def world(env, monkeypatch):  # noqa: F811
-    _Engine.status, _Engine.during = 20, None
-    monkeypatch.setattr(jobs_mod, "NodeODMClient", _Engine)
+    _Engine.task_state, _Engine.during = 20, None
+    monkeypatch.setattr(jobs_mod, "engine_for_url", _Engine)
     env.video = env.tmp / "video.mp4"
     env.video.write_bytes(b"flight")
     return env
@@ -86,7 +85,7 @@ def test_after_a_crash_the_engine_task_is_picked_up_again(world):
 @pytest.mark.parametrize("state", [30, 50, TaskLost("unknown task")])
 def test_frames_are_sent_again_when_the_engine_lost_the_work(world, state):
     store, job = _crash_during_reconstruction(world)
-    _Engine.status = state
+    _Engine.task_state = state
     _resume(store, job)
     assert job.stage == "ready", job.error
     assert len(_Engine.calls) == 2 and world.extract.calls == 1
@@ -96,11 +95,11 @@ def test_frames_are_sent_again_when_the_engine_lost_the_work(world, state):
 
 def test_an_engine_that_does_not_answer_keeps_the_task_for_the_next_try(world):
     store, job = _crash_during_reconstruction(world)
-    _Engine.status = httpx.ConnectError("refused")
+    _Engine.task_state = httpx.ConnectError("refused")
     _resume(store, job)
     assert job.stage == "error" and "Docker" in job.error
     assert store.resume_point(job) == "engine" and len(_Engine.calls) == 1
-    _Engine.status = 40
+    _Engine.task_state = 40
     assert _resume(store, job).stage == "ready"
 
 
@@ -139,7 +138,7 @@ def test_a_damaged_archive_is_not_used(world):
     job = store.get(job.id)
     # The model file alone does not make it finished: its georeferencing may not have been recorded.
     assert (job.stage, store.resume_point(job)) == ("interrupted", "archive")
-    _Engine.status = TaskLost("gone")
+    _Engine.task_state = TaskLost("gone")
     assert _resume(store, job).stage == "ready"
     assert job.resumes[-1]["from"] == "frames" and len(_Engine.calls) == 2
 
@@ -202,7 +201,7 @@ def test_a_cancelled_project_can_continue_from_its_frames(world):
     job = store.create(world.video)
     _Engine.during = lambda: store.cancel(job)
     store.run_job(job)
-    _Engine.status = 50
+    _Engine.task_state = 50
     assert (job.stage, store.resume_point(job)) == ("cancelled", "frames")
     assert _resume(store, job).stage == "ready"
 
@@ -267,7 +266,7 @@ def test_a_project_loaded_from_disk_sends_live_events(world, monkeypatch):
 
 def test_deleting_a_stopped_project_stops_its_engine_work(world, monkeypatch):
     cancelled = []
-    monkeypatch.setattr(_Engine, "cancel_task", lambda self, uuid: cancelled.append(uuid) or True)  # the real client returns bool
+    monkeypatch.setattr(_Engine, "cancel", lambda self, uuid: cancelled.append(uuid) or True)  # the real client returns bool
     store, job = _crash_during_reconstruction(world)
     task = job.nodeodm_uuid
     store.delete(job)
@@ -286,6 +285,6 @@ def test_projects_use_the_configured_engine(world, monkeypatch):
     assert set(asked) == {"http://127.0.0.1:3001"}
     # The engine moved to another port while posEye was closed; the old address stays silent.
     monkeypatch.setenv("NODEODM_URL", "http://127.0.0.1:3002")
-    _Engine.status = httpx.ConnectError("refused")
+    _Engine.task_state = httpx.ConnectError("refused")
     assert _resume(store, job).stage == "ready", job.error
     assert job.resumes[-1]["from"] == "frames" and asked[-1] == "http://127.0.0.1:3002"
