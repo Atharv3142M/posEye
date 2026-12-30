@@ -114,3 +114,25 @@ Route differences from a user's PC, so a result here names them:
 - The runner is Windows Server 2025, not Windows 11.
 - The engine port is published inside WSL only; Windows reaches it through WSL2 localhost forwarding. Nothing is exposed to a public address.
 - The job takes about 25 minutes, most of it in the engine.
+
+## First launch with Docker Engine in WSL2 (issue 13, hosted runner)
+
+`.github/workflows/first-launch-wsl.yml` (manual run only) runs posEye 1.0.1, the current stable, on `windows-2025`, with Docker Engine 29.1.3 in Ubuntu on WSL2 (`scripts/wsl-docker-engine.sh`), not Docker Desktop. It checks the installer SHA-256 against the release `SHA256SUMS.txt`. `scripts/first-launch-wsl.cjs` drives the app and writes every status change to a log, kept as an artifact.
+
+Run: https://github.com/Atharv3142M/posEye/actions/runs/52750806626 (test branch `claude/project-thread-mgtx75`, before this file was added).
+
+| Item | Result |
+|---|---|
+| Launch with the NodeODM image absent and Docker running, one launch | Pass: Engine ready about a minute after launch. The app pulled `opendronemap/nodeodm:3.6.2` (0.80 GB) and reported version 3.6.2. |
+| Network cut during the image download | Pass: `nodeodm_offline`, with "Check the internet connection, then select Retry setup; finished parts are kept." |
+| Network restored, Retry setup in the same window | Pass: pull, start and wait to Engine ready, without a restart. |
+| Windows, WSL and Docker versions; installer SHA-256 | Windows Server 2025 build 26100; WSL 2; Docker Engine 29.1.3 (Linux). The installer matched the release `SHA256SUMS.txt`. |
+| Docker Desktop installed but closed, then started by the app | Not tested: hosted runners cannot run Docker Desktop. |
+
+Route differences from a user's PC, so a result here names them:
+- Docker Engine in WSL2, not Docker Desktop. The image is the same.
+- Windows Server 2025 x64 VM, not a Windows 11 client.
+- Smart App Control and SmartScreen are not covered for a normal user.
+- No clean consumer profile, and no cancel at each setup step on Windows.
+
+Issue 13 stays open until a Windows 11 PC with Docker Desktop, installed and closed, runs the same steps.
