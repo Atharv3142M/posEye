@@ -1,0 +1,30 @@
+name: Probe WSL2 and Docker on a hosted Windows runner
+on:
+  push:
+    branches: [ 'claude/project-thread-gsmm3g' ]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: windows-2025
+    timeout-minutes: 30
+    steps:
+      - name: Windows, virtualisation and WSL state
+        shell: pwsh
+        run: |
+          Get-ComputerInfo -Property OsName, OsVersion, CsManufacturer, CsModel, HyperVRequirementVirtualizationFirmwareEnabled, HyperVRequirementVMMonitorModeExtensions, HyperVRequirementDataExecutionPreventionAvailable | Format-List
+          Get-WindowsOptionalFeature -Online -FeatureName Microsoft-Windows-Subsystem-Linux, VirtualMachinePlatform, Microsoft-Hyper-V-All | Format-Table -AutoSize
+          wsl --version
+          wsl --list --verbose
+          docker version
+      - name: Try to install WSL with Ubuntu
+        shell: pwsh
+        run: |
+          wsl --install -d Ubuntu --no-launch
+          wsl --list --verbose
+          wsl --status
+      - name: Docker inside Ubuntu on WSL
+        shell: pwsh
+        run: |
+          wsl -d Ubuntu -- bash -lc "uname -a; grep -c processor /proc/cpuinfo; ls -l /dev/kvm 2>&1; id -u"
