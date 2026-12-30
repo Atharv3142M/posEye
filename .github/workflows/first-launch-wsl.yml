@@ -46,7 +46,7 @@ jobs:
           # Check the distribution and the helper first, and print what WSL sees.
           wsl -d Ubuntu -u root -- bash -c "echo WSL-OK; uname -r; ls -l /mnt/d/a/posEye/posEye/scripts/wsl-docker-engine.sh; which docker dockerd" 2>&1 | Write-Host
           # Copy the helper with LF endings to a Linux path, then start it detached.
-          wsl -d Ubuntu -u root -- bash -c "tr -d '\r' < /mnt/d/a/posEye/posEye/scripts/wsl-docker-engine.sh > /root/engine.sh && chmod +x /root/engine.sh && nohup /root/engine.sh start > /root/engine-start.log 2>&1 &" 2>&1 | Write-Host
+          wsl -d Ubuntu -u root -- bash -c "tr -d '\r' < /mnt/d/a/posEye/posEye/scripts/wsl-docker-engine.sh > /root/engine.sh && chmod +x /root/engine.sh && setsid nohup /root/engine.sh start </dev/null > /root/engine-start.log 2>&1 &" 2>&1 | Write-Host
           Start-Sleep -Seconds 15
           wsl -d Ubuntu -u root -- bash -c "echo started-check; cat /root/engine-start.log 2>&1 | tail -5; pgrep -a dockerd | head -2" 2>&1 | Write-Host
           $ok = $false
