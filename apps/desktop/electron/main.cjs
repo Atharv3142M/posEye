@@ -305,7 +305,7 @@ async function ensureDocker(signal) {
     throw Object.assign(new Error("Install Docker Desktop, then select Retry setup."), { phase: "docker_missing" });
   }
   if (!(await isDockerLinuxEngineReady())) {
-    updateStatus("docker_starting", "Waiting for Docker’s Linux engine. Complete any Docker Desktop prompts.");
+    updateStatus("docker_starting", "Waiting for Docker’s Linux engine to start. Complete any prompt Docker shows, then wait.");
     tryStartDockerDesktop();
     const virtualization = await checkVirtualization();
     const ready = await waitForDocker({
