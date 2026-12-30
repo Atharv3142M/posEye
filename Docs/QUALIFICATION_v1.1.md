@@ -76,7 +76,7 @@ Preparation takes as long as before (table above). Opening a folder of four or f
 
 | Gap | What it needs |
 | --- | --- |
-| Resume and queue in the packaged Windows app with the real engine | Engine-level resume and queue pass on Linux (table above). The packaged app needs a Windows 11 PC with Docker: CI's Windows machines cannot run the engine's Linux container |
+| Resume and queue in the packaged Windows app with the real engine | Passes on a GitHub Windows runner (`resume-real-engine-windows.yml`): the 1.1.0-beta.1 installer, NodeODM 3.6.2 in Docker Engine inside WSL2, two Path5 projects. Still needs one run on a Windows 11 PC with Docker Desktop, which is the route users have |
 | Two projects at once | Not offered. The engine runs one task at a time by default. Needs a measurement at Balanced on a PC with 32 GB or more |
 | Warning when solved cameras are far from GPS | Development. Without it, Fast can deliver a bent model of Path5 that looks finished |
 | Autel | A full recording with its video and a clear licence ([issue 18](https://github.com/Atharv3142M/posEye/issues/18)) |
@@ -104,3 +104,13 @@ Not run yet. It needs a Windows 11 PC with Docker Desktop. Only the owner's PC m
 Record the Windows, Docker Desktop and NodeODM versions, the installer SHA-256 and the result of each step in `Docs/RELEASE_PLAN_1.0.md` or issue 13.
 
 A failure in step 4 is a bug: keep the project folder and the app log, and do not run the steps again until it is fixed.
+
+## Packaged app with a real engine on a GitHub Windows runner
+
+`.github/workflows/resume-real-engine-windows.yml` runs `scripts/smoke-resume-real.cjs` on `windows-2025`. It installs the published 1.1.0-beta.1 installer (SHA-256 checked), cuts the first 20 s of Path5, and does the packaged resume and queue flow: the first project is killed in the engine, the app restarts, both projects resume and finish, and the engine gets one task for each project. The records show the resume from the engine step.
+
+Route differences from a user's PC, so a result here names them:
+- The engine is Docker Engine 29 in Ubuntu on WSL2 (`scripts/start-nodeodm-wsl.sh`), not Docker Desktop. The image is the same, `opendronemap/nodeodm:3.6.2`.
+- The runner is Windows Server 2025, not Windows 11.
+- The engine port is published inside WSL only; Windows reaches it through WSL2 localhost forwarding. Nothing is exposed to a public address.
+- The job takes about 25 minutes, most of it in the engine.
