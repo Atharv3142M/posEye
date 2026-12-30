@@ -1,0 +1,82 @@
+# First launch of posEye 1.0.1 (the current stable) on a hosted Windows runner, with Docker Engine in WSL2
+# instead of Docker Desktop, which hosted runners cannot run. Two scenarios, each in its own step:
+#   ready: image absent, network up, one launch, wait for Engine ready
+#   cut:   image absent, network cut during the image download, restored, Retry setup pressed in the same app
+# Publishes nothing and changes no release.
+name: First launch with WSL Docker
+
+on:
+  push:
+    branches: [claude/project-thread-mgtx75]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  first-launch:
+    name: First launch, Docker in WSL2, posEye 1.0.1
+    runs-on: windows-2025
+    timeout-minutes: 150
+    env:
+      INSTALLER_URL: https://github.com/Atharv3142M/posEye/releases/download/v1.0.1/posEye.Setup.1.0.1.exe
+      SUMS_URL: https://github.com/Atharv3142M/posEye/releases/download/v1.0.1/SHA256SUMS.txt
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Ubuntu in WSL2 and Docker Engine in it
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Continue"
+          wsl --install -d Ubuntu --no-launch
+          wsl --set-default-version 2
+          wsl -d Ubuntu -u root -- true
+          wsl -d Ubuntu -u root -- bash -c "sed -i 's/\r$//' /mnt/*/a/posEye/posEye/scripts/wsl-docker-engine.sh 2>/dev/null; true"
+          $ws = $env:GITHUB_WORKSPACE
+          $h = "/mnt/" + $ws.Substring(0, 1).ToLower() + ($ws.Substring(2) -replace "\\", "/") + "/scripts/wsl-docker-engine.sh"
+          wsl -d Ubuntu -u root -- bash -c "sed -i 's/\r$//' '$h' && bash '$h' install"
+          wsl -d Ubuntu -u root -- bash -c "docker --version"
+          "HELPER=$h" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+
+      - name: Start the WSL engine and wait for it from Windows
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Continue"
+          Start-Process -FilePath wsl -ArgumentList @("-d", "Ubuntu", "-u", "root", "--", "bash", "-c", "bash '$env:HELPER' start") -RedirectStandardOutput "$env:RUNNER_TEMP\engine-start.txt" -RedirectStandardError "$env:RUNNER_TEMP\engine-start-err.txt"
+          $ok = $false
+          for ($i = 0; $i -lt 60 -and -not $ok; $i++) {
+            $v = (& docker -H tcp://127.0.0.1:2375 version --format '{{.Server.Version}} {{.Server.Os}}' 2>$null)
+            if ($LASTEXITCODE -eq 0 -and $v) { Write-Host "Engine from Windows: $v"; $ok = $true } else { Start-Sleep -Seconds 5 }
+          }
+          if (-not $ok) { Get-Content "$env:RUNNER_TEMP\engine-start*.txt" -ErrorAction SilentlyContinue; wsl -d Ubuntu -u root -- tail -60 /root/dockerd.log; throw "WSL dockerd did not answer on 127.0.0.1:2375" }
+
+      - name: Download posEye 1.0.1 and check its SHA-256 against the release
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $dir = "$env:RUNNER_TEMP\installer"
+          New-Item -ItemType Directory -Force $dir | Out-Null
+          Invoke-WebRequest -Uri $env:INSTALLER_URL -OutFile "$dir\posEye.Setup.1.0.1.exe" -UseBasicParsing
+          Invoke-WebRequest -Uri $env:SUMS_URL -OutFile "$dir\SHA256SUMS.txt" -UseBasicParsing
+          $want = ((Get-Content "$dir\SHA256SUMS.txt" | Where-Object { $_ -match "posEye\.Setup\.1\.0\.1\.exe" }) -split '\s+')[0].ToLower()
+          $got = (Get-FileHash "$dir\posEye.Setup.1.0.1.exe" -Algorithm SHA256).Hash.ToLower()
+          Write-Host "posEye 1.0.1 SHA-256: $got (release: $want)"
+          if ($got -ne $want) { throw "installer hash differs from the release" }
+          "INSTALLER=$dir\posEye.Setup.1.0.1.exe" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          "SHA=$got" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+
+      - name: Scenario ready - image absent, one launch, Engine ready
+        shell: pwsh
+        run: node scripts/first-launch-wsl.cjs "$env:INSTALLER" "$env:SHA" ready
+
+      - name: Scenario cut - network cut during the image download, restored, Retry setup
+        if: always()
+        shell: pwsh
+        run: node scripts/first-launch-wsl.cjs "$env:INSTALLER" "$env:SHA" cut
+
+      - name: Engine and Docker logs
+        if: always()
+        shell: pwsh
+        run: |
+          wsl -d Ubuntu -u root -- bash -c "docker -H tcp://127.0.0.1:2375 ps -a 2>&1 | head -20; docker -H tcp://127.0.0.1:2375 images 2>&1 | head -20; tail -40 /root/dockerd.log"
