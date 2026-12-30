@@ -36,7 +36,8 @@ jobs:
         run: |
           $script = "/mnt/" + $env:GITHUB_WORKSPACE.Substring(0, 1).ToLower() + ($env:GITHUB_WORKSPACE.Substring(2) -replace "\\", "/") + "/scripts/start-nodeodm-wsl.sh"
           # Runs in the foreground: the script returns once NodeODM answers, and dockerd stays up in the background.
-          wsl -d Ubuntu -u root -- bash "$script"
+          # The runner checks files out with CRLF line endings, so the script is copied without them before it runs.
+          wsl -d Ubuntu -u root -- bash -c "tr -d '\r' < $script > /root/start-nodeodm.sh && bash /root/start-nodeodm.sh"
           $up = $false
           for ($i = 0; $i -lt 30 -and -not $up; $i++) {
             try { $info = Invoke-RestMethod -Uri http://127.0.0.1:3000/info -TimeoutSec 5; Write-Host "NodeODM from Windows: $($info | ConvertTo-Json -Compress)"; $up = $true } catch { Start-Sleep -Seconds 10 }
