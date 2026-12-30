@@ -43,21 +43,24 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = "Continue"
-          # Check the distribution and the helper first, and print what WSL sees.
-          wsl -d Ubuntu -u root -- bash -c "echo WSL-OK; uname -r; ls -l /mnt/d/a/posEye/posEye/scripts/wsl-docker-engine.sh; which docker dockerd" 2>&1 | Write-Host
-          # Copy the helper with LF endings to a Linux path, then start it detached.
-          wsl -d Ubuntu -u root -- bash -c "tr -d '\r' < /mnt/d/a/posEye/posEye/scripts/wsl-docker-engine.sh > /root/engine.sh && chmod +x /root/engine.sh && setsid nohup /root/engine.sh start </dev/null > /root/engine-start.log 2>&1 &" 2>&1 | Write-Host
-          Start-Sleep -Seconds 15
-          wsl -d Ubuntu -u root -- bash -c "echo started-check; cat /root/engine-start.log 2>&1 | tail -5; pgrep -a dockerd | head -2" 2>&1 | Write-Host
+          # Copy the helper to a Linux path with LF endings (this call returns at once).
+          wsl -d Ubuntu -u root -- bash -c "tr -d '\r' < /mnt/d/a/posEye/posEye/scripts/wsl-docker-engine.sh > /root/engine.sh; chmod +x /root/engine.sh; ls -l /root/engine.sh; which docker dockerd" 2>&1 | Write-Host
+          # Start the engine as its own process; the helper keeps WSL alive with sleep at its end.
+          Start-Process -FilePath wsl -ArgumentList @("-d", "Ubuntu", "-u", "root", "--", "bash", "/root/engine.sh", "start") -WindowStyle Hidden -RedirectStandardOutput "$env:RUNNER_TEMP\engine-out.txt" -RedirectStandardError "$env:RUNNER_TEMP\engine-err.txt"
           $ok = $false
           for ($i = 0; $i -lt 60 -and -not $ok; $i++) {
-            $v = (& docker -H tcp://127.0.0.1:2375 version --format '{{.Server.Version}} {{.Server.Os}}' 2>$null)
-            if ($LASTEXITCODE -eq 0 -and $v) { Write-Host "Engine from Windows: $v"; $ok = $true } else { Start-Sleep -Seconds 5 }
+            try {
+              $ping = Invoke-RestMethod -Uri "http://127.0.0.1:2375/_ping" -TimeoutSec 5
+              if ($ping) { Write-Host "Engine answers on 127.0.0.1:2375"; $ok = $true }
+            } catch { Start-Sleep -Seconds 5 }
           }
+          Get-Content "$env:RUNNER_TEMP\engine-out.txt", "$env:RUNNER_TEMP\engine-err.txt" -ErrorAction SilentlyContinue | Select-Object -Last 40
           if (-not $ok) {
-            wsl -d Ubuntu -u root -- bash -c "tail -30 /root/engine-start.log; tail -60 /root/dockerd.log 2>&1" 2>&1 | Write-Host
+            wsl -d Ubuntu -u root -- bash -c "tail -30 /root/dockerd.log 2>&1; ps -e | grep -c dockerd" 2>&1 | Write-Host
             throw "WSL dockerd did not answer on 127.0.0.1:2375"
           }
+          $v = (& docker -H tcp://127.0.0.1:2375 version --format '{{.Server.Version}} {{.Server.Os}}' 2>&1)
+          Write-Host "Docker CLI from Windows: $v"
 
       - name: Download posEye 1.0.1 and check its SHA-256 against the release
         shell: pwsh
