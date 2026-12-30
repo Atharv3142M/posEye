@@ -106,8 +106,8 @@ const keep = (job) => ({
 async function makeProject(engine) {
   fs.mkdirSync(input, { recursive: true });
   const video = path.join(input, "flight.mp4"), srt = path.join(input, "flight.srt");
-  const ffmpeg = process.env.POSEYE_TEST_FFMPEG || path.join(dir, "resources", "ffmpeg.exe");
-  execFileSync(ffmpeg, ["-y", "-loglevel", "error", "-f", "lavfi", "-i", "testsrc2=size=1920x480:rate=10:duration=6", "-vf", "crop=640:480:x=200*t:y=0", video]);
+  // A committed 6 s clip: the shipped minimal FFmpeg has no test-source or crop filter, so it cannot make one.
+  fs.copyFileSync(path.join(__dirname, "fixtures", "smoke-flight.mp4"), video);
   fs.writeFileSync(srt, Array.from({ length: 6 }, (_, i) =>
     `${i + 1}\n00:00:0${i},000 --> 00:00:0${i + 1},000\n[latitude: 48.00${i}000] [longitude: 11.000000] [rel_alt: 40.0 abs_alt: 500.0]\n`).join("\n"));
   // The project is accepted only once the engine answers, so wait for the app to report it.
