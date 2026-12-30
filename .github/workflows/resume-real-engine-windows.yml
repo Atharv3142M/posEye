@@ -35,7 +35,8 @@ jobs:
         shell: pwsh
         run: |
           $script = "/mnt/" + $env:GITHUB_WORKSPACE.Substring(0, 1).ToLower() + ($env:GITHUB_WORKSPACE.Substring(2) -replace "\\", "/") + "/scripts/start-nodeodm-wsl.sh"
-          Start-Process -FilePath wsl -ArgumentList @("-d", "Ubuntu", "-u", "root", "--", "bash", "-c", "sed -i 's/\r$//' '$script' && bash '$script'") -RedirectStandardOutput "$env:RUNNER_TEMP\engine-out.txt" -RedirectStandardError "$env:RUNNER_TEMP\engine-err.txt"
+          # One argument per element: Start-Process does not quote a "bash -c" string, so the script is run directly.
+          Start-Process -FilePath wsl -ArgumentList "-d Ubuntu -u root -- bash $script" -RedirectStandardOutput "$env:RUNNER_TEMP\engine-out.txt" -RedirectStandardError "$env:RUNNER_TEMP\engine-err.txt"
           $up = $false
           for ($i = 0; $i -lt 180 -and -not $up; $i++) {
             try { $info = Invoke-RestMethod -Uri http://127.0.0.1:3000/info -TimeoutSec 5; Write-Host "NodeODM from Windows: $($info | ConvertTo-Json -Compress)"; $up = $true } catch { Start-Sleep -Seconds 10 }
