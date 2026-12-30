@@ -370,9 +370,10 @@ jobs:
           Copy-Item scripts/requirements-windows.lock apps/desktop/release/
 
       - name: Repeat the installer build and compare hashes
-        # Reports only: a difference is recorded in sbom/repeat-build.txt and does not fail the job,
-        # until the build is known to be reproducible. Runs on main and release tags only, so a
-        # pull request does not pay for a second full installer build.
+        # Fails when any unpacked app file differs between the two builds (bytes, not times). Installer
+        # differences are only reported (sbom/repeat-build.txt and the diff reports), see
+        # Docs/REPEAT_BUILD_CHECK.md. Runs on main and release tags only, so a pull request does not
+        # pay for a second full installer build.
         if: github.event_name != 'pull_request'
         working-directory: apps/desktop
         env:
@@ -409,7 +410,7 @@ jobs:
           Write-Host ("Differing unpacked files: " + $diff.Count)
           $diff | Select-Object -First 40 | ForEach-Object { Write-Host $_ }
 
-          # Diagnostic: where the two installers differ, byte by byte and by PE section.
+          # Reports: where the two installers differ, byte by byte and by PE section.
           python "$root\scripts\compare_builds.py" installer $first "release\$env:INSTALLER_NAME" (Join-Path $root "sbom\installer-diff.txt")
           python "$root\scripts\compare_builds.py" tree $firstApp $secondApp (Join-Path $root "sbom\unpacked-tree-diff.txt")
           $p1 = Join-Path $env:RUNNER_TEMP "nsis-first"; $p2 = Join-Path $env:RUNNER_TEMP "nsis-second"
@@ -424,6 +425,11 @@ jobs:
               python "$root\scripts\compare_builds.py" tree $q1 $q2 (Join-Path $root "sbom\app-archive-diff.txt")
             }
           }
+
+          # Acceptance rule (docs/REPEAT_BUILD_CHECK.md): the unpacked app must match byte for byte in every
+          # file. Installer differences are documented there and do not fail the job.
+          if ($a.Count -eq 0 -or $b.Count -eq 0) { throw "The repeat-build comparison found no unpacked app files" }
+          if ($diff.Count -gt 0) { throw "Unpacked app differs between two builds of one commit: $($diff.Count) entries. See sbom/repeat-build-diff.txt" }
 
       - name: Log FFmpeg source availability (report only)
         # Records whether the official FFmpeg 9.1 archive and its signature can be fetched from CI,
