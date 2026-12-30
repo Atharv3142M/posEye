@@ -1,0 +1,85 @@
+name: Resume and queue with a real engine on Windows
+# Runs the packaged 1.1.0-beta.1 installer on a hosted Windows runner against a real NodeODM 3.6.2 engine.
+# The engine runs in Docker Engine inside WSL2, not Docker Desktop, because the runner has no Docker Desktop.
+# The clip is 20 s of Path5 (Zenodo 17990832, CC BY 4.0), cut in the job.
+on:
+  workflow_dispatch:
+  push:
+    branches: [ 'claude/project-thread-gsmm3g' ]
+
+permissions:
+  contents: read
+
+jobs:
+  resume-real-engine:
+    name: 'Packaged app, real engine: resume and queue'
+    runs-on: windows-2025
+    timeout-minutes: 150
+    env:
+      INSTALLER_URL: https://github.com/Atharv3142M/posEye/releases/download/v1.1.0-beta.1/posEye.Setup.1.1.0-beta.1.exe
+      INSTALLER_SHA256: 6b549163dc32ecf474ff3072ffa4f98d0a00472c3fecc1bf4e14236da40c4c0d
+      PATH5_URL: https://zenodo.org/api/records/17990832/files/Path5.mp4/content
+      SRT_URL: https://zenodo.org/api/records/17990832/files/Path5.srt/content
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: Install WSL2 with Ubuntu
+        shell: pwsh
+        run: |
+          wsl --install -d Ubuntu --no-launch
+          wsl --set-default-version 2
+          wsl --list --verbose
+
+      - name: Start NodeODM 3.6.2 in Docker inside WSL2
+        shell: pwsh
+        run: |
+          $script = "/mnt/" + $env:GITHUB_WORKSPACE.Substring(0, 1).ToLower() + ($env:GITHUB_WORKSPACE.Substring(2) -replace "\\", "/") + "/scripts/start-nodeodm-wsl.sh"
+          Start-Process -FilePath wsl -ArgumentList @("-d", "Ubuntu", "-u", "root", "--", "bash", "-c", "sed -i 's/\r$//' '$script' && bash '$script'") -RedirectStandardOutput "$env:RUNNER_TEMP\engine-out.txt" -RedirectStandardError "$env:RUNNER_TEMP\engine-err.txt"
+          $up = $false
+          for ($i = 0; $i -lt 180 -and -not $up; $i++) {
+            try { $info = Invoke-RestMethod -Uri http://127.0.0.1:3000/info -TimeoutSec 5; Write-Host "NodeODM from Windows: $($info | ConvertTo-Json -Compress)"; $up = $true } catch { Start-Sleep -Seconds 10 }
+          }
+          if (-not $up) { Get-Content "$env:RUNNER_TEMP\engine-out.txt", "$env:RUNNER_TEMP\engine-err.txt" -ErrorAction SilentlyContinue | Select-Object -Last 80; throw "NodeODM did not answer on 127.0.0.1:3000" }
+          if ($info.version -ne "3.6.2") { throw "engine is $($info.version), not 3.6.2" }
+
+      - name: Download the 1.1.0-beta.1 installer and check its SHA-256
+        shell: pwsh
+        run: |
+          $inst = "$env:RUNNER_TEMP\posEye.Setup.exe"
+          Invoke-WebRequest -Uri $env:INSTALLER_URL -OutFile $inst -UseBasicParsing
+          $hash = (Get-FileHash $inst -Algorithm SHA256).Hash.ToLower()
+          if ($hash -ne $env:INSTALLER_SHA256) { throw "installer SHA-256 $hash does not match $env:INSTALLER_SHA256" }
+          "INSTALLER=$inst" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+
+      - name: Download Path5 and cut its first 20 s
+        shell: pwsh
+        run: |
+          $src = "$env:RUNNER_TEMP\Path5.mp4"
+          Invoke-WebRequest -Uri $env:PATH5_URL -OutFile $src -UseBasicParsing
+          Invoke-WebRequest -Uri $env:SRT_URL -OutFile "$env:RUNNER_TEMP\Path5.srt" -UseBasicParsing
+          $wsl = { param($p) "/mnt/" + $p.Substring(0, 1).ToLower() + ($p.Substring(2) -replace "\\", "/") }
+          $in = & $wsl $src
+          $out = & $wsl "$env:RUNNER_TEMP\clip20.mp4"
+          wsl -d Ubuntu -u root -- ffmpeg -v error -y -i "$in" -t 20 -c copy "$out"
+          if (-not (Test-Path "$env:RUNNER_TEMP\clip20.mp4")) { throw "the 20 s clip was not made" }
+          "CLIP=$env:RUNNER_TEMP\clip20.mp4" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          "SRT=$env:RUNNER_TEMP\Path5.srt" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+
+      - name: Resume and queue, packaged app with the real engine
+        shell: pwsh
+        env:
+          POSEYE_INSTALLER_SHA256: ${{ env.INSTALLER_SHA256 }}
+        run: node scripts/smoke-resume-real.cjs "$env:INSTALLER" "$env:CLIP" "$env:SRT"
+
+      - name: Engine log, if anything failed
+        if: failure()
+        shell: pwsh
+        run: |
+          wsl -d Ubuntu -u root -- bash -c "docker logs poseye-nodeodm --tail 80 2>&1; tail -40 /root/dockerd.log"
+          Get-Content "$env:RUNNER_TEMP\engine-err.txt" -ErrorAction SilentlyContinue | Select-Object -Last 40
+
+      - name: Stop the engine
+        if: always()
+        shell: pwsh
+        run: wsl -d Ubuntu -u root -- bash -c "docker rm -f poseye-nodeodm >/dev/null 2>&1; true"
