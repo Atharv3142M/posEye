@@ -22,12 +22,14 @@ const helper = (() => { const w = process.env.GITHUB_WORKSPACE || process.cwd();
 const engineCmd = (arg) => { const r = wsl(`sed -i 's/\\r$//' '${helper}' && bash '${helper}' ${arg}`); return `${r.stdout || ""}${r.stderr || ""}`.trim(); };
 const running = () => (execFileSync("tasklist", ["/fo", "csv", "/nh"], { encoding: "utf8" }).match(/^"posEye[^"]*"/gim) || []);
 
+// Every call has a time limit: a DevTools call that never answers must not hold the whole job.
+const withLimit = (p, ms, what) => Promise.race([p, new Promise((_, fail) => setTimeout(() => fail(new Error(`${what} timed out after ${ms / 1000} s`)), ms))]);
 async function evaluate(url, expression) {
   const ws = new WebSocket(url);
-  await new Promise((ok, fail) => { ws.onopen = ok; ws.onerror = () => fail(new Error("no DevTools connection")); });
+  await withLimit(new Promise((ok, fail) => { ws.onopen = ok; ws.onerror = () => fail(new Error("no DevTools connection")); }), 15000, "DevTools connect");
   const reply = new Promise((ok) => { ws.onmessage = (m) => ok(JSON.parse(m.data)); });
   ws.send(JSON.stringify({ id: 1, method: "Runtime.evaluate", params: { expression, awaitPromise: true, returnByValue: true } }));
-  const { result } = await reply;
+  const { result } = await withLimit(reply, 30000, "DevTools evaluate");
   ws.close();
   if (result.exceptionDetails) throw new Error(result.exceptionDetails.exception?.description || result.exceptionDetails.text);
   return result.result.value;
@@ -56,6 +58,7 @@ async function evaluate(url, expression) {
     throw new Error("app window did not open");
   })();
   const status = () => evaluate(page.webSocketDebuggerUrl, "window.dt.getStatus().then((s) => JSON.stringify(s))").then(JSON.parse);
+  log("app window open");
 
   // Record every change of phase and message, with a time, until the engine is ready or the time runs out.
   let last = "";
