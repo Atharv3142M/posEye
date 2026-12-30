@@ -123,7 +123,8 @@ async function startEngine(port = 3000) {
 async function checkResume({ launch, ffmpeg, folder, until, enginePort = 3000, shotPath }) {
   fs.mkdirSync(folder, { recursive: true });
   const video = path.join(folder, "flight.mp4"), srt = path.join(folder, "flight.srt");
-  execFileSync(ffmpeg, ["-y", "-loglevel", "error", "-f", "lavfi", "-i", "testsrc2=size=1920x480:rate=10:duration=6", "-vf", "crop=640:480:x=200*t:y=0", video]);
+  // A committed 6 s clip: the shipped minimal FFmpeg has no test-source or crop filter, so it cannot make one.
+  fs.copyFileSync(path.join(__dirname, "fixtures", "smoke-flight.mp4"), video);
   fs.writeFileSync(srt, Array.from({ length: 6 }, (_, i) =>
     `${i + 1}\n00:00:0${i},000 --> 00:00:0${i + 1},000\n[latitude: 48.00${i}000] [longitude: 11.000000] [rel_alt: 40.0 abs_alt: 500.0]\n`).join("\n"));
 
