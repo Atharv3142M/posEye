@@ -38,10 +38,14 @@ jobs:
           # One argument per element: Start-Process does not quote a "bash -c" string, so the script is run directly.
           Start-Process -FilePath wsl -ArgumentList "-d Ubuntu -u root -- bash $script" -RedirectStandardOutput "$env:RUNNER_TEMP\engine-out.txt" -RedirectStandardError "$env:RUNNER_TEMP\engine-err.txt"
           $up = $false
-          for ($i = 0; $i -lt 180 -and -not $up; $i++) {
+          for ($i = 0; $i -lt 60 -and -not $up; $i++) {
             try { $info = Invoke-RestMethod -Uri http://127.0.0.1:3000/info -TimeoutSec 5; Write-Host "NodeODM from Windows: $($info | ConvertTo-Json -Compress)"; $up = $true } catch { Start-Sleep -Seconds 10 }
           }
-          if (-not $up) { Get-Content "$env:RUNNER_TEMP\engine-out.txt", "$env:RUNNER_TEMP\engine-err.txt" -ErrorAction SilentlyContinue | Select-Object -Last 80; throw "NodeODM did not answer on 127.0.0.1:3000" }
+          if (-not $up) {
+            wsl -d Ubuntu -u root -- bash -c "docker ps -a; curl -s -m 5 http://127.0.0.1:3000/info; echo; tail -30 /root/dockerd.log"
+            Get-Content "$env:RUNNER_TEMP\engine-out.txt", "$env:RUNNER_TEMP\engine-err.txt" -ErrorAction SilentlyContinue | Select-Object -Last 80
+            throw "NodeODM did not answer on 127.0.0.1:3000"
+          }
           if ($info.version -ne "3.6.2") { throw "engine is $($info.version), not 3.6.2" }
 
       - name: Download the 1.1.0-beta.1 installer and check its SHA-256
