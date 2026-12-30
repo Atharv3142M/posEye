@@ -34,12 +34,22 @@ Byte-identical output therefore depends on every stored time, not on the content
 
 PE header timestamps, the PyInstaller output and the Python wheels were already the same in both builds.
 
-## Decision
+## Acceptance rule (v1.1)
 
-Byte-identical installers are not practical with the current electron-builder and NSIS. The gate asks for a repeat
-build, the artifact hashes and the build contents to be verified, not for identical bytes. The unpacked contents match
-in every file's bytes, and the rest is recorded here with its cause. The comparison step stays report-only, so that the
-result is visible on every main build. It can fail the job only once item 2 and item 3 are resolved.
+Accepted for the stable v1.1 (recommended by the coordinator, accepted by Atharv on 2026-12-30):
+
+- **Required:** every unpacked app file must match byte for byte between two builds of one commit. The main-branch
+  build fails if one does not, or if it finds no files to compare.
+- **Not required:** identical installer bytes. The installer differences below are documented, and they do not fail the job.
+
+Known installer differences (not fixed, with their causes):
+
+- `posEye.exe` modification time: electron-builder edits the executable after the `afterPack` hook and resets its time.
+- NSIS plugin files and `Uninstall posEye.exe`: NSIS stores the build time of their copies. Their bytes match.
+- `app-64.7z` modification time: follows from the two above. Its contents are the same.
+- The installer as a whole therefore differs in its compressed stream.
+
+Byte-identical installers would need electron-builder or NSIS to honour `SOURCE_DATE_EPOCH`, or a patch to them. Not planned.
 
 ## Reports in each main build
 

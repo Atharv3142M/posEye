@@ -6,9 +6,11 @@
       section. Data after the last section (the overlay) is where NSIS keeps its payload.
   compare_builds.py tree DIR_A DIR_B REPORT.txt
       Reports, per file, whether the bytes and the modification time match (times in UTC, seconds).
+  compare_builds.py gate DIR_A DIR_B REPORT.txt
+      Gate for the unpacked app: every file must exist in both folders with the same bytes. Times are
+      not compared. Exits 1 on any difference, on a file present on one side only, or when a folder is empty.
 
-Writes the report to REPORT.txt and prints the first lines. Exit code is 0 even when the builds differ:
-this is a report, not a gate.
+The installer and tree modes write their report and exit 0: they are reports, not gates.
 """
 import datetime
 import hashlib
@@ -146,11 +148,38 @@ def compare_trees(dir_a, dir_b, out):
     print("\n".join(lines[:12]))
 
 
+def gate_trees(dir_a, dir_b, out):
+    """Return the number of problems: differing bytes, one-sided files, or empty folders."""
+    files_a, files_b = walk(dir_a), walk(dir_b)
+    lines = [f"Files in A: {len(files_a)}, in B: {len(files_b)}"]
+    problems = 0
+    if not files_a or not files_b:
+        lines.append("FAIL: a folder has no files to compare")
+        problems += 1
+    for rel in sorted(set(files_a) | set(files_b)):
+        if rel not in files_a:
+            lines.append(f"FAIL only in B: {rel}")
+            problems += 1
+        elif rel not in files_b:
+            lines.append(f"FAIL only in A: {rel}")
+            problems += 1
+        elif sha256_file(files_a[rel]) != sha256_file(files_b[rel]):
+            lines.append(f"FAIL bytes differ: {rel}")
+            problems += 1
+    lines.append("PASS: every unpacked app file matches" if problems == 0 else f"FAIL: {problems} problem(s)")
+    with open(out, "w", encoding="utf-8") as handle:
+        handle.write("\n".join(lines) + "\n")
+    print("\n".join(lines[:20]))
+    return problems
+
+
 if __name__ == "__main__":
-    if len(sys.argv) != 5 or sys.argv[1] not in ("installer", "tree"):
+    if len(sys.argv) != 5 or sys.argv[1] not in ("installer", "tree", "gate"):
         sys.exit(__doc__)
     mode, a, b, report = sys.argv[1:]
     if mode == "installer":
         compare_installers(a, b, report)
-    else:
+    elif mode == "tree":
         compare_trees(a, b, report)
+    else:
+        sys.exit(1 if gate_trees(a, b, report) else 0)
