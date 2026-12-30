@@ -43,15 +43,21 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = "Continue"
-          # Started inside WSL in the background: WSL keeps the distribution alive while its processes run.
-          wsl -d Ubuntu -u root -- bash -c "sed -i 's/\r$//' '$env:HELPER' && (nohup bash '$env:HELPER' start > /root/engine-start.log 2>&1 &)"
-          Start-Sleep -Seconds 10
+          # Check the distribution and the helper first, and print what WSL sees.
+          wsl -d Ubuntu -u root -- bash -c "echo WSL-OK; uname -r; ls -l /mnt/d/a/posEye/posEye/scripts/wsl-docker-engine.sh; which docker dockerd" 2>&1 | Write-Host
+          # Copy the helper with LF endings to a Linux path, then start it detached.
+          wsl -d Ubuntu -u root -- bash -c "tr -d '\r' < /mnt/d/a/posEye/posEye/scripts/wsl-docker-engine.sh > /root/engine.sh && chmod +x /root/engine.sh && nohup /root/engine.sh start > /root/engine-start.log 2>&1 &" 2>&1 | Write-Host
+          Start-Sleep -Seconds 15
+          wsl -d Ubuntu -u root -- bash -c "echo started-check; cat /root/engine-start.log 2>&1 | tail -5; pgrep -a dockerd | head -2" 2>&1 | Write-Host
           $ok = $false
           for ($i = 0; $i -lt 60 -and -not $ok; $i++) {
             $v = (& docker -H tcp://127.0.0.1:2375 version --format '{{.Server.Version}} {{.Server.Os}}' 2>$null)
             if ($LASTEXITCODE -eq 0 -and $v) { Write-Host "Engine from Windows: $v"; $ok = $true } else { Start-Sleep -Seconds 5 }
           }
-          if (-not $ok) { wsl -d Ubuntu -u root -- bash -c "tail -30 /root/engine-start.log; tail -60 /root/dockerd.log 2>&1; ps aux | grep -c [d]ockerd"; throw "WSL dockerd did not answer on 127.0.0.1:2375" }
+          if (-not $ok) {
+            wsl -d Ubuntu -u root -- bash -c "tail -30 /root/engine-start.log; tail -60 /root/dockerd.log 2>&1" 2>&1 | Write-Host
+            throw "WSL dockerd did not answer on 127.0.0.1:2375"
+          }
 
       - name: Download posEye 1.0.1 and check its SHA-256 against the release
         shell: pwsh
