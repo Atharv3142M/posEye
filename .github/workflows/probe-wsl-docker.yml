@@ -14,16 +14,18 @@ jobs:
         shell: pwsh
         run: |
           Get-ComputerInfo -Property OsName, OsVersion, CsManufacturer, CsModel, HyperVRequirementVirtualizationFirmwareEnabled, HyperVRequirementVMMonitorModeExtensions, HyperVRequirementDataExecutionPreventionAvailable | Format-List
-          Get-WindowsOptionalFeature -Online -FeatureName Microsoft-Windows-Subsystem-Linux, VirtualMachinePlatform, Microsoft-Hyper-V-All | Format-Table -AutoSize
+          foreach ($f in @('Microsoft-Windows-Subsystem-Linux','VirtualMachinePlatform','Microsoft-Hyper-V-All')) { try { Get-WindowsOptionalFeature -Online -FeatureName $f | Select-Object FeatureName, State | Format-Table -HideTableHeaders } catch { Write-Host "$f : $($_.Exception.Message)" } }
           wsl --version
           wsl --list --verbose
           docker version
+          exit 0
       - name: Try to install WSL with Ubuntu
         shell: pwsh
         run: |
           wsl --install -d Ubuntu --no-launch
           wsl --list --verbose
           wsl --status
+          exit 0
       - name: Docker inside Ubuntu on WSL
         shell: pwsh
         run: |
