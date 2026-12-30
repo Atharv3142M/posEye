@@ -38,6 +38,9 @@ jobs:
           # Runs in the foreground: the script returns once NodeODM answers, and dockerd stays up in the background.
           # The runner checks files out with CRLF line endings, so the script is copied without them before it runs.
           wsl -d Ubuntu -u root -- bash -c "tr -d '\r' < $script > /root/start-nodeodm.sh && bash /root/start-nodeodm.sh"
+          # WSL stops a distribution when no session is open, and that stops dockerd and the engine with it.
+          # This session keeps Ubuntu running until the job ends.
+          Start-Process -FilePath wsl -ArgumentList "-d Ubuntu -u root -- sleep infinity" -WindowStyle Hidden
           $up = $false
           for ($i = 0; $i -lt 30 -and -not $up; $i++) {
             try { $info = Invoke-RestMethod -Uri http://127.0.0.1:3000/info -TimeoutSec 5; Write-Host "NodeODM from Windows: $($info | ConvertTo-Json -Compress)"; $up = $true } catch { Start-Sleep -Seconds 10 }
