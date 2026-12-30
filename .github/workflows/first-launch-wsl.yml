@@ -79,15 +79,27 @@ jobs:
 
       - name: Scenario ready - image absent, one launch, Engine ready
         shell: pwsh
+        timeout-minutes: 60
         run: node scripts/first-launch-wsl.cjs "$env:INSTALLER" "$env:SHA" ready
 
       - name: Scenario cut - network cut during the image download, restored, Retry setup
         if: always()
         shell: pwsh
+        timeout-minutes: 60
         run: node scripts/first-launch-wsl.cjs "$env:INSTALLER" "$env:SHA" cut
 
       - name: Engine and Docker logs
         if: always()
         shell: pwsh
+        timeout-minutes: 5
         run: |
           wsl -d Ubuntu -u root -- bash -c "docker -H tcp://127.0.0.1:2375 ps -a 2>&1 | head -20; docker -H tcp://127.0.0.1:2375 images 2>&1 | head -20; tail -40 /root/dockerd.log"
+
+      - name: Keep the status logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: first-launch-logs
+          path: ${{ runner.temp }}/first-launch-*.log
+          if-no-files-found: warn
+          retention-days: 14

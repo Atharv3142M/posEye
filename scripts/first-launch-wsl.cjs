@@ -14,7 +14,8 @@ const installer = path.resolve(installerArg);
 const dir = path.join(process.env.TEMP, "poseye-firstlaunch-" + scenario);
 const exe = path.join(dir, "posEye.exe");
 const PORT = 9335, ENGINE = "http://127.0.0.1:3000";
-const log = (...a) => console.log(new Date().toISOString(), ...a);
+const logFile = path.join(process.env.RUNNER_TEMP || process.cwd(), `first-launch-${process.argv[4] || "run"}.log`);
+const log = (...a) => { const line = [new Date().toISOString(), ...a].join(" "); console.log(line); fs.appendFileSync(logFile, line + "\n"); };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const wsl = (cmd) => spawnSync("wsl", ["-d", "Ubuntu", "-u", "root", "--", "bash", "-c", cmd], { encoding: "utf8" });
 // The checkout is on the same drive as the runner's workspace; WSL sees it under /mnt.
