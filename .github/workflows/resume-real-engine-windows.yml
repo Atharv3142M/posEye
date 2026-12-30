@@ -2,10 +2,9 @@ name: Resume and queue with a real engine on Windows
 # Runs the packaged 1.1.0-beta.1 installer on a hosted Windows runner against a real NodeODM 3.6.2 engine.
 # The engine runs in Docker Engine inside WSL2, not Docker Desktop, because the runner has no Docker Desktop.
 # The clip is 20 s of Path5 (Zenodo 17990832, CC BY 4.0), cut in the job.
+# Manual only: a run takes about 25 minutes, so it does not run on ordinary pull requests or pushes.
 on:
   workflow_dispatch:
-  push:
-    branches: [ 'claude/project-thread-gsmm3g' ]
 
 permissions:
   contents: read
