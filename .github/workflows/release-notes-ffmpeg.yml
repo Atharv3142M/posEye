@@ -1,0 +1,56 @@
+# Replaces ONLY the "## FFmpeg source" section of the posEye v1.0.0 release notes.
+# Runs ONLY when started by hand (Run workflow). Leave dry_run ticked to see what would change.
+# It changes nothing else: not the title, tag, assets, flags or other sections.
+name: Release notes - v1.0.0 FFmpeg source
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirm:
+        description: "Type update-v1.0.0-ffmpeg-source to continue"
+        required: true
+        type: string
+      dry_run:
+        description: "Tick to only report the change (default). Untick to apply it."
+        required: true
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+jobs:
+  update:
+    name: Update the v1.0.0 FFmpeg source section
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      REPO: ${{ github.repository }}
+      CONFIRM: ${{ inputs.confirm }}
+      DRY_RUN: ${{ inputs.dry_run }}
+    steps:
+      - name: Require the confirmation text
+        run: |
+          if [ "$CONFIRM" != "update-v1.0.0-ffmpeg-source" ]; then
+            echo "Not confirmed. Re-run and type update-v1.0.0-ffmpeg-source exactly."; exit 1
+          fi
+
+      - name: Check out the repository
+        uses: actions/checkout@v4
+
+      - name: Run the updater's tests
+        run: python3 -m unittest tests/release/test_update_release_ffmpeg_section.py
+
+      - name: Report or apply the change to v1.0.0
+        run: |
+          set -euo pipefail
+          args=(--section-file third_party/ffmpeg-notices/RELEASE_PAGE_FFMPEG_SOURCE_v1.0.0.md --tag v1.0.0)
+          if [ "$DRY_RUN" != "true" ]; then
+            args+=(--apply)
+            echo "Applying the change to the v1.0.0 release notes."
+          else
+            echo "Dry run: nothing will be sent."
+          fi
+          python3 scripts/release/update_release_ffmpeg_section.py "${args[@]}"
