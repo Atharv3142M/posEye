@@ -86,7 +86,7 @@ async function evaluate(url, expression) {
       log("first launch ended at:", JSON.stringify(failed));
       log("restoring the network, then Retry setup in the same app window");
       log("network:", engineCmd("restore"));
-      await evaluate(page.webSocketDebuggerUrl, "window.dt.retryEngineSetup().then(() => true)");
+      await evaluate(page.webSocketDebuggerUrl, "window.dt.retryEngineSetup().catch((e) => console.error(e)); true"); // the setup runs for minutes: do not wait for it here
     }
     const done = await watch(40 * 60000, (s) => s.phase === "ready");
     assert.equal(done.phase, "ready", `engine ready (last status: ${JSON.stringify(done)})`);
