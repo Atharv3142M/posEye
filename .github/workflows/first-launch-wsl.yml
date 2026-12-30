@@ -48,7 +48,7 @@ jobs:
           Start-Process -FilePath wsl -ArgumentList @("-d", "Ubuntu", "-u", "root", "--", "sleep", "infinity") -WindowStyle Hidden
           Start-Sleep -Seconds 5
           # Strip CRLF (the runner checks the file out with CRLF), then start dockerd detached with stdin closed.
-          wsl -d Ubuntu -u root -- bash -c "pkill dockerd; sleep 3; tr -d '\r' < /mnt/d/a/posEye/posEye/scripts/wsl-docker-engine.sh > /root/engine.sh && chmod +x /root/engine.sh && setsid dockerd -H unix:///var/run/docker.sock -H tcp://127.0.0.1:2375 </dev/null > /root/dockerd.log 2>&1 & sleep 20; docker -H unix:///var/run/docker.sock info --format '{{.ServerVersion}} {{.OSType}}'" 2>&1 | Write-Host
+          wsl -d Ubuntu -u root -- bash -c "pkill -9 dockerd; pkill -9 containerd; sleep 3; rm -f /var/run/docker.pid /var/run/docker.sock; tr -d '\r' < /mnt/d/a/posEye/posEye/scripts/wsl-docker-engine.sh > /root/engine.sh && chmod +x /root/engine.sh && setsid dockerd -H unix:///var/run/docker.sock -H tcp://127.0.0.1:2375 </dev/null > /root/dockerd.log 2>&1 & sleep 20; docker -H unix:///var/run/docker.sock info --format '{{.ServerVersion}} {{.OSType}}'" 2>&1 | Write-Host
           $ok = $false
           for ($i = 0; $i -lt 12 -and -not $ok; $i++) {
             try { $p = Invoke-RestMethod -Uri "http://127.0.0.1:2375/_ping" -TimeoutSec 5; if ($p) { $ok = $true; Write-Host "Engine answers on 127.0.0.1:2375 from Windows" } } catch { Start-Sleep -Seconds 5 }
