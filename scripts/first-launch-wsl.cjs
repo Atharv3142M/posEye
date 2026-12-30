@@ -76,7 +76,9 @@ async function evaluate(url, expression) {
   };
 
   try {
-    log("image:", engineCmd("image-absent"));
+    const absent = engineCmd("image-absent");
+    log("image:", absent);
+    assert.match(absent, /nodeodm images left: 0/, "the NodeODM image must be absent before the test");
     if (scenario === "cut") {
       log("network:", engineCmd("cut"));
       // Wait until the app reports that the download failed (or 15 minutes).

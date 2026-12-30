@@ -28,7 +28,13 @@ case "${1:-}" in
     echo "network restored"
     ;;
   image-absent)
-    docker -H tcp://127.0.0.1:2375 rmi -f "$IMAGE" >/dev/null 2>&1; docker -H tcp://127.0.0.1:2375 images --format '{{.Repository}}:{{.Tag}}' | grep -c nodeodm || true
+    # Remove any container from an earlier launch first; an image in use cannot be removed, which would fake "absent".
+    D="docker -H tcp://127.0.0.1:2375"
+    $D ps -aq --filter ancestor="$IMAGE" | xargs -r $D rm -f >/dev/null 2>&1
+    $D rm -f poseye-nodeodm >/dev/null 2>&1
+    $D rmi -f "$IMAGE" >/dev/null 2>&1
+    left=$($D images -q "$IMAGE" | wc -l); echo "nodeodm images left: $left"
+    [ "$left" = "0" ] || exit 3
     ;;
   *) echo "usage: $0 install|start|stop|cut|restore|image-absent"; exit 2 ;;
 esac
