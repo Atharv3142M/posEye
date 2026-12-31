@@ -17,12 +17,6 @@ if (copyBtn && cmdBlock) {
   });
 }
 
-function formatBytes(bytes) {
-  if (!bytes || bytes <= 0) return '';
-  const mb = bytes / (1024 * 1024);
-  return `${mb.toFixed(1)} MB`;
-}
-
 function escapeHtml(text) {
   return text
     .replace(/&/g, '&amp;')
@@ -32,15 +26,17 @@ function escapeHtml(text) {
 }
 
 // Release text comes from the GitHub API, so every piece is escaped before any tag is added.
-// Only https links are turned into anchors.
+// Links inside the repository are written relative to Docs/, where the notes live; other schemes stay plain text.
+const DOCS_URL = 'https://github.com/Atharv3142M/posEye/blob/main/Docs/';
+
 function renderInline(text) {
   const codes = [];
   let html = escapeHtml(text).replace(/`([^`]+)`/g, (_, code) => {
     codes.push(code);
     return '\u0000' + (codes.length - 1) + '\u0000';
   });
-  html = html.replace(/\[([^\]]+)\]\((https:\/\/[^)\s]+)\)/g, (_, label, url) =>
-    '<a href="' + url + '" target="_blank" rel="noreferrer">' + label + '</a>');
+  html = html.replace(/\[([^\]]+)\]\((https:\/\/[^)\s]+|[\w./#-]+)\)/g, (_, label, url) =>
+    '<a href="' + new URL(url, DOCS_URL).href + '" target="_blank" rel="noreferrer">' + label + '</a>');
   html = html.replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>');
   return html.replace(/\u0000(\d+)\u0000/g, (_, i) => '<code>' + escapeHtml(codes[Number(i)]) + '</code>');
 }
@@ -50,7 +46,6 @@ function splitTableRow(line) {
 }
 
 function renderReleaseMarkdown(bodyText) {
-  if (!bodyText) return 'No changelog description provided for this release.';
   const lines = bodyText.replace(/\r/g, '').split('\n');
   const out = [];
   let i = 0;
@@ -173,88 +168,26 @@ async function fetchReleases() {
   }
 }
 
-async function fetchLatestRelease() {
-  const badgeEl = document.querySelector('#release-badge');
-  const titleEl = document.querySelector('#release-title');
-  const tagEl = document.querySelector('#release-tag');
-  const dateEl = document.querySelector('#release-date');
-  const btnExe = document.querySelector('#btn-download-exe');
-  const downloadsContainer = document.querySelector('#release-downloads');
-  const notesContent = document.querySelector('#release-notes-content');
+// The page already describes the stable release it was built with. This adds the notes, and moves the page on if a newer stable release exists.
+async function showLatestStable() {
+  const release = (await fetchReleases()).find((r) => !r.draft && !r.prerelease);
+  const exe = release?.assets.find((a) => a.name.endsWith('.exe'));
+  const sha = exe?.digest?.replace('sha256:', '');
+  if (!sha) return;
 
-  try {
-    // /releases/latest skips pre-releases, and every posEye build so far is one.
-    const releases = await fetchReleases();
-    const data = releases.find((r) => !r.draft);
-    if (!data) throw new Error('No published release');
+  const set = (id, text) => { document.querySelector(id).textContent = text; };
+  set('#release-title', `posEye ${release.tag_name.replace(/^v/, '')}`);
+  set('#release-date', release.published_at.slice(0, 10));
+  set('#btn-download-exe', `Download ${exe.name} (${(exe.size / 1048576).toFixed(1)} MB)`);
+  set('#verify-cmd', `Get-FileHash .\\${exe.name} -Algorithm SHA256`);
+  set('#release-sha', sha);
+  document.querySelector('#btn-download-exe').href = exe.browser_download_url;
+  document.querySelector('#btn-download-all').href = release.html_url;
 
-    if (titleEl) titleEl.textContent = data.name || data.tag_name || 'posEye Release';
-    if (tagEl) tagEl.textContent = data.tag_name || 'Latest';
-    if (badgeEl) {
-      badgeEl.textContent = data.prerelease ? 'Pre-release' : 'Release';
-    }
-
-    if (dateEl && data.published_at) {
-      const pubDate = new Date(data.published_at).toLocaleDateString('en-US', {
-        month: 'long',
-        day: 'numeric',
-        year: 'numeric',
-      });
-      dateEl.textContent = `Published on ${pubDate} via GitHub Releases`;
-    }
-
-    // Inspect downloadable release assets
-    if (data.assets && Array.isArray(data.assets) && data.assets.length > 0) {
-      const exeAsset = data.assets.find((a) => a.name.endsWith('.exe'));
-      const zipAsset = data.assets.find((a) => a.name.endsWith('.zip'));
-
-      const allBtn = document.querySelector('#btn-download-all');
-      if (allBtn && data.html_url) allBtn.href = data.html_url;
-
-      if (exeAsset && btnExe) {
-        btnExe.href = exeAsset.browser_download_url;
-        const sizeStr = formatBytes(exeAsset.size);
-        btnExe.innerHTML = `Download ${exeAsset.name} ${sizeStr ? `(${sizeStr})` : ''}`;
-      }
-
-      if (zipAsset && downloadsContainer && !document.querySelector('#btn-download-zip')) {
-        const zipBtn = document.createElement('a');
-        zipBtn.id = 'btn-download-zip';
-        zipBtn.className = 'button quiet';
-        zipBtn.href = zipAsset.browser_download_url;
-        zipBtn.target = '_blank';
-        zipBtn.rel = 'noreferrer';
-        const zipSize = formatBytes(zipAsset.size);
-        zipBtn.innerHTML = `Download Portable ${zipAsset.name} ${zipSize ? `(${zipSize})` : ''}`;
-        downloadsContainer.appendChild(zipBtn);
-      }
-    }
-
-    if (notesContent && data.body) {
-      notesContent.innerHTML = renderReleaseMarkdown(data.body);
-    }
-  } catch (err) {
-    console.warn('[posEye Releases] GitHub API rate limit or offline fallback:', err);
-    // Graceful verified local release fallback
-    if (badgeEl) {
-      badgeEl.textContent = 'Pre-release';
-      badgeEl.style.color = 'var(--accent)';
-    }
-    if (titleEl) titleEl.textContent = 'posEye v0.1.9 (Windows Desktop Release)';
-    if (tagEl) tagEl.textContent = 'v0.1.9';
-    if (dateEl) dateEl.textContent = 'Offline Photogrammetry Pipeline & 3D Viewer';
-    if (notesContent) {
-      notesContent.innerHTML = `
-        <ul style="margin:4px 0;padding-left:18px;">
-          <li><strong>Zero manual steps:</strong> Raw drone MP4/MOV in &rarr; georeferenced 3D model out.</li>
-          <li><strong>Integrated toolchain:</strong> Static FFmpeg + OpenCV Laplacian filter + dHash deduplication.</li>
-          <li><strong>SRT Geotagging:</strong> Extracts DJI &amp; CSV flight logs and embeds WGS 84 GPS tags into EXIF.</li>
-          <li><strong>Engine Container:</strong> OpenDroneMap (NodeODM) running locally in Docker.</li>
-          <li><strong>3D Viewer:</strong> Three.js WebGL orbit/pan/zoom, DoubleSide shaders, and surface distance measurement.</li>
-        </ul>
-      `;
-    }
+  if (release.body) {
+    document.querySelector('#release-notes-content').innerHTML = renderReleaseMarkdown(release.body);
+    document.querySelector('#release-notes').hidden = false;
   }
 }
 
-fetchLatestRelease();
+showLatestStable().catch((err) => console.warn('[posEye] Could not reach GitHub, showing the release this page was built with.', err));

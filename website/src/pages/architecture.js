@@ -5,9 +5,9 @@ initChrome();
 const LAYERS = {
   desktop: {
     title: 'Desktop Shell & Viewer (apps/desktop)',
-    summary: 'Electron 32 wraps the React 18 interface and Three.js GLB viewer inside a custom poseye://app protocol. On startup, main.cjs launches the compiled FastAPI orchestrator, passes a per-session bearer token, and supervises Docker container health.',
+    summary: 'Electron 45 wraps the React 18 interface and the Three.js viewer. On startup it launches the local API with a token made for that session, starts Docker Desktop if needed and looks after the engine container.',
     facts: [
-      ['Runtime', 'Electron 32 + React 18 + Three.js'],
+      ['Runtime', 'Electron 45, React 18, Three.js'],
       ['Origin Isolation', 'Custom poseye://app protocol handler'],
       ['IPC Channel', '127.0.0.1:8765 REST + WebSocket events'],
     ],
@@ -18,21 +18,21 @@ const LAYERS = {
     facts: [
       ['Persistence', 'Atomic job.json project manifests'],
       ['API Security', 'Localhost bind + random bearer token'],
-      ['Mesh Output', 'Origin-centered Draco GLB via trimesh'],
+      ['Mesh Output', 'Origin-centred GLB via trimesh'],
     ],
   },
   pipeline: {
     title: 'Frame Extraction & Telemetry (apps/pipeline)',
-    summary: 'Uses bundled static ffmpeg.exe to probe and extract video stills, applies OpenCV Laplacian variance to reject motion blur, removes redundant hover frames via perceptual dHash, and writes WGS 84 EPSG:4326 GPS EXIF coordinates matched within 1.5 seconds of SRT telemetry.',
+    summary: 'Uses the bundled FFmpeg to read the video and extract stills, drops blurred and near-duplicate frames with OpenCV, and writes GPS positions from the SRT file into the kept frames, matched within 1.5 seconds.',
     facts: [
-      ['Media Binary', 'Bundled static ffmpeg.exe + ffprobe'],
-      ['SRT Parsers', 'DJI Parenthesized, CSV, and Key-Value'],
-      ['Optional Masking', 'YOLOv8n dynamic object segmentation'],
+      ['Media Binary', 'Bundled ffmpeg.exe'],
+      ['SRT Parsers', 'DJI and Autel formats'],
+      ['Optional Masking', 'YOLOv8n, off by default'],
     ],
   },
   engine: {
-    title: 'posEye Construction Engine',
-    summary: 'Containerized local photogrammetry engine orchestrated over localhost port 3000. Receives staged geotagged imagery, uses GPU feature extraction when Docker can see an NVIDIA GPU and the CPU otherwise, and emits meshes, LAZ clouds, and GeoTIFF orthophotos.',
+    title: 'Reconstruction Engine (NodeODM)',
+    summary: 'OpenDroneMap, running as a NodeODM container on localhost port 3000. It receives the kept frames, uses GPU feature extraction when Docker can see an NVIDIA GPU and the CPU otherwise, and returns a mesh, a LAZ point cloud and a GeoTIFF orthophoto.',
     facts: [
       ['Execution', '100% local Docker container runtime'],
       ['Acceleration', 'Optional NVIDIA GPU feature extraction, CPU otherwise'],

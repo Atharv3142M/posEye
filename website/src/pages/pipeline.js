@@ -1,8 +1,5 @@
-import { gsap } from 'gsap';
-import { ScrollTrigger } from 'gsap/ScrollTrigger';
 import { initChrome, reducedMotion } from '../lib/chrome.js';
 
-gsap.registerPlugin(ScrollTrigger);
 initChrome();
 
 const STAGES = [
@@ -10,100 +7,100 @@ const STAGES = [
     id: 1,
     phase: 'Phase 1 : Ingest & Pre-processing',
     title: '01 / Video Probing & Validation',
-    body: 'FFprobe inspects video duration, frame rate, resolution, container metadata, and pixel format before extraction begins.',
+    body: 'The bundled FFmpeg reads the file\'s duration, resolution, frame rate and codec.',
     component: 'apps/pipeline/probe.py',
-    io: 'Drone MP4/MOV &rarr; Video Metadata',
-    fault: 'Fails immediately if stream is missing or corrupt',
+    io: 'Drone MP4/MOV &rarr; Video metadata',
+    fault: 'Stops with a message if the video cannot be read',
   },
   {
     id: 2,
     phase: 'Phase 1 : Ingest & Pre-processing',
     title: '02 / FFmpeg Frame Extraction',
-    body: 'Bundled static FFmpeg extracts stills along a configurable cadence (default 1 to 2 fps) with per-frame timestamps.',
-    component: 'apps/pipeline/extract.py (ffmpeg.exe)',
-    io: 'Video File &rarr; Raw JPEG Stills',
-    fault: 'Ensures minimum 5 surviving frames for SfM baseline',
+    body: 'FFmpeg samples still frames, three per second by default, and records when each was taken.',
+    component: 'apps/pipeline/extract.py',
+    io: 'Video file &rarr; JPEG stills',
+    fault: 'Stops with FFmpeg\'s message',
   },
   {
     id: 3,
     phase: 'Phase 1 : Ingest & Pre-processing',
     title: '03 / Laplacian Blur Filtering',
-    body: 'OpenCV calculates Laplacian focus variance to drop motion-blurred or out-of-focus stills from drone vibration.',
+    body: 'OpenCV scores the sharpness of each frame and drops the blurred ones.',
     component: 'apps/pipeline/filters.py',
-    io: 'Raw Stills &rarr; Focused Stills',
-    fault: 'Threshold auto-adjusts if too few frames pass',
+    io: 'Stills &rarr; Sharp stills',
+    fault: 'Keeps the sharpest frames if too few pass',
   },
   {
     id: 4,
     phase: 'Phase 1 : Ingest & Pre-processing',
-    title: '04 / dHash Deduplication',
-    body: 'Perceptual difference hashing drops redundant hovering frames (&le; 10 Hamming distance), slashing compute time by 40%.',
+    title: '04 / Near-Duplicate Removal',
+    body: 'Frames almost the same as the last one kept are dropped.',
     component: 'apps/pipeline/filters.py',
-    io: 'Focused Stills &rarr; Unique Trajectory Frames',
-    fault: 'Protects minimum 60% spatial overlap',
+    io: 'Sharp stills &rarr; Distinct stills',
+    fault: 'Keeps the sharpest frames if too few pass',
   },
   {
     id: 5,
     phase: 'Phase 1 : Ingest & Pre-processing',
     title: '05 / SRT Telemetry Parsing',
-    body: 'Parses DJI subtitle blocks, CSV logs, or key-value telemetry, extracting latitude, longitude, and AMSL altitude per frame.',
+    body: 'Positions are read from DJI and Autel SRT files.',
     component: 'apps/pipeline/srt.py',
-    io: '.SRT Telemetry &rarr; WGS 84 GPS Table',
-    fault: 'Graceful fallback to uncalibrated photogrammetry if SRT missing',
+    io: 'SRT telemetry &rarr; Positions over time',
+    fault: 'Continues at relative scale without telemetry',
   },
   {
     id: 6,
     phase: 'Phase 1 : Ingest & Pre-processing',
     title: '06 / EXIF GPS Injection',
-    body: 'piexif stamps WGS 84 rational GPS coordinates and UTC timestamps directly into surviving JPEG headers within 1.5s tolerance.',
+    body: 'The position closest in time is written into each kept JPEG, within 1.5 seconds.',
     component: 'apps/pipeline/exif.py',
-    io: 'JPEGs + Telemetry &rarr; Geotagged Survey Stills',
-    fault: 'Logs unmatched frame offsets to diagnostics',
+    io: 'Stills + positions &rarr; Geotagged stills',
+    fault: 'Frames with no match stay untagged',
   },
   {
     id: 7,
     phase: 'Phase 1 : Ingest & Pre-processing',
-    title: '07 / Dynamic Object Masking',
-    body: 'Optional YOLOv8n segmentation masks transient vehicles and pedestrians to prevent ghosting artifacts in dense matching.',
+    title: '07 / Optional Object Masking',
+    body: 'Optional YOLOv8n masks leave people, vehicles and animals out of the reconstruction.',
     component: 'apps/pipeline/masks.py',
-    io: 'Geotagged Stills &rarr; Binary Object Masks',
-    fault: 'Bypassed automatically when disabled in presets',
+    io: 'Stills &rarr; Masks',
+    fault: 'Skipped unless you turn it on',
   },
   {
     id: 8,
     phase: 'Phase 2 : Reconstruction',
-    title: '08 / Archive Staging & Dispatch',
-    body: 'Curated imagery, EXIF tags, and masks are bundled and staged for dispatch to the local reconstruction engine container.',
+    title: '08 / Engine Dispatch',
+    body: 'Frames and masks go over localhost to the NodeODM container on your PC.',
     component: 'apps/orchestrator/nodeodm.py',
-    io: 'Local Staged Files &rarr; Engine Task Zip',
-    fault: 'Verifies container health on port 3000 first',
+    io: 'Stills &rarr; Engine task',
+    fault: 'Checks that the engine is running first',
   },
   {
     id: 9,
     phase: 'Phase 2 : Reconstruction',
-    title: '09 / posEye Construction Engine',
-    body: 'Containerized local photogrammetry executes Structure-from-Motion, dense depth maps, Poisson meshing, and orthophoto tiles.',
-    component: 'posEye Engine Container (NodeODM)',
-    io: 'Task Zip &rarr; Dense Point Cloud & Mesh all.zip',
-    fault: 'Optional NVIDIA GPU feature extraction, CPU otherwise',
+    title: '09 / Reconstruction',
+    body: 'OpenDroneMap solves the cameras, then builds the point cloud, mesh, texture and orthophoto.',
+    component: 'NodeODM container',
+    io: 'Engine task &rarr; Results archive',
+    fault: 'Runs on the CPU if there is no usable NVIDIA GPU',
   },
   {
     id: 10,
     phase: 'Phase 3 : Spatial Outputs',
-    title: '10 / Deliverable Extraction & Zip-Slip Guard',
-    body: 'Extracts the deliverables bundle with canonical path checking to prevent path traversal attacks during file decompression.',
+    title: '10 / Unpacking the Results',
+    body: 'Every path in the results archive is checked before unpacking.',
     component: 'apps/orchestrator/jobs.py',
-    io: 'all.zip &rarr; Verified Job Artifacts',
-    fault: 'Rejects paths containing illegal directory traversals',
+    io: 'Results archive &rarr; Project files',
+    fault: 'Rejects entries that point outside the project',
   },
   {
     id: 11,
     phase: 'Phase 3 : Spatial Outputs',
-    title: '11 / Origin-Centered GLB Conversion',
-    body: 'Trimesh and pygltflib normalize UTM coordinates to origin, pack model.glb for WebGL, and expose LAZ point clouds & GeoTIFFs.',
+    title: '11 / GLB Conversion',
+    body: 'The mesh is moved to a local origin and written as model.glb.',
     component: 'apps/orchestrator/convert.py',
-    io: 'OBJ Mesh &rarr; Origin-Centered Draco GLB',
-    fault: 'Maintains georeference transformation matrix',
+    io: 'Engine mesh &rarr; model.glb',
+    fault: 'Reports an error if the mesh cannot be converted',
   },
 ];
 
@@ -154,26 +151,14 @@ function initScrollExperience() {
   const cards = document.querySelectorAll('.pipeline-stage-card');
   if (!cards.length) return;
 
-  cards.forEach((card) => {
-    const stageId = Number(card.dataset.stage);
-    const stageData = STAGES.find((s) => s.id === stageId);
-
-    ScrollTrigger.create({
-      trigger: card,
-      start: 'top 60%',
-      end: 'bottom 40%',
-      onEnter: () => {
-        cards.forEach((c) => c.classList.remove('is-active'));
-        card.classList.add('is-active');
-        updateHUD(stageData);
-      },
-      onEnterBack: () => {
-        cards.forEach((c) => c.classList.remove('is-active'));
-        card.classList.add('is-active');
-        updateHUD(stageData);
-      },
-    });
-  });
+  // A card is current while it crosses the middle fifth of the window.
+  const observer = new IntersectionObserver((entries) => {
+    const entry = entries.find((x) => x.isIntersecting);
+    if (!entry) return;
+    cards.forEach((c) => c.classList.toggle('is-active', c === entry.target));
+    updateHUD(STAGES.find((stage) => stage.id === Number(entry.target.dataset.stage)));
+  }, { rootMargin: '-40% 0px -40% 0px' });
+  cards.forEach((card) => observer.observe(card));
 }
 
 function initEstimator() {
@@ -187,12 +172,12 @@ function initEstimator() {
 
   const update = () => {
     const seconds = Math.max(5, Number(durInput.value) || 60);
-    const fpsSample = Math.max(0.2, Number(rateInput.value) || 1);
-    const keepPct = Math.min(100, Math.max(10, Number(keepInput.value) || 65));
+    const fpsSample = Math.max(0.2, Number(rateInput.value) || 3);
+    const keepPct = Math.min(100, Math.max(10, Number(keepInput.value) || 30));
     const raw = Math.round(seconds * fpsSample);
     const kept = Math.max(1, Math.round(raw * (keepPct / 100)));
     if (rawOut) rawOut.textContent = `${raw} frames`;
-    if (keptOut) keptOut.textContent = `${kept} geotagged frames`;
+    if (keptOut) keptOut.textContent = `${kept} frames`;
   };
 
   [durInput, rateInput, keepInput].forEach((el) => el.addEventListener('input', update));

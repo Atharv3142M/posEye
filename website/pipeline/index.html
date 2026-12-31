@@ -4,9 +4,9 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#F2EFE8">
-  <meta name="description" content="Explore the 11-stage automated posEye photogrammetry pipeline from FFmpeg extraction and SRT GPS EXIF tagging to GLB conversion.">
+  <meta name="description" content="How posEye turns a drone video into a 3D model in 11 automatic stages, from frame extraction and GPS tagging to the finished GLB file.">
   <title>11-Stage Pipeline | posEye</title>
-  <link rel="icon" type="image/png" href="../posEye-logo.png">
+  <link rel="icon" type="image/png" href="../icon-192.png">
   <link rel="apple-touch-icon" href="../apple-touch-icon.png">
   <link rel="manifest" href="../site.webmanifest">
   <link rel="stylesheet" href="../src/styles/base.css">
@@ -14,9 +14,9 @@
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="posEye">
   <meta property="og:title" content="11-Stage Pipeline | posEye">
-  <meta property="og:description" content="Explore the 11-stage automated posEye photogrammetry pipeline from FFmpeg extraction and SRT GPS EXIF tagging to GLB conversion.">
+  <meta property="og:description" content="How posEye turns a drone video into a 3D model in 11 automatic stages, from frame extraction and GPS tagging to the finished GLB file.">
   <meta property="og:url" content="https://atharv3142m.github.io/posEye/pipeline/">
-  <meta property="og:image" content="https://atharv3142m.github.io/posEye/media/poster-1600.webp">
+  <meta property="og:image" content="https://atharv3142m.github.io/posEye/media/social-1200x630.jpg">
   <meta name="twitter:card" content="summary_large_image">
 </head>
 <body>
@@ -24,7 +24,7 @@
 
   <header class="site-header">
     <a class="brand" href="../" aria-label="posEye home">
-      <img src="../posEye-logo.png" alt="posEye logo" width="120" height="32">
+      <img src="../posEye-logo.png" alt="posEye logo" width="133" height="32">
     </a>
 
     <nav class="navlinks" aria-label="Primary navigation">
@@ -41,7 +41,7 @@
       <span class="light-icon" aria-hidden="true">&#9728;</span>
       <span class="dark-icon" aria-hidden="true">&#9790;</span>
     </button>
-    <a class="nav-cta" href="https://github.com/Atharv3142M/posEye" target="_blank" rel="noreferrer">GitHub Repo</a>
+    <a class="nav-cta" href="https://github.com/Atharv3142M/posEye" target="_blank" rel="noreferrer">GitHub</a>
     <button class="menu-btn" type="button" aria-label="Open navigation menu" aria-expanded="false">Menu</button>
   </header>
 
@@ -49,18 +49,18 @@
     <section class="page-hero">
       <div class="page-hero-inner">
         <div>
-          <p class="eyebrow">Zero Manual Intermediate Steps</p>
-          <h1>11-Stage Pipeline Journey.</h1>
+          <p class="eyebrow">Video in, model out</p>
+          <h1>The pipeline in 11 stages.</h1>
         </div>
-        <p class="lead">Scroll through each stage of the automated photogrammetry engine. From video ingest and telemetry parsing to dense point clouds and Three.js 3D meshes.</p>
+        <p class="lead">What happens between choosing a video and opening the model. posEye runs every stage in order on your PC, with no manual steps in between.</p>
       </div>
     </section>
 
     <section class="section-pad">
       <div class="section-inner">
         <div class="section-index">
-          <span>Scroll-Driven Pipeline Timeline</span>
-          <span>Tracking Stages 01 to 11</span>
+          <span>Pipeline stages</span>
+          <span>01 to 11</span>
         </div>
 
         <div class="pipeline-layout" style="margin-top:32px;">
@@ -70,7 +70,7 @@
               <span id="hud-phase" class="eyebrow" style="color:var(--accent);">Phase 1 : Ingest &amp; Pre-processing</span>
               <h2 id="hud-title" style="margin-top:10px;font-size:24px;">01 / Video Probing</h2>
               <p id="hud-body" style="font-size:14px;color:var(--muted);line-height:1.6;margin-bottom:18px;">
-                FFprobe reads container duration, FPS, frame count, and resolution before extraction begins.
+                The bundled FFmpeg reads the file's duration, resolution, frame rate and codec.
               </p>
 
               <div class="pipeline-node-diagram" id="hud-node-pills" aria-label="Jump to stage">
@@ -97,18 +97,18 @@
                   </div>
                   <div class="field">
                     <label for="est-rate">Sampling Cadence (fps)</label>
-                    <input id="est-rate" type="number" min="0.2" max="10" step="0.2" value="1">
+                    <input id="est-rate" type="number" min="0.2" max="10" step="0.2" value="3">
                   </div>
                   <div class="field">
-                    <label for="est-keep">Blur &amp; Dedup Survival (% kept)</label>
-                    <input id="est-keep" type="number" min="10" max="100" value="65">
+                    <label for="est-keep">Frames kept after filtering (%)</label>
+                    <input id="est-keep" type="number" min="10" max="100" value="30">
                   </div>
                 </div>
                 <dl class="stats-kv" style="margin-top:14px;">
                   <dt>Extracted Stills</dt>
-                  <dd id="est-raw">90 frames</dd>
-                  <dt>Sent to Construction Engine</dt>
-                  <dd id="est-kept">59 geotagged frames</dd>
+                  <dd id="est-raw">270 frames</dd>
+                  <dt>Sent to the engine</dt>
+                  <dd id="est-kept">81 frames</dd>
                 </dl>
               </div>
             </div>
@@ -120,12 +120,11 @@
             <article class="pipeline-stage-card is-active" data-stage="1" id="stage-card-1">
               <span class="mono" style="font-size:11px;color:var(--accent);">STAGE 01 / PHASE 1 : INGEST</span>
               <h2 style="margin:10px 0 12px;font-size:22px;">Video Probing &amp; Validation</h2>
-              <p>FFprobe inspects container integrity, video codec (H.264 / H.265 / ProRes), frame resolution, FPS, and pixel aspect ratio. If streams are corrupt or missing video tracks, the pipeline halts with actionable diagnostic guidance before consuming system resources.</p>
+              <p>The bundled FFmpeg reads the file's duration, resolution, frame rate and codec. A file with no readable video track stops here with a message, before any heavy work starts. AV1 video is not supported in {{release.version}}; convert it to H.264 or HEVC first.</p>
               <div class="tags" style="margin-top:16px;">
-                <span>FFprobe</span>
-                <span>Codec Check</span>
-                <span>Container Validation</span>
-                <span>Fast Fail</span>
+                <span>FFmpeg</span>
+                <span>Codec check</span>
+                <span>Early stop</span>
               </div>
             </article>
 
@@ -133,11 +132,11 @@
             <article class="pipeline-stage-card" data-stage="2" id="stage-card-2">
               <span class="mono" style="font-size:11px;color:var(--accent);">STAGE 02 / PHASE 1 : INGEST</span>
               <h2 style="margin:10px 0 12px;font-size:22px;">FFmpeg Frame Extraction</h2>
-              <p>Bundled static FFmpeg (101MB standalone binary) samples candidate frames along a configurable cadence (typically 1 to 2 frames per second). Frame filenames strictly encode their zero-indexed sequential order and millisecond timestamps to allow precise alignment with SRT telemetry.</p>
+              <p>FFmpeg samples still frames from the video, three per second by default, and records when each one was taken so it can be matched to the telemetry.</p>
               <div class="tags" style="margin-top:16px;">
-                <span>Static FFmpeg</span>
-                <span>Keyframe Extraction</span>
-                <span>Millisecond Timestamps</span>
+                <span>Bundled FFmpeg</span>
+                <span>3 fps by default</span>
+                <span>Frame times</span>
               </div>
             </article>
 
@@ -145,25 +144,23 @@
             <article class="pipeline-stage-card" data-stage="3" id="stage-card-3">
               <span class="mono" style="font-size:11px;color:var(--accent);">STAGE 03 / PHASE 1 : INGEST</span>
               <h2 style="margin:10px 0 12px;font-size:22px;">Laplacian Blur Filtering</h2>
-              <p>OpenCV calculates the variance of the Laplacian second derivative across each extracted grayscale still. Images suffering from UAV motion blur, gimbal vibration, or lens defocus fall below the threshold (default 100.0) and are discarded to protect reconstruction sharpness.</p>
+              <p>OpenCV measures the variance of the Laplacian of each frame, a common sharpness score. Frames below the threshold (40 by default) are treated as blurred and dropped.</p>
               <div class="tags" style="margin-top:16px;">
                 <span>OpenCV</span>
-                <span>Laplacian Variance</span>
-                <span>Focus Detection</span>
-                <span>Motion Blur Drop</span>
+                <span>Laplacian variance</span>
+                <span>Threshold 40</span>
               </div>
             </article>
 
             <!-- Stage 04 -->
             <article class="pipeline-stage-card" data-stage="4" id="stage-card-4">
               <span class="mono" style="font-size:11px;color:var(--accent);">STAGE 04 / PHASE 1 : INGEST</span>
-              <h2 style="margin:10px 0 12px;font-size:22px;">dHash Deduplication</h2>
-              <p>Perceptual difference hashing (dHash) computes 64-bit structural gradients. Stills captured while the drone was hovering or stationary produce near-zero Hamming distances (&le; 10) and are pruned, reducing reconstruction times by up to 40% while preserving baseline camera overlap.</p>
+              <h2 style="margin:10px 0 12px;font-size:22px;">Near-Duplicate Removal</h2>
+              <p>Frames that are almost the same as the last one kept add processing time but no new view, so posEye drops them. Version 1.0 compares a small image fingerprint (dHash). The 1.1 pre-release measures how far the picture moved instead.</p>
               <div class="tags" style="margin-top:16px;">
-                <span>dHash 64-bit</span>
-                <span>Hamming Distance</span>
-                <span>Hover Pruning</span>
-                <span>40% Speedup</span>
+                <span>Similar frames dropped</span>
+                <span>Hovering</span>
+                <span>Less to process</span>
               </div>
             </article>
 
@@ -171,12 +168,11 @@
             <article class="pipeline-stage-card" data-stage="5" id="stage-card-5">
               <span class="mono" style="font-size:11px;color:var(--accent);">STAGE 05 / PHASE 1 : INGEST</span>
               <h2 style="margin:10px 0 12px;font-size:22px;">SRT Telemetry Parsing</h2>
-              <p>The parser ingests subtitle streams in DJI parenthesized format <code>[latitude: …] [longitude: …] [altitude: …]</code>, CSV logs, or key-value subtitle cues. It normalizes GPS coordinates into WGS 84 decimal degrees and AMSL heights.</p>
+              <p>posEye reads the positions in SRT files from DJI and Autel drones. Heights are the drone's reported absolute altitude; the file does not say which vertical datum they use.</p>
               <div class="tags" style="margin-top:16px;">
-                <span>DJI SRT</span>
+                <span>DJI and Autel SRT</span>
                 <span>WGS 84</span>
-                <span>AMSL Altitude</span>
-                <span>Sub-second Sync</span>
+                <span>Optional</span>
               </div>
             </article>
 
@@ -184,75 +180,71 @@
             <article class="pipeline-stage-card" data-stage="6" id="stage-card-6">
               <span class="mono" style="font-size:11px;color:var(--accent);">STAGE 06 / PHASE 1 : INGEST</span>
               <h2 style="margin:10px 0 12px;font-size:22px;">EXIF GPS Injection</h2>
-              <p>piexif embeds WGS 84 (EPSG:4326) rational coordinates, GPS altitude references, and UTC timestamps into the surviving JPEG headers. Frames matching telemetry within a 1.5-second nearest-neighbor tolerance are stamped, enabling metric scale photogrammetry.</p>
+              <p>The position closest in time, within 1.5 seconds, is written into each kept JPEG as WGS 84 GPS tags. That gives the model an approximate scale and location. Frames with no match stay untagged.</p>
               <div class="tags" style="margin-top:16px;">
                 <span>piexif</span>
-                <span>EXIF 2.31</span>
                 <span>EPSG:4326</span>
-                <span>Metric Grounding</span>
+                <span>Approximate scale</span>
               </div>
             </article>
 
             <!-- Stage 07 -->
             <article class="pipeline-stage-card" data-stage="7" id="stage-card-7">
               <span class="mono" style="font-size:11px;color:var(--accent);">STAGE 07 / PHASE 1 : INGEST</span>
-              <h2 style="margin:10px 0 12px;font-size:22px;">Optional Dynamic Masking</h2>
-              <p>YOLOv8n instance segmentation detects moving transient objects (cars, pedestrians, boats). When enabled in project settings, binary mask PNGs are generated so the reconstruction algorithm ignores fleeting objects that would otherwise cause reconstruction artifacts.</p>
+              <h2 style="margin:10px 0 12px;font-size:22px;">Optional Object Masking</h2>
+              <p>If you turn it on, YOLOv8n finds people, vehicles and animals and writes a mask for each frame, so the engine can leave them out of the reconstruction. It is off by default.</p>
               <div class="tags" style="margin-top:16px;">
                 <span>YOLOv8n</span>
-                <span>Dynamic Masking</span>
-                <span>Artifact Prevention</span>
-                <span>Local PyTorch</span>
+                <span>Off by default</span>
+                <span>Runs locally</span>
               </div>
             </article>
 
             <!-- Stage 08 -->
             <article class="pipeline-stage-card" data-stage="8" id="stage-card-8">
               <span class="mono" style="font-size:11px;color:var(--accent);">STAGE 08 / PHASE 2 : RECONSTRUCTION</span>
-              <h2 style="margin:10px 0 12px;font-size:22px;">Archive Staging &amp; Engine Dispatch</h2>
-              <p>The curated geotagged JPEG stills, EXIF manifests, and optional mask masks are bundled in memory and transferred over localhost HTTP to the local posEye Construction Engine running via Docker.</p>
+              <h2 style="margin:10px 0 12px;font-size:22px;">Engine Dispatch</h2>
+              <p>The kept frames, and masks if there are any, are sent over localhost to the NodeODM container that Docker runs on your PC. Nothing goes to a cloud service.</p>
               <div class="tags" style="margin-top:16px;">
-                <span>Zip Packaging</span>
-                <span>Localhost Dispatch</span>
-                <span>Zero Cloud Upload</span>
+                <span>NodeODM</span>
+                <span>127.0.0.1 only</span>
+                <span>No cloud upload</span>
               </div>
             </article>
 
             <!-- Stage 09 -->
             <article class="pipeline-stage-card" data-stage="9" id="stage-card-9">
               <span class="mono" style="font-size:11px;color:var(--accent);">STAGE 09 / PHASE 2 : RECONSTRUCTION</span>
-              <h2 style="margin:10px 0 12px;font-size:22px;">posEye Construction Engine</h2>
-              <p>The core reconstruction container executes Structure-from-Motion (OpenSfM), dense multi-view stereo matching, Poisson mesh reconstruction, and texture projection. If Docker can see an NVIDIA GPU, posEye turns on GPU feature extraction; otherwise everything runs on the CPU.</p>
+              <h2 style="margin:10px 0 12px;font-size:22px;">Reconstruction</h2>
+              <p>OpenDroneMap solves the camera positions with OpenSfM, builds a dense point cloud, joins it into a mesh and projects texture onto it. If Docker can use an NVIDIA GPU, feature extraction runs there; otherwise everything runs on the CPU.</p>
               <div class="tags" style="margin-top:16px;">
-                <span>GPU feature extraction</span>
-                <span>CPU Fallback</span>
-                <span>Dense MVS</span>
-                <span>Poisson Mesh</span>
+                <span>OpenSfM</span>
+                <span>Dense point cloud</span>
+                <span>Mesh and texture</span>
+                <span>CPU or NVIDIA GPU</span>
               </div>
             </article>
 
             <!-- Stage 10 -->
             <article class="pipeline-stage-card" data-stage="10" id="stage-card-10">
               <span class="mono" style="font-size:11px;color:var(--accent);">STAGE 10 / PHASE 3 : SPATIAL OUTPUTS</span>
-              <h2 style="margin:10px 0 12px;font-size:22px;">Deliverable Extraction &amp; Zip-Slip Validation</h2>
-              <p>The deliverable archive is extracted safely into the job workspace. A defensive Zip-Slip security filter validates canonical destination paths to prevent directory traversal vulnerabilities before handing files to the mesh converter.</p>
+              <h2 style="margin:10px 0 12px;font-size:22px;">Unpacking the Results</h2>
+              <p>The engine returns an archive. posEye checks every path in it before unpacking, so a malformed entry cannot write outside the project folder.</p>
               <div class="tags" style="margin-top:16px;">
-                <span>Zip-Slip Guard</span>
-                <span>Path Traversal Def</span>
-                <span>Output Validation</span>
+                <span>Path checks</span>
+                <span>Zip-Slip guard</span>
               </div>
             </article>
 
             <!-- Stage 11 -->
             <article class="pipeline-stage-card" data-stage="11" id="stage-card-11">
               <span class="mono" style="font-size:11px;color:var(--accent);">STAGE 11 / PHASE 3 : SPATIAL OUTPUTS</span>
-              <h2 style="margin:10px 0 12px;font-size:22px;">Origin-Centered GLB Conversion &amp; Delivery</h2>
-              <p>Trimesh and pygltflib normalize large real-world UTM coordinates into origin-centered coordinates (preventing 32-bit floating point WebGL vertex jitter), convert raw OBJ/MTL into Draco-compressed GLB, and register raw LAZ point clouds and GeoTIFF orthophoto deliverables.</p>
+              <h2 style="margin:10px 0 12px;font-size:22px;">GLB Conversion</h2>
+              <p>The mesh is moved to a local origin, which avoids jitter in the 3D viewer, and written as model.glb. The LAZ point cloud and GeoTIFF orthophoto are kept as the engine made them.</p>
               <div class="tags" style="margin-top:16px;">
-                <span>Draco GLB</span>
-                <span>Origin Centering</span>
-                <span>LAZ Point Cloud</span>
-                <span>GeoTIFF Orthophoto</span>
+                <span>model.glb</span>
+                <span>LAZ</span>
+                <span>GeoTIFF</span>
               </div>
             </article>
           </div>
@@ -264,7 +256,7 @@
   <footer class="site-footer">
     <div class="footer-inner">
       <a class="brand" href="../" aria-label="posEye home">
-        <img src="../posEye-logo.png" alt="posEye logo" width="105" height="28">
+        <img src="../posEye-logo.png" alt="posEye logo" width="117" height="28">
       </a>
       <nav class="footer-links" aria-label="Footer navigation">
         <a href="../">Overview</a>

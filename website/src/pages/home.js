@@ -1,62 +1,47 @@
-import { initChrome, reducedMotion } from '../lib/chrome.js';
+import { initChrome } from '../lib/chrome.js';
 
 initChrome();
 
-const story = document.querySelector('.story');
-const stage = story?.querySelector('.story-stage');
-const canvas = story?.querySelector('.story-canvas');
-const chapters = story?.querySelector('.chapters');
-
-// Enhanced scroll scene only on wide, mouse-driven screens; touch and narrow layouts keep the static plates.
-const wide = window.matchMedia('(min-width: 1024px) and (hover: hover) and (pointer: fine)');
-const disabled = new URLSearchParams(window.location.search).has('static');
-
-function webglAvailable() {
-  try {
-    const c = document.createElement('canvas');
-    return Boolean(window.WebGLRenderingContext && (c.getContext('webgl2') || c.getContext('webgl')));
-  } catch {
-    return false;
-  }
+// Without this script the two pictures simply sit one above the other.
+const compare = document.querySelector('#compare-slider');
+const range = compare?.querySelector('input');
+if (range) {
+  const update = () => {
+    compare.style.setProperty('--cut', `${range.value}%`);
+    range.setAttribute('aria-valuetext', `${range.value}% original frame, ${100 - range.value}% reconstruction`);
+  };
+  compare.classList.add('is-live');
+  range.hidden = false;
+  range.addEventListener('input', update);
+  update();
 }
 
-const root = document.documentElement;
-let running = null;
-let starting = false;
+// Without this script the link opens the film file itself.
+const player = document.querySelector('#film-player');
+const fullLink = document.querySelector('#film-full');
+const status = document.querySelector('#film-status');
+if (player && fullLink) {
+  const source = player.querySelector('source');
+  // A missing or blocked file reports on <source> first, and on the player once it has a src of its own.
+  const failed = () => {
+    status.textContent = 'The video could not be loaded. Check your connection, or use the link to open the file.';
+  };
+  source.addEventListener('error', failed);
+  player.addEventListener('error', failed);
+  player.addEventListener('playing', () => { status.textContent = ''; });
 
-async function enhance() {
-  if (running || starting || !wide.matches) return;
-  starting = true;
-  root.classList.add('js-scene');
-  try {
-    const { startStory } = await import('../lib/home-story.js');
-    if (wide.matches) running = await startStory({ story, stage, canvas, chapters });
-    else root.classList.remove('js-scene');
-  } catch (err) {
-    console.warn('[posEye] Scroll scene unavailable, keeping the poster.', err);
-    story.classList.remove('has-scene');
-    root.classList.remove('js-scene');
-  } finally {
-    starting = false;
-  }
-}
-
-function teardown() {
-  running?.destroy();
-  running = null;
-  story.classList.remove('has-scene');
-  root.classList.remove('js-scene');
-}
-
-if (story && stage && canvas && chapters && !reducedMotion && !disabled && webglAvailable()) {
-  // The poster is the LCP; fetch the 3D payload only after load, when the browser is idle.
-  const kick = () => (window.requestIdleCallback ? window.requestIdleCallback(enhance, { timeout: 1500 }) : setTimeout(enhance, 200));
-  if (document.readyState === 'complete') kick();
-  else window.addEventListener('load', kick, { once: true });
-
-  wide.addEventListener('change', (e) => (e.matches ? enhance() : teardown()));
-  // Turning on reduced motion mid-visit swaps the flight for the static stills straight away.
-  window.matchMedia('(prefers-reduced-motion: reduce)').addEventListener('change', (e) => (e.matches ? teardown() : enhance()));
-} else {
-  root.classList.remove('js-scene');
+  fullLink.addEventListener('click', (event) => {
+    event.preventDefault();
+    const track = document.createElement('track');
+    Object.assign(track, { kind: 'captions', srclang: 'en', label: 'English', src: fullLink.dataset.captions, default: true });
+    player.append(track);
+    player.src = fullLink.href;
+    player.setAttribute('aria-label', 'posEye film, Beyond the Frame, 2 minutes');
+    const file = document.querySelector('#film-file');
+    file.href = fullLink.href;
+    file.textContent = 'Open the full film as a file (36 MB)';
+    fullLink.hidden = true;
+    player.focus();
+    player.play().catch(() => {}); // The controls stay available if the browser refuses to start it.
+  });
 }

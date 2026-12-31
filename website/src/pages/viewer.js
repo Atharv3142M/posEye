@@ -1,9 +1,10 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
-import { initChrome, reducedMotion } from '../lib/chrome.js';
+import { initChrome } from '../lib/chrome.js';
 import {
   addStudioLighting,
   buildVertexPointCloud,
+  clearStageFallback,
   createRenderer,
   hasWebGL,
   loadGLB,
@@ -14,6 +15,17 @@ import {
 initChrome();
 
 const MODELS = {
+  stage: {
+    file: 'stage-field.glb',
+    title: 'Festival field, reconstructed by posEye',
+    source: 'Made by posEye 1.1.0b1 (development version, medium preset) from 86 frames of JB3D drone footage, CC BY 4.0. All 211,870 triangles, textures at full size; Draco and WebP compression for the web.',
+    camera: [-0.45, 0.72, -1.15],
+    target: [0.05, 0.2, 0.05],
+    // The drone footage already contains the daylight, so the texture is shown as filmed instead of lit again.
+    unlit: true,
+    points: 170000,
+    pointSize: 0.012,
+  },
   castle: {
     file: 'showcase-castle.glb',
     title: 'Manorbier Castle (third-party photogrammetry demo)',
@@ -31,7 +43,7 @@ const MODELS = {
 };
 
 const requested = new URLSearchParams(window.location.search).get('model');
-const initialKey = Object.hasOwn(MODELS, requested || '') ? requested : 'castle';
+const initialKey = Object.hasOwn(MODELS, requested || '') ? requested : 'stage';
 
 function setLoader(pct, done = false) {
   const el = document.querySelector('#viewer-loader');
@@ -40,7 +52,7 @@ function setLoader(pct, done = false) {
   const bar = el.querySelector('.stage-bar i');
   const txt = el.querySelector('.loader-text');
   if (bar && Number.isFinite(pct)) bar.style.width = `${pct}%`;
-  if (txt && Number.isFinite(pct)) txt.textContent = `Loading GLB (${pct}%)`;
+  if (txt && Number.isFinite(pct)) txt.textContent = `Loading model (${pct}%)`;
 }
 
 async function initViewer() {
@@ -50,7 +62,7 @@ async function initViewer() {
 
   if (!hasWebGL()) {
     setLoader(100, true);
-    showStageFallback(stageFrame, 'WebGL is unavailable in this browser. The desktop app includes the same Three.js GLB inspector.');
+    showStageFallback(stageFrame, 'This browser cannot show 3D graphics (WebGL is off or missing). The picture shows the model; the posEye desktop app has its own viewer.');
     return;
   }
 
@@ -72,20 +84,27 @@ async function initViewer() {
   grid.material.opacity = 0.25;
   scene.add(grid);
 
-  const measureGroup = new THREE.Group();
-  scene.add(measureGroup);
-
   const contentRoot = new THREE.Group();
   scene.add(contentRoot);
 
   let activeKey = initialKey;
   let activeMode = 'pbr';
   let darkStage = true;
-  let measureMode = false;
-  let measurePoints = [];
   let activeMesh = null;
   let activeCloud = null;
-  let mixer = null;
+
+  // Draw only when something changed. Damping keeps changing the camera for a moment after a drag, which asks for the next frame.
+  let queued = false;
+  const requestRender = () => {
+    if (queued) return;
+    queued = true;
+    requestAnimationFrame(() => {
+      queued = false;
+      controls.update();
+      renderer.render(scene, camera);
+    });
+  };
+  controls.addEventListener('change', requestRender);
 
   const resize = () => {
     const w = stageFrame.clientWidth;
@@ -94,31 +113,23 @@ async function initViewer() {
     renderer.setSize(w, h, false);
     camera.aspect = w / h;
     camera.updateProjectionMatrix();
+    requestRender();
   };
   const ro = new ResizeObserver(resize);
   ro.observe(stageFrame);
   resize();
 
-  const updateMeasureUI = (text) => {
-    const out = document.querySelector('#measure-readout');
-    if (out) out.textContent = text;
-  };
-
-  const clearMeasure = () => {
-    measurePoints = [];
-    while (measureGroup.children.length) {
-      const child = measureGroup.children.pop();
-      child.geometry?.dispose?.();
-      child.material?.dispose?.();
-    }
-    updateMeasureUI(measureMode ? 'Click two points on the 3D surface' : 'Measurement off');
-  };
-
   const applyRenderMode = () => {
-    if (!activeMesh || !activeCloud) return;
+    if (!activeMesh) return;
 
+    if (activeMode === 'cloud' && !activeCloud) {
+      const { points = 32000, pointSize = 0.036 } = MODELS[activeKey];
+      activeCloud = buildVertexPointCloud(activeMesh, points);
+      activeCloud.material.size = pointSize;
+      contentRoot.add(activeCloud);
+    }
     activeMesh.visible = activeMode !== 'cloud';
-    activeCloud.visible = activeMode === 'cloud';
+    if (activeCloud) activeCloud.visible = activeMode === 'cloud';
 
     activeMesh.traverse((obj) => {
       if (!obj.isMesh || !obj.material) return;
@@ -133,6 +144,7 @@ async function initViewer() {
       controls.target.set(0, 0.2, 0);
       controls.update();
     }
+    requestRender();
   };
 
   const resetCamera = () => {
@@ -140,32 +152,36 @@ async function initViewer() {
     camera.position.set(...cfg.camera);
     controls.target.set(...(cfg.target || [0, 0.5, 0]));
     controls.update();
+    requestRender();
   };
 
   const loadSelectedModel = async (key) => {
     activeKey = key;
-    clearMeasure();
     setLoader(10, false);
-
-    while (contentRoot.children.length) contentRoot.remove(contentRoot.children[0]);
-    mixer = null;
+    clearStageFallback(stageFrame);
+    stageFrame.querySelector('.stage-poster').hidden = key !== 'stage'; // The picture shows this model only.
+    contentRoot.clear();
+    activeMesh = null;
+    requestRender();
 
     try {
       const gltf = await loadGLB(MODELS[key].file, (pct) => setLoader(pct, false));
       // Photogrammetry output is Z-up; Three.js is Y-up.
       gltf.scene.rotation.x = MODELS[key].zUp ? -Math.PI / 2 : 0;
+      if (activeKey !== key) return; // Another model was chosen while this one was loading.
       const { root, stats } = normalizeModel(gltf.scene, 5.2);
       activeMesh = root;
-      activeCloud = buildVertexPointCloud(root, 32000);
-      activeCloud.material.size = 0.036;
+      activeMesh.traverse((obj) => {
+        if (!obj.isMesh) return;
+        if (MODELS[key].unlit) {
+          obj.castShadow = false;
+          obj.material = new THREE.MeshBasicMaterial({ map: obj.material.map, side: THREE.DoubleSide, toneMapped: false });
+        }
+        if (obj.material.map) obj.material.map.anisotropy = renderer.capabilities.getMaxAnisotropy();
+      });
+      activeCloud = null;
 
       contentRoot.add(activeMesh);
-      contentRoot.add(activeCloud);
-
-      if (gltf.animations?.length) {
-        mixer = new THREE.AnimationMixer(root.children[0]);
-        mixer.clipAction(gltf.animations[0]).play();
-      }
 
       document.querySelector('#stat-verts').textContent = stats.vertices.toLocaleString();
       document.querySelector('#stat-tris').textContent = stats.triangles.toLocaleString();
@@ -177,48 +193,11 @@ async function initViewer() {
       resetCamera();
       setLoader(100, true);
     } catch {
+      if (activeKey !== key) return;
       setLoader(100, true);
-      showStageFallback(stageFrame, `Unable to load ${MODELS[key].file}.`);
+      showStageFallback(stageFrame, 'The model could not be loaded. Check your connection and try again.', () => loadSelectedModel(key));
     }
   };
-
-  const raycaster = new THREE.Raycaster();
-  const pointer = new THREE.Vector2();
-
-  canvas.addEventListener('click', (e) => {
-    if (!measureMode || !activeMesh) return;
-    const rect = canvas.getBoundingClientRect();
-    pointer.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
-    pointer.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
-    raycaster.setFromCamera(pointer, camera);
-
-    const hits = raycaster.intersectObject(activeMesh, true);
-    if (!hits.length) return;
-    const pt = hits[0].point.clone();
-
-    if (measurePoints.length >= 2) clearMeasure();
-    measurePoints.push(pt);
-
-    const marker = new THREE.Mesh(
-      new THREE.SphereGeometry(0.06, 16, 16),
-      new THREE.MeshBasicMaterial({ color: 0xea8b69 })
-    );
-    marker.position.copy(pt);
-    measureGroup.add(marker);
-
-    if (measurePoints.length === 2) {
-      const dist = measurePoints[0].distanceTo(measurePoints[1]);
-      const lineGeo = new THREE.BufferGeometry().setFromPoints(measurePoints);
-      const line = new THREE.Line(
-        lineGeo,
-        new THREE.LineBasicMaterial({ color: 0xea8b69 })
-      );
-      measureGroup.add(line);
-      updateMeasureUI(`Measured span: ${dist.toFixed(3)} normalized units`);
-    } else {
-      updateMeasureUI('Point A locked. Click Point B on the surface.');
-    }
-  });
 
   document.querySelectorAll('[data-model]').forEach((btn) => {
     btn.addEventListener('click', () => {
@@ -240,43 +219,24 @@ async function initViewer() {
   document.querySelector('#btn-stage-theme')?.addEventListener('click', (e) => {
     darkStage = !darkStage;
     stageFrame.classList.toggle('is-dark', darkStage);
-    e.currentTarget.setAttribute('aria-pressed', String(!darkStage));
-    e.currentTarget.textContent = darkStage ? 'Switch to Mineral Paper Stage' : 'Switch to Drafting Slate Stage';
-  });
-
-  document.querySelector('#btn-measure')?.addEventListener('click', (e) => {
-    measureMode = !measureMode;
-    e.currentTarget.setAttribute('aria-pressed', String(measureMode));
-    e.currentTarget.textContent = measureMode ? 'Disable Surface Measure' : 'Enable Surface Measure';
-    clearMeasure();
+    e.currentTarget.textContent = darkStage ? 'Light background' : 'Dark background';
   });
 
   document.querySelector('#btn-reset-cam')?.addEventListener('click', resetCamera);
 
   window.addEventListener('keydown', (e) => {
-    if (e.key === 'r' || e.key === 'R') resetCamera();
+    if ((e.key === 'r' || e.key === 'R') && !e.ctrlKey && !e.metaKey && !e.altKey) resetCamera();
+  });
+
+  // A browser may take the graphics context away, for example after the PC slept. Three.js rebuilds it; the page has to say so and redraw.
+  canvas.addEventListener('webglcontextlost', () => showStageFallback(stageFrame, 'The browser paused 3D graphics. Reload the page if the model does not come back.'));
+  canvas.addEventListener('webglcontextrestored', () => {
+    clearStageFallback(stageFrame);
+    requestRender();
   });
 
   document.querySelectorAll('[data-model]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.model === initialKey)));
   await loadSelectedModel(initialKey);
-
-  const clock = new THREE.Clock();
-  let raf = 0;
-  const tick = () => {
-    raf = requestAnimationFrame(tick);
-    const dt = Math.min(clock.getDelta(), 0.05);
-    if (mixer && !reducedMotion) mixer.update(dt);
-    controls.update();
-    renderer.render(scene, camera);
-  };
-  tick();
-
-  window.addEventListener('pagehide', () => {
-    cancelAnimationFrame(raf);
-    ro.disconnect();
-    controls.dispose();
-    renderer.dispose();
-  });
 }
 
 initViewer();

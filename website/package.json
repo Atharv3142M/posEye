@@ -8,10 +8,11 @@
     "build": "vite build",
     "preview": "vite preview",
     "test:visual": "playwright test",
-    "test:visual:update": "playwright test --update-snapshots"
+    "test:visual:update": "playwright test --update-snapshots",
+    "release:update": "node scripts/update-release.mjs",
+    "release:check": "node scripts/update-release.mjs --check"
   },
   "dependencies": {
-    "gsap": "^3.13.0",
     "three": "^0.179.1",
     "vite": "^6.4.6"
   },

@@ -12,21 +12,31 @@ npm run preview  # serves dist at http://localhost:4173/posEye/
 
 Routes: `/`, `/pipeline/`, `/viewer/`, `/architecture/`, `/docs/`, `/faq/`, `/download/`, `/contact/`.
 
-## Home page scroll scene
+## Checks
 
-- `src/pages/home.js` is the only script the home page loads up front. It adds no GSAP or Three.js.
-- On wide, mouse-driven screens (min-width 1024px, hover, fine pointer), without reduced motion and with WebGL,
-  it imports `src/lib/home-story.js` after `load`. That module brings in GSAP ScrollTrigger, Three.js and the GLB.
-- One normalized progress value drives everything in `src/lib/castle-scene.js`: a Catmull-Rom camera path through
-  the `KEYS` poses, the scan plane that turns the model's sampled vertices into textured stone, and the label.
-  Scroll is mapped onto that value through anchors at each chapter (`ANCHORS` in `home-story.js`):
-  Silhouette 0-0.12, Capture to 0.3, Reconstruct sweep 0.33-0.6, the dive to 0.74, Inspect at 0.9.
-- The page renders on demand only (no idle loop), caps the pixel ratio at 1.5 and frees GL resources on teardown.
-- The poster image is always in the page and is the LCP element. The canvas only fades in once shaders are compiled,
-  and the page returns to the poster if the GLB fails, WebGL is missing, the context is lost or reduced motion is
-  switched on. Add `?static` to the URL to disable the scene.
-- Touch and narrow layouts never load the scene; each chapter shows a still image (Survey view, Mesh detail, Inspect).
-- The 3D Lab deep link `viewer/?model=castle` opens the same model from the closing camera angle.
+```powershell
+npm run build
+npm run preview                                          # keep this running
+node tests/smoke.mjs http://localhost:4173/posEye/       # all pages, six widths, links, media, video, captions, slider, 3D Lab, download, no JavaScript
+npm run release:check                                    # src/release.json against GitHub
+npm run test:visual:update                               # writes screenshot baselines for this machine
+npm run test:visual                                      # compares with them
+```
+
+Set `BROWSER=firefox` or `BROWSER=webkit` to run the smoke test in another installed Playwright browser.
+Screenshot baselines depend on the operating system. The Windows ones were removed when the pages were redesigned; write new ones on Windows.
+
+## After a stable release
+
+Run `npm run release:update` and commit `src/release.json`. The build puts its values wherever a page says `{{release.version}}`,
+`{{release.installer}}` and so on. The download page also asks GitHub for the newest stable release (never a pre-release) when someone opens it.
+
+## Home page
+
+- `src/pages/home.js` only runs the comparison slider and the switch from trailer to full film. Without it both pictures show and the film link opens the file.
+- The hero line is one CSS animation; with reduced motion it stays still.
+- The seven steps are sticky figures in one grid (`src/styles/home.css`). Each slides over the one before. No scroll script.
+- The videos have `preload="none"`: nothing is fetched until someone presses play.
 
 ## Assets and provenance
 
@@ -34,8 +44,13 @@ Model licences are separate from the site's code licence.
 
 | File | What it is | Source and licence | Notes |
 |---|---|---|---|
-| `public/models/showcase-castle.glb` | Home page and 3D Lab demo (562 KB, 120,935 triangles) | "manorbier castle" by jaymie.james, [Sketchfab](https://sketchfab.com/3d-models/manorbier-castle-cd62131a26af4f19a80ece8881f0b13e), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Downloaded from the Objaverse mirror on [Zenodo](https://zenodo.org/records/10341228) (`cd62131a26af4f19a80ece8881f0b13e.glb`, 15,768,624 bytes, sha256 `37a3996c...b50d9`). Licence re-checked on Sketchfab on 2026-12-19: still CC BY 4.0. | Third-party drone photogrammetry, **not made with posEye**. Modified: simplified to 30%, texture re-encoded as WebP, Draco-compressed, normals dropped. |
-| `public/media/poster-*.webp`, `still-*.webp` | Home poster and chapter stills | Rendered from the GLB above with `tools/render-poster.html` | Same licence and credit as the model |
+| `public/models/stage-field.glb` | 3D Lab, first model (4.7 MB, all 211,870 triangles) | Drone footage: [JB3D](https://zenodo.org/records/22787920) (Hermann, Böhmer, Hinz and Weinmann), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) | **Made with posEye** 1.1.0b1 (development version, commit `e2db857255b9198423c51e6e19f9db4003d95f6b`, medium preset, NodeODM 3.6.2). Modified through excerpting, retiming, lens undistortion, banner lettering softening and 3D reconstruction. Packed with `scripts/build-reconstruction-glb.mjs`: WebP textures at original size, Draco. Local coordinates only, no map position. |
+| `public/media/{hero,hero-mesh,hero-tall,hero-tall-mesh,frame,frames,path,cameras,geometry,model,behind,output-*,app,ortho-full}-*` | Home page pictures: `frame` and `frames` are the original footage, `app` is a screenshot of the posEye viewer, the rest are renders of that run's own files | As above | 3840 x 2160 renders, downscaled only. AVIF at each width and one WebP fallback |
+| `public/media/social-1200x630.jpg`, `film-poster-1280.webp` | Link preview, video poster | As above | |
+| `public/video/posEye-trailer-1080p.mp4` | 30 s trailer (11.8 MB), captions in the picture | As above | Encoded from the master with x264 CRF 25, SSIM 0.966 |
+| `public/video/posEye-beyond-the-frame-1080p.mp4`, `.en.vtt` | 2 min film (37.3 MB) and its captions | As above | Encoded from the uncaptioned master with x264 CRF 27, SSIM 0.957 |
+| `public/media/path5-*.webp` | Second orthophoto example | Path5, Yeom, Seokwon, 2025, [doi.org/10.5281/zenodo.17990832](https://doi.org/10.5281/zenodo.17990832), CC BY 4.0 | Made with a posEye development build, cropped and resized |
+| `public/models/showcase-castle.glb` | 3D Lab, second model (562 KB, 120,935 triangles) | "manorbier castle" by jaymie.james, [Sketchfab](https://sketchfab.com/3d-models/manorbier-castle-cd62131a26af4f19a80ece8881f0b13e), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Downloaded from the Objaverse mirror on [Zenodo](https://zenodo.org/records/10341228) (`cd62131a26af4f19a80ece8881f0b13e.glb`, 15,768,624 bytes, sha256 `37a3996c...b50d9`). Licence re-checked on Sketchfab on 2026-12-19: still CC BY 4.0. | Third-party drone photogrammetry, **not made with posEye**. Modified: simplified to 30%, texture re-encoded as WebP, Draco-compressed, normals dropped. |
 | `public/models/coastal-cliff.glb` | Comparison model in the 3D Lab | Poly Haven "Coastal Cliff 01", CC0 (per the previous site's credit) | Not made with posEye |
 
 Rebuild the castle GLB (dev-only tooling, run from an empty scratch folder; see the header of the script):
@@ -45,12 +60,4 @@ curl.exe -L -o manorbier.glb https://zenodo.org/api/records/10341228/files/cd621
 node <repo>/website/scripts/build-castle-glb.mjs manorbier.glb <repo>/website/public/models/showcase-castle.glb 0.3 82
 ```
 
-Re-render posters after changing a pose: `npm run dev`, open `/posEye/tools/render-poster.html` and screenshot the canvas:
-`?p=0&w=1600&h=900` (desktop poster), `?p=0&w=800&h=600&cam=-92,12,-104&at=-4,6,-6` (narrow poster),
-`?p=0.62`, `?p=0.5` and `?p=0.9` with `w=1200&h=800` (stills). Convert to WebP. `?ps=0,0.3,0.6` renders a contact sheet.
-
-### Not available yet
-
-- No posEye run of a striking single subject is published. A local posEye run of the CC BY 3.0 Kenilworth Castle
-  drone video (Wikimedia Commons) aligned all frames but produced a fragmented mesh with no scale, so it is not used.
-- No LAZ point cloud or GeoTIFF orthophoto from a posEye run is published; the page lists those files by name only.
+The film masters are not in this repository. Do not add them: only the web versions above belong here.

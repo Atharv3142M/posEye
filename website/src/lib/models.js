@@ -132,11 +132,11 @@ export function buildVertexPointCloud(root, maxPoints = 22000) {
   );
 }
 
-export function createRenderer(canvas, { maxPixelRatio = 1.75 } = {}) {
+export function createRenderer(canvas, { maxPixelRatio = 2 } = {}) {
   const renderer = new THREE.WebGLRenderer({
     canvas,
     alpha: true,
-    antialias: window.innerWidth > 720,
+    antialias: true,
     powerPreference: 'high-performance',
   });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, maxPixelRatio));
@@ -182,11 +182,25 @@ export function addStudioLighting(scene) {
   return { hemi, key, rim, shadowGround };
 }
 
-export function showStageFallback(container, message) {
-  const existing = container.querySelector('.webgl-fallback');
-  if (existing) return;
+export function showStageFallback(container, message, retry) {
+  clearStageFallback(container);
   const box = document.createElement('div');
   box.className = 'webgl-fallback';
-  box.textContent = message;
-  container.appendChild(box);
+  box.setAttribute('role', 'alert');
+  const text = document.createElement('p');
+  text.textContent = message;
+  box.append(text);
+  if (retry) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'button primary';
+    button.textContent = 'Try again';
+    button.addEventListener('click', retry);
+    box.append(button);
+  }
+  container.append(box);
+}
+
+export function clearStageFallback(container) {
+  container.querySelector('.webgl-fallback')?.remove();
 }
