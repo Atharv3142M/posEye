@@ -28,7 +28,8 @@ on:
         type: string
       confirm:
         description: "Type publish-1.1.0 to publish posEye 1.1.0 as the latest, stable release (needed only when dry_run is false)"
-        required: true
+        required: false
+        default: ""
         type: string
 
 permissions:
@@ -86,8 +87,9 @@ jobs:
           test "$(echo "$run" | jq -r .head_branch)" = "main" || { echo "Run $RUN_ID is not a main run. Stop."; exit 1; }
           test "$(echo "$run" | jq -r .conclusion)" = "success" || { echo "Run $RUN_ID did not succeed. Stop."; exit 1; }
           # The repeat-build gate must have passed for this commit (unpacked app files identical).
-          jobs=$(gh api --paginate "repos/$REPO/actions/runs/$RUN_ID/jobs" --jq '.jobs[] | select(.name | test("Repeat")) | .conclusion')
-          echo "repeat-build job conclusion(s): $jobs"
+          # The repeat-build check is a step inside the desktop job, not a job of its own.
+          jobs=$(gh api --paginate "repos/$REPO/actions/runs/$RUN_ID/jobs" --jq '.jobs[].steps[] | select(.name | test("Repeat the installer build")) | .conclusion')
+          echo "repeat-build step conclusion(s): $jobs"
           if [ -z "$jobs" ] || echo "$jobs" | grep -qv '^success$'; then
             echo "Repeat-build check did not pass. Stop."; exit 1
           fi
