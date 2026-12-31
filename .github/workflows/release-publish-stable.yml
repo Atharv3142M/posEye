@@ -16,8 +16,13 @@ on:
         description: "Full commit SHA that run built (must be on main)"
         required: true
         type: string
+      dry_run:
+        description: "true (default): check everything and publish NOTHING. false: create the tag and the release"
+        required: true
+        default: "true"
+        type: string
       confirm:
-        description: "Type publish-1.1.0 to publish posEye 1.1.0 as the latest, stable release"
+        description: "Type publish-1.1.0 to publish posEye 1.1.0 as the latest, stable release (needed only when dry_run is false)"
         required: true
         type: string
 
@@ -42,9 +47,14 @@ jobs:
     steps:
       - name: Confirm the request
         run: |
-          if [ "${{ inputs.confirm }}" != "publish-1.1.0" ]; then
+          if [ "${{ inputs.dry_run }}" != "true" ] && [ "${{ inputs.dry_run }}" != "false" ]; then
+            echo "dry_run must be true or false."; exit 1
+          fi
+          if [ "${{ inputs.dry_run }}" = "false" ] && [ "${{ inputs.confirm }}" != "publish-1.1.0" ]; then
             echo "Not confirmed. Re-run and type publish-1.1.0 exactly."; exit 1
           fi
+          echo "DRY_RUN=${{ inputs.dry_run }}" >> "$GITHUB_ENV"
+          echo "### posEye 1.1.0 publish: dry_run=${{ inputs.dry_run }}" >> "$GITHUB_STEP_SUMMARY"
           if ! [[ "$HEAD_SHA" =~ ^[0-9a-f]{40}$ ]]; then echo "head_sha must be a full 40-character SHA"; exit 1; fi
           if ! [[ "$RUN_ID" =~ ^[0-9]+$ ]]; then echo "run_id must be a number"; exit 1; fi
 
@@ -101,6 +111,11 @@ jobs:
       - name: Publish the tag and the release
         run: |
           set -euo pipefail
+          if [ "$DRY_RUN" = "true" ]; then
+            echo "DRY RUN: nothing was published. No tag, no release, no asset was created." | tee -a "$GITHUB_STEP_SUMMARY"
+            echo "Would tag $TAG at $HEAD_SHA and publish the installer as the latest stable release." | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
           # Tag: create it at the commit, or reuse it only if it already sits there
           tag_sha=$(gh api "repos/$REPO/git/ref/tags/$TAG" --jq '.object.sha' 2>/dev/null || true)
           if [ -n "$tag_sha" ]; then
@@ -133,6 +148,7 @@ jobs:
           for f in checked/posEye.Setup.$VERSION.exe checked/SHA256SUMS.txt sources/*; do upload "$f"; done
 
       - name: Verify the public release
+        if: env.DRY_RUN == 'false'
         run: |
           gh api "repos/$REPO/releases/tags/$TAG" --jq '"\(.tag_name) draft=\(.draft) prerelease=\(.prerelease) \(.html_url)"'
           latest=$(gh api "repos/$REPO/releases/latest" --jq .tag_name)
