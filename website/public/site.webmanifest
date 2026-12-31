@@ -1,7 +1,7 @@
 {
   "name": "posEye",
   "short_name": "posEye",
-  "description": "Turn drone video and its SRT telemetry into a 3D model on your Windows PC.",
+  "description": "Turn drone video into an interactive 3D model on your own Windows PC.",
   "start_url": "./",
   "scope": "./",
   "display": "browser",
