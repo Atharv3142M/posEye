@@ -1,5 +1,7 @@
 # FFmpeg licence, source and the v1.0.0 gap
 
+**Status for 1.1.0 (checked 2026-12-31 on main):** the installer ships the minimal LGPL 2.1 build from `scripts/build-ffmpeg-windows.sh`, not the gyan.dev GPL build. The x265 gap below applies to the GPL build, used by v1.0.0 and earlier, and to `LIBRARY_SOURCES.tsv`. It does not apply to 1.1.0.
+
 Checked 2026-12-28. Release-blocking for 1.1; the v1.0.0 gap is for Atharv to decide.
 
 ## What the shipped FFmpeg is

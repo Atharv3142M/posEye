@@ -30,7 +30,7 @@ posEye turns drone video and telemetry into georeferenced 3D models and GIS outp
 - Projects use interpolated positions: each still is taken at the moment its GPS is looked up. Drones that log once a second no longer give several stills the same position.
 - Near-duplicate frames are dropped by how far the picture moved, not by brightness pattern. This keeps frames from a moving pass. Reconstruction takes 20% to 45% longer on the flights tested, because more frames are kept.
 - The engine's options, including the GPS accuracy prior, are recorded in the project record.
-- The FFmpeg licence, build configuration and source notice are packaged in the installer. The source offer is described under Known issues.
+- The FFmpeg licence, build configuration and source notice are packaged in the installer (LGPL build, see *FFmpeg source*).
 
 ## Fixed
 
@@ -57,20 +57,21 @@ posEye turns drone video and telemetry into georeferenced 3D models and GIS outp
 - **Variable frame-rate footage has not been tested on real flights.** No licensed recording is available ([issue 18](https://github.com/Atharv3142M/posEye/issues/18)).
 - **Older Autel recordings (legacy SRT format) have not been tested on real flights.** No licensed recording is available ([issue 18](https://github.com/Atharv3142M/posEye/issues/18)).
 - **AV1 video does not open** unless a dav1d-capable build is used ([issue 154](https://github.com/Atharv3142M/posEye/issues/154)).
-- **FFmpeg source.** Source for FFmpeg 9.1 and the other libraries in the bundled `ffmpeg.exe` is attached to this release (see *FFmpeg source* below). **The GPL source for x265 4.3-107 is not attached yet, so this line must not be published as final.**
+- **FFmpeg source.** The FFmpeg 9.1 and zlib sources are attached to this release (see *FFmpeg source* below).
 
 ## FFmpeg source
 
-The installer bundles `ffmpeg.exe`: FFmpeg 9.1, gyan.dev essentials build (`ffmpeg-9.1-essentials_build.zip`), SHA-256 of `ffmpeg.exe` `ED8F66CB877087A96F5BBB40A2944F0E764F2AD8870D5CB647360D912E62BC07`. It is built with `--enable-gpl --enable-version3` and is licensed under the GNU GPL version 3 or later. The licence, build configuration and source notice are in `resources\ffmpeg-notices\` in the installer.
+The installer bundles `ffmpeg.exe`, built by posEye from the FFmpeg 9.1 source for this release. It is licensed under the **GNU Lesser General Public License version 2.1 or later**, and contains no GPL component. Its only external library is zlib 1.3.1, under the zlib licence. The configure line, the build script and the SHA-256 of `ffmpeg.exe` are in `resources\ffmpeg-notices\` in the installer.
 
 Source offered with this release:
 
-- FFmpeg 9.1 release archive `ffmpeg-9.1.tar.xz` (SHA-256 `1A4D394AE63D190A526CD052EB4415C156B5C5E2DF37EFAB41A7DE0B8FDE2433`), with its signature `ffmpeg-9.1.tar.xz.asc`, signed by the FFmpeg release key `FCF986EA15E6E293A5644F10B4322F04D67658D8`. Also at https://ffmpeg.org/releases/ffmpeg-9.1.tar.xz.
-- Source of the other libraries linked into the build, each at the exact commit or release archive listed in `LIBRARY_SOURCES.tsv`, in `posEye-ffmpeg-9.1-sources.tar` (SHA-256 in `.sha256`).
-
-Not yet provided: the source of x265 4.3-107-g0aa41217, and the source of 13 libraries listed as not obtained in the bundle. **Do not publish this section until these are either attached or the binary is rebuilt without them.** See `Docs/RELEASE_GATES_1.1.0.md`.
+- FFmpeg 9.1 source archive `ffmpeg-9.1.tar.xz` (SHA-256 `1A4D394AE63D190A526CD052EB4415C156B5C5E2DF37EFAB41A7DE0B8FDE2433`), with its signature `ffmpeg-9.1.tar.xz.asc`, signed by the FFmpeg release key `FCF986EA15E6E293A5644F10B4322F04D67658D8`. Also at https://ffmpeg.org/releases/ffmpeg-9.1.tar.xz.
+- zlib 1.3.1 source (SHA-256 `17e88863f3600672ab49182f217281b6fc4d3c762bde361935e436a95214d05c`), also at https://codeload.github.com/madler/zlib/tar.gz/refs/tags/v1.3.1.
+- The build script `scripts/build-ffmpeg-windows.sh` from this repository's tagged commit.
 
 The posEye licence, GPLv3, is in `LICENSE.txt` in the installer.
+
+Earlier releases: v1.0.0 shipped a GPL build of FFmpeg from gyan.dev. Its source offer is described on its own release page.
 
 ## Requirements
 
