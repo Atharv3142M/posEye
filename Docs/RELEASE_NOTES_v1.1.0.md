@@ -1,10 +1,10 @@
 # posEye 1.1.0
 
-> **Unsigned installer.** This release's Windows installer is not code-signed. Windows SmartScreen may warn, and Smart App Control, where it is on, may block it. posEye has no per-app exception to offer. Check the SHA-256 below before you run it.
+> **Unsigned installer.** This release's Windows installer is not code-signed. Windows SmartScreen may warn, and Smart App Control, where it is on, may block it. Smart App Control has no per-app exception that posEye can add. Check the SHA-256 below before you run it.
 >
 > **Not tested:** a clean Windows 11 install, and engine setup on Windows 11 with Docker Desktop installed. Variable frame-rate and older Autel recordings have not been tested on real flights. SmartScreen and Smart App Control behaviour was not tested.
 
-The previous stable download is [v1.0.0](RELEASE_NOTES_v1.0.0.md). Projects saved by this release gain new records, and older versions do not read those records. Copy your projects before you upgrade.
+The previous stable download is [v1.0.1](https://github.com/Atharv3142M/posEye/releases/tag/v1.0.1). Projects saved by this release gain new records, and older versions do not read those records. Copy your projects before you upgrade.
 
 posEye turns drone video and telemetry into georeferenced 3D models and GIS outputs, on your own PC. This release adds an offline 2D map, heights, measurements, an accuracy check against independent points, resume, a project record and a comparison of repeat runs.
 
@@ -45,7 +45,7 @@ posEye turns drone video and telemetry into georeferenced 3D models and GIS outp
 
 ## Known issues
 
-- **Camera heights can be wrong by metres.** On the same frames the engine sometimes solves a camera path that is tilted or bent. In the tests, the solved height minus GPS spread was about 0.1 m when good and 1.7 to 1.8 m when bad. posEye warns when this happens, but it does not fix it. The retry offer is shown when the warning appears. Do not use heights or volumes from a project without checking them against the warning and independent points. Details: [CAMERA_HEIGHT_FAULT.md](CAMERA_HEIGHT_FAULT.md).
+- **Camera heights can be wrong by metres.** On the same frames the engine sometimes solves a camera path that is tilted or bent. In the tests, the solved height minus GPS spread was about 0.1 m when good and 1.7 to 1.8 m when bad. posEye warns when this happens, but it does not fix it. The retry offer is shown when the warning appears. Do not use heights or volumes from a project without checking them against the warning and independent points. Details: [CAMERA_HEIGHT_FAULT.md](https://github.com/Atharv3142M/posEye/blob/19cc5a0161491f4296d97030bc6433a76c93ffaa/Docs/CAMERA_HEIGHT_FAULT.md).
 - **Fast is not repeatable.** Two identical runs of the same 14 s clip gave models of 72,000 and 28,000 triangles. Results differ between identical runs.
 - **Accuracy numbers are for one flight only.** Independent checks on one Phantom 4 RTK flight gave 0.37 to 0.39 m 3D RMS at Fast with three withheld targets. That is not an accuracy claim for posEye.
 - **Comparison between flights is provisional.** Two identical 14-second runs of Path5 still show 2.4% of the overlap as changed by 2 m or more. 21% of the overlap is not measured and 27% has no heights. The stable-ground check fails at 4.9% against a 1% limit. Volumes are withheld where more than 10% is rough or next to a gap, or where heights or the camera path disagree. No pair of separate flights over one site has been tested yet.
@@ -53,7 +53,7 @@ posEye turns drone video and telemetry into georeferenced 3D models and GIS outp
 - **Clean Windows 11 install has not been tested,** and engine setup on Windows 11 with Docker Desktop was not tested. Engine setup was tested on hosted Windows Server 2025 with Docker Engine in WSL 2 ([issue 13](https://github.com/Atharv3142M/posEye/issues/13)).
 - **Resume and queue in the installed app with the real engine** passed on hosted Windows Server 2025 with Docker Engine in WSL 2, on 20 seconds of Path5 at Fast. It has not been run on a user's PC.
 - **Two projects at once** are not offered. The engine runs one task at a time by default.
-- **Frame filter trade-off.** On Path5 the new filter keeps 166 frames and covers about 12% less ground than the previous filter in the map. The owner has not yet judged whether this is acceptable; it may not suit every flight.
+- **Frame filter trade-off.** On Path5 the new filter keeps 166 frames and covers about 12% less ground than the previous filter in the map.
 - **Variable frame-rate footage has not been tested on real flights.** No licensed recording is available ([issue 18](https://github.com/Atharv3142M/posEye/issues/18)).
 - **Older Autel recordings (legacy SRT format) have not been tested on real flights.** No licensed recording is available ([issue 18](https://github.com/Atharv3142M/posEye/issues/18)).
 - **AV1 video does not open** unless a dav1d-capable build is used ([issue 154](https://github.com/Atharv3142M/posEye/issues/154)).
@@ -71,7 +71,7 @@ Source offered with this release:
 
 The posEye licence, GPLv3, is in `LICENSE.txt` in the installer.
 
-Earlier releases: v1.0.0 shipped a GPL build of FFmpeg from gyan.dev. Its source offer is described on its own release page.
+Earlier releases: v1.0.0 shipped a GPL build of FFmpeg from gyan.dev, described on its [release page](https://github.com/Atharv3142M/posEye/releases/tag/v1.0.0). v1.0.1 already shipped this same minimal LGPL build, described on its [release page](https://github.com/Atharv3142M/posEye/releases/tag/v1.0.1).
 
 ## Requirements
 
@@ -96,8 +96,8 @@ Get-FileHash -Algorithm SHA256 .\posEye.Setup.1.1.0.exe
 - Repeat build: every unpacked app file is identical in two builds of one commit. The installer's compressed stream differs, because of stored file times, which are documented in `Docs/REPEAT_BUILD_CHECK.md`.
 - Projects made by 1.0.0 open, list, serve their model and export in this version (regression test).
 
-Full evidence: [RELEASE_GATES_1.1.0.md](RELEASE_GATES_1.1.0.md).
+Full evidence: [RELEASE_GATES_1.1.0.md](https://github.com/Atharv3142M/posEye/blob/19cc5a0161491f4296d97030bc6433a76c93ffaa/Docs/RELEASE_GATES_1.1.0.md).
 
-## Changes since 1.0.0
+## Changes since 1.0.1
 
-Compare: [v1.0.0...v1.1.0](https://github.com/Atharv3142M/posEye/compare/v1.0.0...v1.1.0)
+Compare: [v1.0.1...v1.1.0](https://github.com/Atharv3142M/posEye/compare/v1.0.1...v1.1.0)
