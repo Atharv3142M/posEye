@@ -104,15 +104,11 @@ jobs:
           test -n "$sums" || { echo "SHA256SUMS.txt not found in the run artifact. Stop."; exit 1; }
           echo "INSTALLER_FILE=$inst" >> "$GITHUB_ENV"
           sum=$(sha256sum "$inst" | cut -d' ' -f1)
-          # The artifact's SHA256SUMS.txt was written from the first build, but the uploaded installer is the
-          # second build (the repeat-build step rebuilds it). The smoke tests ran on the uploaded file.
-          # So the checksum published is the uploaded installer's, written to a new SHA256SUMS.txt here.
-          if ! grep -i -q -F "$sum" "$sums"; then
-            echo "Note: the run's SHA256SUMS.txt lists $(cut -d' ' -f1 "$sums"), not the uploaded installer $sum. Publishing the uploaded installer's checksum."
+          # CI writes the hash in uppercase (Get-FileHash): compare without case, and check the file name on the same line.
+          if ! grep -i -q -F "$sum *$(basename "$inst")" "$sums"; then
+            echo "SHA256SUMS.txt does not list this installer's hash and name ($sum). Stop."; exit 1
           fi
-          printf '%s *%s\n' "$sum" "$(basename "$inst")" > "$RUNNER_TEMP/SHA256SUMS.txt"
-          echo "SUMS_FILE=$RUNNER_TEMP/SHA256SUMS.txt" >> "$GITHUB_ENV"
-          echo "installer sha256: $sum"
+          echo "SUMS_FILE=$sums" >> "$GITHUB_ENV"
           echo "installer sha256: $sum"
 
       - name: Fetch and verify the FFmpeg and zlib sources offered with the release
