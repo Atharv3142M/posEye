@@ -140,7 +140,8 @@ jobs:
             exit 0
           fi
           # Tag: create it at the commit, or reuse it only if it already sits there
-          tag_sha=$(gh api "repos/$REPO/git/ref/tags/$TAG" --jq '.object.sha' 2>/dev/null || true)
+          # gh prints the 404 body to stdout, so take the value only when the call succeeds.
+          if tag_sha=$(gh api "repos/$REPO/git/ref/tags/$TAG" --jq '.object.sha' 2>/dev/null); then :; else tag_sha=""; fi
           if [ -n "$tag_sha" ]; then
             [ "$tag_sha" = "$HEAD_SHA" ] || { echo "Tag $TAG is at $tag_sha, not $HEAD_SHA. Stop."; exit 1; }
             echo "Tag $TAG already at $HEAD_SHA"
@@ -149,7 +150,7 @@ jobs:
             echo "created tag $TAG at $HEAD_SHA"
           fi
           # Release: create it as the latest, stable (not a prerelease), or reuse it if it is published
-          rel_id=$(gh api "repos/$REPO/releases/tags/$TAG" --jq '.id' 2>/dev/null || true)
+          if rel_id=$(gh api "repos/$REPO/releases/tags/$TAG" --jq '.id' 2>/dev/null); then :; else rel_id=""; fi
           if [ -n "$rel_id" ]; then
             echo "Release $TAG already exists (id $rel_id); adding only missing assets"
           else
