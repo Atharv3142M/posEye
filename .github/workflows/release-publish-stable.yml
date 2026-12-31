@@ -21,6 +21,11 @@ on:
         required: true
         default: "true"
         type: string
+      notes_sha:
+        description: "Optional: a commit on main to read Docs/RELEASE_NOTES_v1.1.0.md from. Empty means head_sha. The installer is still the one built at head_sha."
+        required: false
+        default: ""
+        type: string
       confirm:
         description: "Type publish-1.1.0 to publish posEye 1.1.0 as the latest, stable release (needed only when dry_run is false)"
         required: true
@@ -44,6 +49,7 @@ jobs:
       TAG: "v1.1.0"
       RUN_ID: ${{ inputs.run_id }}
       HEAD_SHA: ${{ inputs.head_sha }}
+      NOTES_SHA: ${{ inputs.notes_sha || inputs.head_sha }}
     steps:
       - name: Confirm the request
         run: |
@@ -57,6 +63,7 @@ jobs:
           echo "### posEye 1.1.0 publish: dry_run=${{ inputs.dry_run }}" >> "$GITHUB_STEP_SUMMARY"
           if ! [[ "$HEAD_SHA" =~ ^[0-9a-f]{40}$ ]]; then echo "head_sha must be a full 40-character SHA"; exit 1; fi
           if ! [[ "$RUN_ID" =~ ^[0-9]+$ ]]; then echo "run_id must be a number"; exit 1; fi
+          if ! [[ "$NOTES_SHA" =~ ^[0-9a-f]{40}$ ]]; then echo "notes_sha must be a full 40-character SHA"; exit 1; fi
 
       - uses: actions/checkout@v4
         with:
@@ -67,6 +74,10 @@ jobs:
         run: |
           git fetch -q origin main
           git merge-base --is-ancestor "$HEAD_SHA" origin/main || { echo "$HEAD_SHA is not on main. Stop."; exit 1; }
+          git merge-base --is-ancestor "$NOTES_SHA" origin/main || { echo "notes commit $NOTES_SHA is not on main. Stop."; exit 1; }
+          git show "$NOTES_SHA:Docs/RELEASE_NOTES_v1.1.0.md" > "$RUNNER_TEMP/release-notes.md" || { echo "No release notes at $NOTES_SHA. Stop."; exit 1; }
+          echo "Release notes read from $NOTES_SHA"
+          echo "RELEASE_NOTES_FILE=$RUNNER_TEMP/release-notes.md" >> "$GITHUB_ENV"
 
       - name: Check the build run succeeded on that commit
         run: |
@@ -104,9 +115,9 @@ jobs:
 
       - name: Check the release notes have no placeholder text
         run: |
-          notes=Docs/RELEASE_NOTES_v1.1.0.md
-          test -f "$notes" || { echo "$notes missing. Stop."; exit 1; }
-          if grep -n -E "PLACEHOLDER|Do not publish|\[Results|not final" "$notes"; then
+          notes="$RELEASE_NOTES_FILE"
+          test -s "$notes" || { echo "release notes missing. Stop."; exit 1; }
+          if grep -n -i -E "PLACEHOLDER|do not publish|\[results|not final|pre-release|beta|draft|TBD" "$notes"; then
             echo "Release notes still contain placeholder text. Stop."; exit 1
           fi
 
@@ -134,7 +145,7 @@ jobs:
           else
             rel_id=$(gh api -X POST "repos/$REPO/releases" \
               -f tag_name="$TAG" -f target_commitish="$HEAD_SHA" -f name="posEye $VERSION" \
-              -f body="$(cat Docs/RELEASE_NOTES_v1.1.0.md)" \
+              -f body="$(cat "$RELEASE_NOTES_FILE")" \
               -F draft=false -F prerelease=false -f make_latest=true --jq '.id')
             echo "created release $TAG (id $rel_id)"
           fi
