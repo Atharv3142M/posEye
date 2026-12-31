@@ -4,9 +4,9 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#F2EFE8">
-  <meta name="description" content="System architecture of posEye: Electron shell, FastAPI orchestrator, Python frame pipeline, and local posEye Construction Engine.">
+  <meta name="description" content="How posEye is built: the Electron desktop app, the local FastAPI service, the Python frame pipeline and the OpenDroneMap engine in Docker.">
   <title>Architecture | posEye</title>
-  <link rel="icon" type="image/png" href="../posEye-logo.png">
+  <link rel="icon" type="image/png" href="../icon-192.png">
   <link rel="apple-touch-icon" href="../apple-touch-icon.png">
   <link rel="manifest" href="../site.webmanifest">
   <link rel="stylesheet" href="../src/styles/base.css">
@@ -14,9 +14,9 @@
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="posEye">
   <meta property="og:title" content="Architecture | posEye">
-  <meta property="og:description" content="System architecture of posEye: Electron shell, FastAPI orchestrator, Python frame pipeline, and local posEye Construction Engine.">
+  <meta property="og:description" content="How posEye is built: the Electron desktop app, the local FastAPI service, the Python frame pipeline and the OpenDroneMap engine in Docker.">
   <meta property="og:url" content="https://atharv3142m.github.io/posEye/architecture/">
-  <meta property="og:image" content="https://atharv3142m.github.io/posEye/media/poster-1600.webp">
+  <meta property="og:image" content="https://atharv3142m.github.io/posEye/media/social-1200x630.jpg">
   <meta name="twitter:card" content="summary_large_image">
 </head>
 <body>
@@ -24,7 +24,7 @@
 
   <header class="site-header">
     <a class="brand" href="../" aria-label="posEye home">
-      <img src="../posEye-logo.png" alt="posEye logo" width="120" height="32">
+      <img src="../posEye-logo.png" alt="posEye logo" width="133" height="32">
     </a>
 
     <nav class="navlinks" aria-label="Primary navigation">
@@ -41,7 +41,7 @@
       <span class="light-icon" aria-hidden="true">&#9728;</span>
       <span class="dark-icon" aria-hidden="true">&#9790;</span>
     </button>
-    <a class="nav-cta" href="https://github.com/Atharv3142M/posEye" target="_blank" rel="noreferrer">GitHub Repo</a>
+    <a class="nav-cta" href="https://github.com/Atharv3142M/posEye" target="_blank" rel="noreferrer">GitHub</a>
     <button class="menu-btn" type="button" aria-label="Open navigation menu" aria-expanded="false">Menu</button>
   </header>
 
@@ -52,7 +52,7 @@
           <p class="eyebrow">Four-Layer Local System</p>
           <h1>Desktop Architecture.</h1>
         </div>
-        <p class="lead">Designed to keep heavy video extraction, EXIF geotagging, containerized reconstruction, and interactive GLB inspection synchronized locally on a single machine.</p>
+        <p class="lead">Four parts, all on one Windows PC: the desktop app, a local API, the frame pipeline and the reconstruction engine in Docker.</p>
       </div>
     </section>
 
@@ -65,18 +65,21 @@
               <button class="ctrl-btn" type="button" data-layer="desktop" aria-pressed="true">Desktop Shell</button>
               <button class="ctrl-btn" type="button" data-layer="orchestrator" aria-pressed="false">Orchestrator API</button>
               <button class="ctrl-btn" type="button" data-layer="pipeline" aria-pressed="false">Frame Pipeline</button>
-              <button class="ctrl-btn" type="button" data-layer="engine" aria-pressed="false">Construction Engine</button>
+              <button class="ctrl-btn" type="button" data-layer="engine" aria-pressed="false">Engine</button>
             </div>
             <div>
               <h2 id="layer-title">Desktop Shell &amp; Viewer (apps/desktop)</h2>
-              <p id="layer-body" style="margin-top:10px;"></p>
+              <p id="layer-body" style="margin-top:10px;">Electron wraps the React interface and the Three.js viewer, starts the local API and looks after the engine container.</p>
             </div>
             <dl id="layer-facts" class="stats-kv"></dl>
           </div>
 
           <figure class="arch-plate">
-            <img src="../media/still-inspect.webp" width="1200" height="800" loading="lazy" decoding="async" alt="A textured photogrammetry mesh of a castle round tower and gatehouse, rendered in the browser.">
-            <figcaption class="note">What the end of the chain looks like: a textured GLB mesh rendered in the browser. This model is third-party photogrammetry ("manorbier castle" by jaymie.james, CC BY 4.0), not a posEye output.</figcaption>
+            <picture>
+              <source type="image/avif" srcset="../media/app-640.avif 640w, ../media/app-960.avif 960w, ../media/app-1280.avif 1280w, ../media/app-1920.avif 1920w" sizes="(min-width: 980px) 44vw, 88vw">
+              <img src="../media/app-960.webp" width="1920" height="1080" loading="lazy" decoding="async" alt="The posEye desktop viewer showing a reconstructed festival field, with buttons for 3D, Map, Compare, Orbit, Measure and Export.">
+            </picture>
+            <figcaption class="note">The end of the chain: the desktop viewer with a finished project open. Screenshot of development version 1.1.0b1; 1.0 looks slightly different. Drone footage: <a href="../#credits">JB3D, CC BY 4.0</a>.</figcaption>
           </figure>
         </div>
       </div>
@@ -99,7 +102,7 @@
         <div class="principle-row">
           <span class="principle-num">02</span>
           <h3>Zip-Slip Path Validation</h3>
-          <p>Downloaded construction archives are normalized and boundary-checked before extraction so malformed relative entries cannot write outside job directories.</p>
+          <p>Result archives from the engine are normalized and boundary-checked before extraction so malformed relative entries cannot write outside job directories.</p>
           <span class="principle-tag">Sanitization</span>
         </div>
 
@@ -116,7 +119,7 @@
   <footer class="site-footer">
     <div class="footer-inner">
       <a class="brand" href="../" aria-label="posEye home">
-        <img src="../posEye-logo.png" alt="posEye logo" width="105" height="28">
+        <img src="../posEye-logo.png" alt="posEye logo" width="117" height="28">
       </a>
       <nav class="footer-links" aria-label="Footer navigation">
         <a href="../">Overview</a>

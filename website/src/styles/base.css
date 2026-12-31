@@ -184,11 +184,12 @@ svg {
 .navlinks {
   display: flex;
   align-items: center;
-  gap: 22px;
+  gap: clamp(12px, 1.5vw, 22px);
   margin-left: auto;
 }
 
 .navlinks a {
+  white-space: nowrap;
   font: 500 12px/1 var(--font-mono);
   letter-spacing: 0.07em;
   text-transform: uppercase;
@@ -224,13 +225,13 @@ svg {
 
 [data-theme="dark"] .brand img {
   mix-blend-mode: normal;
-  filter: brightness(0) invert(1);
+  filter: invert(1) hue-rotate(180deg); /* light letters, same orange */
 }
 
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) .brand img {
     mix-blend-mode: normal;
-    filter: brightness(0) invert(1);
+    filter: invert(1) hue-rotate(180deg); /* light letters, same orange */
   }
 }
 
@@ -311,6 +312,10 @@ svg {
   background: var(--surface);
   color: var(--ink);
   transition: transform 0.2s ease, border-color 0.2s ease, background 0.2s ease, color 0.2s ease;
+}
+
+.button[hidden] {
+  display: none;
 }
 
 .button:hover {
@@ -472,14 +477,22 @@ svg {
 
 .webgl-fallback {
   position: absolute;
-  inset: 0;
-  display: grid;
-  place-items: center;
-  padding: 24px;
-  text-align: center;
-  color: var(--muted);
-  font-size: 14px;
-  background: var(--paper-2);
+  left: 20px;
+  right: 20px;
+  bottom: 20px;
+  z-index: 9;
+  max-width: 52ch;
+  padding: 18px 20px;
+  color: var(--ink);
+  background: var(--paper);
+}
+
+.webgl-fallback p {
+  margin: 0;
+}
+
+.webgl-fallback .button {
+  margin-top: 14px;
 }
 
 .eyebrow {
@@ -814,7 +827,7 @@ svg {
 .pipeline-node-pill.active {
   background: var(--accent);
   border-color: var(--accent);
-  color: #fff;
+  color: var(--surface);
   font-weight: 600;
   box-shadow: 0 0 12px var(--accent-soft);
 }
@@ -911,33 +924,47 @@ svg {
 }
 
 .faq-trigger {
-  width: 100%;
-  min-height: 56px;
-  padding: 18px 0;
-  background: none;
-  border: 0;
-  text-align: left;
   display: flex;
   justify-content: space-between;
   align-items: center;
   gap: 16px;
+  min-height: 56px;
+  padding: 18px 0;
   font-size: 17px;
   font-weight: 600;
   color: var(--ink);
+  cursor: pointer;
+  list-style: none;
 }
 
-.faq-trigger span.faq-mark {
-  font: 500 18px/1 var(--font-mono);
+.faq-trigger::-webkit-details-marker {
+  display: none;
+}
+
+.faq-trigger::after {
+  content: '+';
+  font: 500 22px/1 var(--font-mono);
   color: var(--accent);
-  flex-shrink: 0;
+}
+
+details[open] > .faq-trigger::after {
+  content: '\2212';
 }
 
 .faq-body {
+  margin: 0;
   padding: 0 0 22px;
   color: var(--muted);
-  font-size: 14px;
-  line-height: 1.75;
-  max-width: 760px;
+  font-size: 16px;
+  max-width: 68ch;
+}
+
+.faq-body a,
+.inline-link,
+.asset-credit a,
+#release-notes-content a {
+  text-decoration: underline;
+  text-underline-offset: 3px;
 }
 
 .code-block {
@@ -994,7 +1021,7 @@ svg {
   }
 
   .split-grid {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 
@@ -1113,8 +1140,61 @@ svg {
   margin-top: 36px;
 }
 
-/* Reserve space for the GitHub release panel so the card does not jump when the API answer arrives. */
-#latest-release-panel #release-title { min-height: 1.2em; }
-#latest-release-panel #release-date { min-height: 1.4em; }
-#latest-release-panel #release-notes-content { min-height: 9.5em; }
-#latest-release-panel #release-downloads { min-height: 8rem; }
+/* Long words, hashes and code in release text wrap or scroll inside their box, never the page. */
+#latest-release-panel {
+  overflow-wrap: anywhere;
+}
+
+code {
+  overflow-wrap: anywhere;
+}
+
+#verify-cmd,
+#release-sha {
+  white-space: pre-wrap;
+}
+
+.plain-list {
+  margin: 0;
+  padding-left: 20px;
+  color: var(--muted);
+}
+
+.plain-list li {
+  margin-bottom: 6px;
+}
+
+#release-notes-content {
+  font-size: 15px;
+  color: var(--muted);
+}
+
+.stage-poster {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+/* The poster gives way to the live view once the loader is done; a fallback message brings it back. */
+.stage-poster[hidden],
+.viewer-stage:has(.stage-loader.done):not(:has(.webgl-fallback)) .stage-poster {
+  display: none;
+}
+
+.viewer-stage:has(.webgl-fallback) .stage-canvas {
+  visibility: hidden;
+}
+
+.asset-credit h2 {
+  font-size: 22px;
+  margin: 12px 0;
+}
+
+.asset-credit p {
+  max-width: 88ch;
+  margin: 0 0 12px;
+  font-size: 15px;
+  color: var(--muted);
+}

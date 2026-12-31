@@ -4,9 +4,9 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#F2EFE8">
-  <meta name="description" content="Interactive Three.js GLB inspector: orbit and switch display modes for photogrammetry models in the browser.">
+  <meta name="description" content="Orbit a real posEye reconstruction in your browser. Switch between texture, wireframe, vertices and a view from above.">
   <title>3D Inspection Lab | posEye</title>
-  <link rel="icon" type="image/png" href="../posEye-logo.png">
+  <link rel="icon" type="image/png" href="../icon-192.png">
   <link rel="apple-touch-icon" href="../apple-touch-icon.png">
   <link rel="manifest" href="../site.webmanifest">
   <link rel="stylesheet" href="../src/styles/base.css">
@@ -14,9 +14,9 @@
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="posEye">
   <meta property="og:title" content="3D Inspection Lab | posEye">
-  <meta property="og:description" content="Interactive Three.js GLB inspector: orbit and switch display modes for photogrammetry models in the browser.">
+  <meta property="og:description" content="Orbit a real posEye reconstruction in your browser. Switch between texture, wireframe, vertices and a view from above.">
   <meta property="og:url" content="https://atharv3142m.github.io/posEye/viewer/">
-  <meta property="og:image" content="https://atharv3142m.github.io/posEye/media/poster-1600.webp">
+  <meta property="og:image" content="https://atharv3142m.github.io/posEye/media/social-1200x630.jpg">
   <meta name="twitter:card" content="summary_large_image">
 </head>
 <body>
@@ -24,7 +24,7 @@
 
   <header class="site-header">
     <a class="brand" href="../" aria-label="posEye home">
-      <img src="../posEye-logo.png" alt="posEye logo" width="120" height="32">
+      <img src="../posEye-logo.png" alt="posEye logo" width="133" height="32">
     </a>
 
     <nav class="navlinks" aria-label="Primary navigation">
@@ -41,7 +41,7 @@
       <span class="light-icon" aria-hidden="true">&#9728;</span>
       <span class="dark-icon" aria-hidden="true">&#9790;</span>
     </button>
-    <a class="nav-cta" href="https://github.com/Atharv3142M/posEye" target="_blank" rel="noreferrer">GitHub Repo</a>
+    <a class="nav-cta" href="https://github.com/Atharv3142M/posEye" target="_blank" rel="noreferrer">GitHub</a>
     <button class="menu-btn" type="button" aria-label="Open navigation menu" aria-expanded="false">Menu</button>
   </header>
 
@@ -49,10 +49,10 @@
     <section class="page-hero">
       <div class="page-hero-inner">
         <div>
-          <p class="eyebrow">Browser WebGL / Draco GLB Inspector</p>
-          <h1>Interactive 3D Lab.</h1>
+          <p class="eyebrow">In your browser</p>
+          <h1>3D Lab.</h1>
         </div>
-        <p class="lead">Orbit and switch display modes for photogrammetry models in the browser. The samples here were made with other software; the desktop app opens your own posEye runs.</p>
+        <p class="lead">A flight ends. The scene stays explorable. This field was reconstructed by posEye from drone video; drag to turn it, scroll or pinch to zoom.</p>
       </div>
     </section>
 
@@ -60,40 +60,41 @@
       <div class="viewer-layout">
         <aside class="viewer-sidebar" aria-label="3D inspector controls">
           <div class="control-group">
-            <h2>01 / Select 3D Asset</h2>
+            <h2>Model</h2>
             <div class="btn-stack">
-              <button class="ctrl-btn" type="button" data-model="castle" aria-pressed="true">Manorbier Castle (third-party demo)</button>
-              <button class="ctrl-btn" type="button" data-model="cliff" aria-pressed="false">Coastal Cliff 01 (CC0)</button>
+              <button class="ctrl-btn" type="button" data-model="stage" aria-pressed="true">Festival field (made by posEye)</button>
+              <button class="ctrl-btn" type="button" data-model="castle" aria-pressed="false">Manorbier Castle (third-party demo)</button>
+              <button class="ctrl-btn" type="button" data-model="cliff" aria-pressed="false">Coastal Cliff 01 (third-party scan)</button>
             </div>
           </div>
 
           <div class="control-group">
-            <h2>02 / Display Mode</h2>
+            <h2>Show as</h2>
             <div class="seg-row two">
-              <button class="ctrl-btn" type="button" data-mode="pbr" aria-pressed="true">Shaded PBR</button>
+              <button class="ctrl-btn" type="button" data-mode="pbr" aria-pressed="true">Texture</button>
               <button class="ctrl-btn" type="button" data-mode="wireframe" aria-pressed="false">Wireframe</button>
               <button class="ctrl-btn" type="button" data-mode="cloud" aria-pressed="false">Mesh vertices</button>
-              <button class="ctrl-btn" type="button" data-mode="ortho" aria-pressed="false">Top Ortho</button>
+              <button class="ctrl-btn" type="button" data-mode="ortho" aria-pressed="false">From above</button>
             </div>
           </div>
 
           <div class="control-group">
-            <h2>03 / Tools &amp; Stage</h2>
+            <h2>View</h2>
             <div class="btn-stack">
-              <button id="btn-reset-cam" class="ctrl-btn" type="button">Reset Camera (R)</button>
-              <button id="btn-stage-theme" class="ctrl-btn" type="button" aria-pressed="false">Switch to Mineral Paper Stage</button>
+              <button id="btn-reset-cam" class="ctrl-btn" type="button">Reset view (R)</button>
+              <button id="btn-stage-theme" class="ctrl-btn" type="button">Light background</button>
             </div>
           </div>
 
           <div class="control-group">
-            <h2>04 / Active Geometry Stats</h2>
-            <p id="stat-source" class="muted-ink" style="font-size:13px;margin:0 0 12px;">Loading asset metadata...</p>
+            <h2>About this model</h2>
+            <p id="stat-source" class="muted-ink" style="font-size:13px;margin:0 0 12px;">Loading model details</p>
             <dl class="stats-kv">
               <dt>Vertices</dt>
               <dd id="stat-verts">-</dd>
               <dt>Triangles</dt>
               <dd id="stat-tris">-</dd>
-              <dt>Mesh Primitives</dt>
+              <dt>Mesh parts</dt>
               <dd id="stat-meshes">-</dd>
             </dl>
           </div>
@@ -101,19 +102,26 @@
 
         <div id="viewer-stage" class="viewer-stage stage-frame is-dark">
           <div class="viewer-hud">
-            <span id="hud-model-title" class="viewer-chip">Manorbier Castle (third-party photogrammetry demo)</span>
+            <span id="hud-model-title" class="viewer-chip">Festival field, reconstructed by posEye</span>
           </div>
-          <canvas id="lab-canvas" class="stage-canvas" aria-label="Interactive Three.js 3D viewport"></canvas>
+          <!-- Shown until the model has loaded, and when it cannot. -->
+          <img class="stage-poster" src="../media/output-glb-960.webp" width="1280" height="720" alt="" fetchpriority="high">
+          <canvas id="lab-canvas" class="stage-canvas" role="img" aria-label="3D view of the selected model. Drag to turn, scroll to zoom, press R to reset."></canvas>
           <div id="viewer-loader" class="stage-loader" aria-live="polite">
-            <span class="loader-text">Loading GLB</span>
+            <span class="loader-text">Loading model</span>
             <span class="stage-bar"><i></i></span>
           </div>
         </div>
       </div>
 
       <div class="section-inner" style="margin-top:20px;">
-        <p class="note asset-credit" id="credits">Model credits, licensed separately from posEye's code. <a href="https://sketchfab.com/3d-models/manorbier-castle-cd62131a26af4f19a80ece8881f0b13e" target="_blank" rel="noreferrer">"manorbier castle"</a> by jaymie.james, <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noreferrer">CC BY 4.0</a>, a third-party photogrammetry demo not made with posEye; we simplified the mesh, re-encoded the texture as WebP and Draco-compressed it. Coastal Cliff 01 from Poly Haven, CC0.</p>
-        <p class="note">Calibration note: this browser preview normalizes each loaded asset to consistent viewport units for fast comparison. In the Windows desktop viewer, metric scale and coordinate provenance reflect whether frames received valid WGS 84 EPSG:4326 EXIF tags from the flight SRT file.</p>
+        <div class="asset-credit" id="credits">
+          <h2>Model credits</h2>
+          <p><strong>Festival field.</strong> Reconstructed with a development version of posEye (1.1.0b1, commit e2db857). Drone footage: <a href="https://zenodo.org/records/22787920" target="_blank" rel="noreferrer">JB3D</a> (Hermann, Böhmer, Hinz and Weinmann), <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noreferrer">CC BY 4.0</a>. Modified through excerpting, retiming, lens undistortion, banner lettering softening and 3D reconstruction. Holes and torn surfaces are where the drone did not see enough.</p>
+          <p><strong>Manorbier Castle.</strong> <a href="https://sketchfab.com/3d-models/manorbier-castle-cd62131a26af4f19a80ece8881f0b13e" target="_blank" rel="noreferrer">"manorbier castle"</a> by jaymie.james, <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noreferrer">CC BY 4.0</a>. Third-party photogrammetry, not made with posEye. We simplified the mesh and compressed it with WebP and Draco.</p>
+          <p><strong>Coastal Cliff 01.</strong> Poly Haven, CC0. Third-party photogrammetry, not made with posEye.</p>
+          <p>These licences are separate from posEye's code. Models are scaled to fit this view, so nothing here can be measured.</p>
+        </div>
       </div>
     </section>
   </main>
@@ -121,7 +129,7 @@
   <footer class="site-footer">
     <div class="footer-inner">
       <a class="brand" href="../" aria-label="posEye home">
-        <img src="../posEye-logo.png" alt="posEye logo" width="105" height="28">
+        <img src="../posEye-logo.png" alt="posEye logo" width="117" height="28">
       </a>
 
       <nav class="footer-links" aria-label="Footer navigation">

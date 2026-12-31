@@ -1,143 +1,180 @@
-/* Home page: a charcoal stage for the scan, then warm reading sections. Loaded only by index.html. */
+/* Home page. Loaded only by index.html. */
+.home-inner {
+  width: min(1240px, 88%);
+  margin: 0 auto;
+}
 
-.home .site-header {
-  background: #111213;
-  border-bottom-color: var(--stage-line);
-  color: var(--stage-ink);
+.home figure {
+  margin: 0;
+}
+
+.home figure img {
+  width: 100%;
+  height: auto;
+  background: var(--stage-bg);
+}
+
+.home main h2 {
+  margin: 0;
+  max-width: 17ch;
+  font-size: clamp(36px, 5.4vw, 76px);
+  font-weight: 760;
+  font-stretch: 120%;
+  line-height: 0.98;
+  letter-spacing: -0.028em;
+  text-wrap: balance;
+}
+
+.home figcaption {
+  margin-top: 12px;
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--muted);
+}
+
+.home figcaption a,
+.credits a,
+.requirements a,
+.hero-credit a,
+.film-alt {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.section-head {
+  display: grid;
+  grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr);
+  gap: 20px 56px;
+  align-items: end;
+  margin-bottom: clamp(36px, 5vw, 64px);
+}
+
+.section-head p {
+  margin: 0;
+  max-width: 44ch;
+  font-size: 18px;
+  color: var(--muted);
+}
+
+.film,
+.proof,
+.how,
+.outputs,
+.uses,
+.get {
+  padding: var(--section-y) 0;
+  scroll-margin-top: 72px;
+}
+
+/* ---------- Dark bands: header, hero, film, download ---------- */
+.home .site-header,
+.hero,
+.film,
+.get {
   --ink: var(--stage-ink);
   --muted: var(--stage-muted);
   --line: var(--stage-line);
-  --line-strong: rgba(237, 233, 225, 0.3);
+  --line-strong: rgba(237, 233, 225, 0.35);
   --surface: #1e1f21;
   --paper-2: #242527;
+  --accent: var(--stage-accent);
+  --accent-hover: #ee8458;
+  background: #111213;
+  color: var(--ink);
+}
+
+.home .site-header {
+  border-bottom-color: var(--stage-line);
 }
 
 .home .site-header .brand img {
   mix-blend-mode: normal;
-  filter: brightness(0) invert(1);
+  filter: invert(1) hue-rotate(180deg);
 }
 
-.plate-caption {
-  font: 400 12px/1.5 var(--font-mono);
-  letter-spacing: 0.02em;
-  color: var(--stage-muted);
-  margin: 0;
-  max-width: 46ch;
-}
-
-/* ---------- Story: one full-bleed stage, the chapters scroll over it ---------- */
-.story {
-  --stage: #111213;
-  position: relative;
-  background: var(--stage);
-  color: var(--stage-ink);
-}
-
-.story .button.quiet {
-  color: var(--stage-ink);
-  border-color: rgba(237, 233, 225, 0.35);
-}
-
-.story .button.quiet:hover {
-  border-color: var(--stage-ink);
-}
-
-.story .button.primary {
-  background: var(--stage-accent);
-  border-color: var(--stage-accent);
+:is(.hero, .film, .get) .button.primary {
   color: #111213;
 }
 
-.story .button.primary:hover {
-  background: #ee8458;
-  border-color: #ee8458;
+:is(.hero, .film, .get) .button.quiet:hover {
+  border-color: var(--stage-ink);
 }
 
-.story-stage {
+/* ---------- Hero: the mesh becomes the textured model at the orange line ---------- */
+@property --scan {
+  syntax: '<percentage>';
+  inherits: true;
+  initial-value: 52%;
+}
+
+.hero {
   position: relative;
-  background: var(--stage);
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  min-height: min(calc(100svh - 72px), 1000px);
   overflow: hidden;
-  view-transition-name: model-stage;
 }
 
-.story-poster {
-  display: block;
+.hero-stage {
+  position: absolute;
+  inset: 0;
+  view-transition-name: model-stage; /* morphs into the 3D Lab view */
+  --scan: 52%;
+  animation: scan 1.8s cubic-bezier(0.3, 0, 0.1, 1) 0.2s backwards;
+}
+
+@keyframes scan {
+  from { --scan: 100%; }
+}
+
+.hero-stage picture {
+  position: absolute;
+  inset: 0;
+}
+
+.hero-stage img {
   width: 100%;
   height: 100%;
   object-fit: cover;
 }
 
-.story-canvas {
+.hero-mesh {
+  clip-path: inset(0 calc(100% - var(--scan)) 0 0);
+}
+
+.hero-scan {
   position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  opacity: 0;
-  transition: opacity 0.7s ease;
-  pointer-events: none;
+  top: 0;
+  bottom: 0;
+  left: var(--scan);
+  width: 3px;
+  background: var(--stage-accent);
 }
 
-.story.has-scene .story-canvas {
-  opacity: 1;
-}
-
-.stage-label {
-  display: none;
-}
-
-.stage-credit {
-  margin: 0;
-  padding: 12px 6% 0;
-  font: 400 11.5px/1.55 var(--font-mono);
-  color: var(--stage-muted);
-  max-width: 78ch;
-}
-
-.stage-credit a {
-  color: var(--stage-ink);
-  text-decoration: underline;
-  text-underline-offset: 3px;
-}
-
-/* Hero: a big, tight two-line headline over the silhouette. */
-.hero {
-  padding: 36px 6% 48px;
+.hero-copy {
+  position: relative;
+  padding: 0 5.5% 72px;
 }
 
 .hero h1 {
   margin: 0;
-  font-size: clamp(46px, 12vw, 120px);
-  line-height: 0.86;
+  font-size: clamp(46px, 6.8vw, 132px);
   font-weight: 800;
   font-stretch: 125%;
+  line-height: 0.88;
   letter-spacing: -0.035em;
-  text-transform: none;
 }
 
-.hero-line {
+.hero h1 span {
   display: block;
-  transform-origin: 0 100%;
-}
-
-.hero-line + .hero-line {
-  color: var(--stage-accent);
-}
-
-.hero-foot {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  justify-items: start;
-  gap: 22px;
-  margin-top: 28px;
-  max-width: 640px;
 }
 
 .hero-lede {
-  margin: 0;
-  font-size: clamp(18px, 2vw, 22px);
-  line-height: 1.4;
-  color: var(--stage-ink);
-  max-width: 30ch;
+  margin: 26px 0 28px;
+  max-width: min(40ch, 44vw); /* stays on the mesh side of the line */
+  font-size: clamp(17px, 1.5vw, 20px);
+  line-height: 1.45;
 }
 
 .hero-actions {
@@ -146,492 +183,421 @@
   gap: 12px;
 }
 
-.skip-story {
-  justify-self: start;
-  font: 500 13px/1.4 var(--font-mono);
-  color: var(--stage-muted);
+.hero .button.quiet {
+  background: rgba(17, 18, 19, 0.7);
+}
+
+.hero-credit {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  margin: 0;
+  padding: 8px 14px;
+  background: rgba(17, 18, 19, 0.86);
+  font-size: 13px;
+  color: #cfcabf;
+}
+
+/* ---------- Film ---------- */
+.film-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px 40px;
+  margin-bottom: 32px;
+}
+
+.film-head p {
+  margin: 0;
+  font-size: clamp(18px, 1.8vw, 24px);
+}
+
+.film video {
+  display: block;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 16 / 9;
+  background: #000;
+}
+
+.film-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px 24px;
+  margin-top: 20px;
+}
+
+.film-alt {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  font-size: 15px;
+  color: var(--muted);
+}
+
+.film-actions p {
+  flex-basis: 100%;
+  margin: 0;
+}
+
+.film-actions p:empty {
+  display: none;
+}
+
+/* ---------- Original against reconstruction ---------- */
+.compare-stage {
+  display: grid;
+  gap: 12px;
+}
+
+.compare figcaption {
+  display: flex;
+  justify-content: space-between;
+  gap: 20px;
+  font-size: 15px;
+  color: var(--ink);
+}
+
+.compare-line {
+  display: none;
+}
+
+.compare.is-live .compare-stage {
+  position: relative;
+  display: block;
+}
+
+.is-live .compare-b {
+  position: absolute;
+  inset: 0;
+  clip-path: inset(0 0 0 var(--cut, 50%));
+}
+
+.is-live .compare-line {
+  display: block;
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: var(--cut, 50%);
+  width: 4px;
+  margin-left: -2px;
+  background: var(--stage-accent);
+  pointer-events: none;
+}
+
+.is-live .compare-line::after {
+  position: absolute;
+  content: '\2039\00a0\203a';
+  top: 50%;
+  left: 50%;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  margin: -22px;
+  padding-bottom: 4px;
+  border-radius: 50%;
+  background: var(--stage-accent);
+  color: #111213;
+  font: 700 26px/1 var(--font-sans);
+}
+
+/* The slider itself is invisible; the line shows its position and its focus. */
+.compare input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: ew-resize;
+  touch-action: pan-y;
+}
+
+.compare-stage:focus-within .compare-line::after {
+  outline: 3px solid #fff;
+  outline-offset: 3px;
+}
+
+.behind {
+  display: grid;
+  grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr);
+  gap: 32px 56px;
+  align-items: end;
+  margin-top: clamp(56px, 7vw, 96px);
+}
+
+.behind h3 {
+  margin: 0 0 16px;
+  font-size: clamp(26px, 2.8vw, 38px);
+  line-height: 1.05;
+}
+
+.behind p {
+  margin: 0 0 14px;
+  color: var(--muted);
+}
+
+/* ---------- Seven steps ---------- */
+.how {
+  background: var(--paper-2);
+}
+
+.steps {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.steps h3 {
+  margin: 0 0 14px;
+  font-size: clamp(26px, 2.8vw, 38px);
+  line-height: 1.05;
+}
+
+.step-num {
+  display: block;
+  margin-bottom: 8px;
+  color: var(--accent);
+}
+
+.step-text p {
+  margin: 0;
+  max-width: 38ch;
+  font-size: 17px;
+}
+
+.step-figure figcaption {
+  color: var(--ink);
+}
+
+/* Each figure sticks until the list ends, so the next one slides over it. Its orange edge is the scan line. No script involved. */
+@media (min-width: 1024px) and (min-height: 600px) {
+  .steps {
+    --step-top: max(104px, calc(50vh - 17vw));
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.9fr);
+    grid-template-rows: repeat(6, minmax(72vh, auto)) auto;
+    column-gap: 56px;
+  }
+
+  .steps li {
+    display: contents;
+  }
+
+  .step-text {
+    grid-column: 1;
+    grid-row: var(--row);
+  }
+
+  .step-figure {
+    grid-column: 2;
+    grid-row: var(--row) / -1;
+    align-self: start;
+    position: sticky;
+    top: var(--step-top);
+    background: var(--paper-2);
+    border-top: 3px solid var(--stage-accent);
+  }
+
+  .step-figure figcaption {
+    min-height: 3em;
+  }
+}
+
+@media (max-width: 1023px), (max-height: 599px) {
+  .steps {
+    display: grid;
+    gap: 56px;
+  }
+
+  .step-figure {
+    margin-top: 24px !important;
+  }
+}
+
+.how-more {
+  margin: 40px 0 0;
+}
+
+/* ---------- Outputs ---------- */
+.output-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.72fr) minmax(0, 1fr);
+  gap: 32px;
+}
+
+.output-main {
+  grid-row: span 2;
+}
+
+.outputs figcaption strong {
+  display: block;
+  font-family: var(--font-display);
+  font-size: 22px;
+  font-stretch: 112%;
+  line-height: 1.3;
+  color: var(--ink);
+}
+
+.second-flight {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 16px 32px;
+  align-items: center;
+  margin-top: 64px !important;
+  padding-top: 32px;
+  border-top: 1px solid var(--line);
+}
+
+.second-flight figcaption {
+  margin: 0;
+}
+
+.limits {
+  margin: 40px 0 0;
+  max-width: 62ch;
+}
+
+/* ---------- Uses ---------- */
+.uses {
+  border-top: 1px solid var(--line);
+}
+
+.uses-inner {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr);
+  gap: 40px 56px;
+}
+
+.uses-inner p {
+  margin: 20px 0 0;
+  color: var(--muted);
+}
+
+.uses-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.uses-list li {
+  padding: 18px 0;
+  border-bottom: 1px solid var(--line);
+  color: var(--muted);
+}
+
+.uses-list strong {
+  display: block;
+  font-size: 20px;
+  color: var(--ink);
+}
+
+/* ---------- Download ---------- */
+.get-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr);
+  gap: 48px 72px;
+  margin-top: 48px;
+}
+
+.get-release {
+  margin: 0 0 24px;
+  font-size: 19px;
+}
+
+.get-links {
+  list-style: none;
+  margin: 28px 0 0;
+  padding: 0;
+}
+
+.get-links a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
   text-decoration: underline;
   text-underline-offset: 4px;
 }
 
-.skip-story:hover {
-  color: var(--stage-ink);
-}
-
-.chapters {
-  list-style: none;
+.requirements {
   margin: 0;
-  padding: 0;
 }
 
-.chapter {
-  padding: 56px 6%;
-  border-top: 1px solid var(--stage-line);
+.requirements div {
+  padding: 0 0 20px;
+  margin-bottom: 20px;
+  border-bottom: 1px solid var(--line);
 }
 
-.chapter-interlude {
-  display: none;
+.requirements dt {
+  margin-bottom: 4px;
+  font-weight: 600;
 }
 
-.chapter-num {
-  margin: 0 0 16px;
-  font: 500 12px/1 var(--font-mono);
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
-  color: var(--stage-accent);
+.requirements dd {
+  margin: 0;
+  color: var(--muted);
 }
 
-.chapter h2 {
-  margin: 0 0 18px;
-  font-size: clamp(36px, 6vw, 76px);
-  line-height: 0.92;
-  font-weight: 780;
-  font-stretch: 122%;
-  letter-spacing: -0.03em;
-  max-width: 11ch;
+/* ---------- Credits ---------- */
+.credits {
+  padding: 56px 0;
+  font-size: 15px;
+  scroll-margin-top: 72px;
 }
 
-.chapter p {
-  margin: 0 0 14px;
-  max-width: 42ch;
-  color: #d9d4ca;
+.home .credits h2 {
+  font-size: 22px;
+  letter-spacing: -0.01em;
 }
 
-.chapter .button {
-  margin-top: 10px;
+.credits p {
+  margin: 14px 0 0;
+  max-width: 88ch;
+  color: var(--muted);
 }
 
-.chapter-still {
-  margin: 28px 0 0;
-}
-
-.chapter-still img {
-  display: block;
-  width: 100%;
-  height: auto;
-  background: #1a1b1c;
-}
-
-.chapter-still figcaption {
-  margin-top: 10px;
-}
-
-/* Wide, mouse-driven: the stage pins full-bleed under the header and the text scrolls over it. */
-@media (min-width: 1024px) {
-  .story-stage {
-    position: sticky;
-    top: 72px;
-    height: calc(100vh - 72px);
-  }
-
-  .stage-credit {
-    position: absolute;
-    right: 32px;
-    bottom: 24px;
-    padding: 0;
-    max-width: 52ch;
-    text-align: right;
-    z-index: 2;
-  }
-
-  .stage-label {
-    display: block;
-    position: absolute;
-    left: auto;
-    right: 32px;
-    top: 28px;
-    margin: 0;
-    font: 500 12px/1 var(--font-mono);
-    letter-spacing: 0.08em;
-    text-transform: uppercase;
-    color: var(--stage-accent);
-    opacity: 0;
-    transition: opacity 0.4s ease;
-  }
-
-  .story.has-scene .stage-label {
-    opacity: 1;
-  }
-
-  .stage-label span {
-    display: none;
-  }
-
-  .story-stage[data-phase="points"] .label-points,
-  .story-stage[data-phase="sweep"] .label-sweep,
-  .story-stage[data-phase="stone"] .label-stone {
-    display: inline;
-  }
-
-  .story-flow {
-    position: relative;
-    z-index: 1;
-    margin-top: calc(72px - 100vh);
-    pointer-events: none;
-  }
-
-  .story-flow a,
-  .story-flow .button {
-    pointer-events: auto;
-  }
-
-  .hero {
-    min-height: calc(100vh - 72px);
-    display: flex;
-    flex-direction: column;
-    justify-content: flex-end;
-    padding: 0 4.5vw 9vh;
-  }
-
-  .hero h1 {
-    font-size: clamp(72px, 8.6vw, 168px);
-    max-width: none;
-  }
-
-  .hero-foot {
+@media (max-width: 900px) {
+  .section-head,
+  .behind,
+  .output-grid,
+  .second-flight,
+  .uses-inner,
+  .get-grid {
     grid-template-columns: minmax(0, 1fr);
-    align-items: end;
-    column-gap: 48px;
-    max-width: none;
-  }
-
-  .hero-foot .skip-story {
-    grid-column: 1 / -1;
-  }
-
-  .chapter {
-    border-top: 0;
-    padding: 0 4.5vw;
-    display: flex;
-    align-items: center;
-  }
-
-  .chapter-body {
-    background: rgba(17, 18, 19, 0.92);
-    padding: 36px 40px 32px;
-    max-width: 520px;
-    border-left: 3px solid var(--stage-accent);
-  }
-
-  .chapter#reconstruct,
-  .chapter#inspect {
-    justify-content: flex-end;
-  }
-
-  /* Scroll lengths per chapter; home-story.js reads the real offsets, so these only set the pacing. */
-  .chapter#capture { min-height: 110vh; }
-  .chapter#reconstruct { min-height: 150vh; }
-  .chapter-interlude { display: block; min-height: 90vh; }
-  .chapter#inspect { min-height: 120vh; }
-
-  /* With the live scene the stills are redundant; the stage shows each pose. */
-  .js-scene .chapter-still {
-    display: none;
-  }
-
-  .js-scene .chapter:not(.chapter-interlude) .chapter-body {
-    position: sticky;
-    top: 20vh;
-  }
-
-  .js-scene .chapter {
-    align-items: flex-start;
-    padding-top: 20vh;
-  }
-}
-
-@media (max-width: 1023px) {
-  .story-stage {
-    aspect-ratio: 16 / 10;
-    max-height: 80vh;
-    width: 100%;
-  }
-
-  .story-stage picture {
-    display: block;
-    height: 100%;
   }
 }
 
 @media (max-width: 760px) {
-  .story-stage {
-    aspect-ratio: 4 / 3;
-  }
-
   .hero {
-    padding-top: 28px;
+    min-height: 0;
   }
 
-  .chapter {
-    padding: 44px 6%;
-  }
-}
-
-/* ---------- Outputs ---------- */
-.outputs,
-.before {
-  background: var(--paper);
-  color: var(--ink);
-}
-
-.outputs-inner,
-.before-inner,
-.closing-inner {
-  width: min(1240px, 88%);
-  margin: 0 auto;
-}
-
-.outputs {
-  padding: 120px 0 96px;
-  scroll-margin-top: 72px;
-}
-
-.outputs h2,
-.before h2,
-.closing h2 {
-  margin: 0;
-  font-size: clamp(34px, 5vw, 64px);
-  line-height: 0.98;
-  font-weight: 720;
-  max-width: 16ch;
-}
-
-.outputs-lede {
-  margin: 20px 0 0;
-  max-width: 52ch;
-  color: var(--muted);
-  font-size: 18px;
-}
-
-.outputs-layout {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 56px;
-  align-items: start;
-  margin-top: 64px;
-}
-
-.outputs-layout .file-list {
-  margin: 0;
-}
-
-.outputs-layout .file-list li {
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-}
-
-.outputs-layout .file-name {
-  grid-column: 1 / -1;
-}
-
-/* The real posEye result leads the section, full width, above the file list. */
-.output-figure {
-  margin: 0;
-  order: -1;
-}
-
-.output-figure figcaption {
-  max-width: 80ch;
-}
-
-.output-figure img {
-  display: block;
-  width: 100%;
-  height: auto;
-  border: 1px solid var(--line);
-  border-radius: 6px;
-}
-
-.output-figure figcaption {
-  margin-top: 12px;
-  font: 400 12px/1.5 var(--font-mono);
-  color: var(--muted);
-}
-
-.file-list {
-  list-style: none;
-  margin: 64px 0 0;
-  padding: 0;
-  border-top: 2px solid var(--ink);
-}
-
-.file-list li {
-  display: grid;
-  grid-template-columns: minmax(0, 1.5fr) minmax(0, 0.8fr) minmax(0, 1fr);
-  gap: 12px 40px;
-  align-items: baseline;
-  padding: 28px 0;
-  border-bottom: 1px solid var(--line);
-}
-
-.file-name {
-  font-family: var(--font-display);
-  font-stretch: 125%;
-  font-weight: 800;
-  font-size: clamp(28px, 3.6vw, 58px);
-  line-height: 0.95;
-  letter-spacing: -0.03em;
-  white-space: nowrap;
-}
-
-.file-list strong {
-  font: 500 13px/1.3 var(--font-mono);
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  color: var(--accent);
-}
-
-.file-list li > span:last-child {
-  color: var(--muted);
-}
-
-.outputs-note {
-  margin: 28px 0 0;
-  font: 400 13px/1.5 var(--font-mono);
-  color: var(--muted);
-  max-width: 70ch;
-}
-
-/* ---------- Before your first run ---------- */
-.before {
-  padding: 96px 0 120px;
-  border-top: 1px solid var(--line);
-}
-
-.requirements {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 40px;
-  margin: 48px 0 0;
-}
-
-.requirements dt {
-  font: 500 12px/1.3 var(--font-mono);
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  color: var(--accent);
-  margin-bottom: 10px;
-}
-
-.requirements dd {
-  margin: 0;
-  color: var(--ink);
-}
-
-.requirements code {
-  font: 400 0.9em var(--font-mono);
-  background: var(--paper-2);
-  padding: 1px 5px;
-}
-
-.before-links {
-  display: flex;
-  gap: 28px;
-  margin: 44px 0 0;
-}
-
-/* ---------- Closing ---------- */
-.closing {
-  background: var(--stage-bg);
-  color: var(--stage-ink);
-  padding: 120px 0;
-}
-
-.closing p {
-  margin: 18px 0 0;
-  color: var(--stage-muted);
-  font-size: 18px;
-}
-
-.closing .button.quiet {
-  color: var(--stage-ink);
-  border-color: rgba(237, 233, 225, 0.35);
-}
-
-.closing .button.primary {
-  background: var(--stage-accent);
-  border-color: var(--stage-accent);
-  color: #151617;
-}
-
-@media (max-width: 900px) {
-  .requirements,
-  .file-list li {
-    grid-template-columns: 1fr;
+  .hero-stage {
+    position: relative;
+    inset: auto;
+    height: min(94vw, 46svh);
   }
 
-  .outputs {
-    padding: 80px 0 64px;
-  }
-}
-
-/* Scroll progress: a 2px accent rule along the bottom of the stage, filled by --p (set in home-story.js). */
-.stage-progress {
-  display: none;
-}
-
-@media (min-width: 1024px) {
-  .story.has-scene .stage-progress {
-    display: block;
-    position: absolute;
-    left: 0;
-    right: 0;
-    bottom: 0;
-    height: 2px;
-    background: var(--stage-accent);
-    transform-origin: 0 50%;
-    transform: scaleX(var(--p, 0));
-    z-index: 3;
-  }
-}
-
-@media (max-width: 860px) {
-  .outputs-layout {
-    grid-template-columns: minmax(0, 1fr);
-    gap: 32px;
-  }
-
-  .output-figure {
+  .hero-credit {
+    order: 1;
     position: static;
+    padding: 10px 6%;
   }
-}
 
-/* Visual pass 3: larger display type for the last two sections, readable requirement text, more room before the closing call. */
-.before h2,
-.closing h2 {
-  font-size: clamp(44px, 6.4vw, 96px);
-  line-height: 0.95;
-  max-width: 14ch;
-}
+  .hero-copy {
+    order: 2;
+    padding: 20px 6% 56px;
+  }
 
-.requirements dt {
-  font-size: 13px;
-}
+  .hero-lede {
+    max-width: 40ch;
+  }
 
-.requirements dd {
-  font-size: 17px;
-  line-height: 1.55;
-  max-width: 38ch;
-}
-
-.before {
-  padding: 128px 0;
-}
-
-.closing {
-  padding: 144px 0;
-}
-
-.closing p {
-  font-size: 20px;
-  max-width: 42ch;
-  margin: 22px 0 40px;
-}
-
-/* Section rhythm: the shared --section-y step (base.css) for the three paper and stage sections below the scene. */
-
-.outputs,
-.before,
-.closing {
-  padding-top: var(--section-y);
-  padding-bottom: var(--section-y);
+  .hero .button {
+    flex: 1 1 100%;
+  }
 }

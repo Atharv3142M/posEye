@@ -4,9 +4,9 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#F2EFE8">
-  <meta name="description" content="Frequently Asked Questions (FAQ) and technical documentation covering SRT telemetry, EXIF GPS injection, local photogrammetry runtime, and 3D outputs in posEye.">
+  <meta name="description" content="Answers about posEye: supported drone video and SRT telemetry, accuracy, exports, GPU use, privacy and installing on Windows.">
   <title>FAQ &amp; Documentation | posEye</title>
-  <link rel="icon" type="image/png" href="../posEye-logo.png">
+  <link rel="icon" type="image/png" href="../icon-192.png">
   <link rel="apple-touch-icon" href="../apple-touch-icon.png">
   <link rel="manifest" href="../site.webmanifest">
   <link rel="stylesheet" href="../src/styles/base.css">
@@ -14,9 +14,9 @@
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="posEye">
   <meta property="og:title" content="FAQ &amp; Documentation | posEye">
-  <meta property="og:description" content="Frequently Asked Questions (FAQ) and technical documentation covering SRT telemetry, EXIF GPS injection, local photogrammetry runtime, and 3D outputs in posEye.">
+  <meta property="og:description" content="Answers about posEye: supported drone video and SRT telemetry, accuracy, exports, GPU use, privacy and installing on Windows.">
   <meta property="og:url" content="https://atharv3142m.github.io/posEye/docs/">
-  <meta property="og:image" content="https://atharv3142m.github.io/posEye/media/poster-1600.webp">
+  <meta property="og:image" content="https://atharv3142m.github.io/posEye/media/social-1200x630.jpg">
   <meta name="twitter:card" content="summary_large_image">
 </head>
 <body>
@@ -24,7 +24,7 @@
 
   <header class="site-header">
     <a class="brand" href="../" aria-label="posEye home">
-      <img src="../posEye-logo.png" alt="posEye logo" width="120" height="32">
+      <img src="../posEye-logo.png" alt="posEye logo" width="133" height="32">
     </a>
 
     <nav class="navlinks" aria-label="Primary navigation">
@@ -41,7 +41,7 @@
       <span class="light-icon" aria-hidden="true">&#9728;</span>
       <span class="dark-icon" aria-hidden="true">&#9790;</span>
     </button>
-    <a class="nav-cta" href="https://github.com/Atharv3142M/posEye" target="_blank" rel="noreferrer">GitHub Repo</a>
+    <a class="nav-cta" href="https://github.com/Atharv3142M/posEye" target="_blank" rel="noreferrer">GitHub</a>
     <button class="menu-btn" type="button" aria-label="Open navigation menu" aria-expanded="false">Menu</button>
   </header>
 
@@ -49,10 +49,10 @@
     <section class="page-hero">
       <div class="page-hero-inner">
         <div>
-          <p class="eyebrow">Knowledge Base &amp; Reference</p>
+          <p class="eyebrow">Help</p>
           <h1>Frequently Asked Questions.</h1>
         </div>
-        <p class="lead">Answers on drone flight video inputs, SRT telemetry formats, WGS 84 EXIF injection, offline local engine behavior, and desktop 3D exports.</p>
+        <p class="lead">What to film, what posEye does with it, how far to trust the numbers, and what runs on your PC.</p>
       </div>
     </section>
 
@@ -61,7 +61,7 @@
         <div class="split-grid" style="margin-bottom:40px;align-items:end;">
           <div class="field">
             <label for="doc-search">Search FAQ</label>
-            <input id="doc-search" type="search" placeholder="Search telemetry, EXIF, GPU, GLB, offline...">
+            <input id="doc-search" type="search" placeholder="Search: GPS, GPU, accuracy">
           </div>
           <div style="display:flex;flex-wrap:wrap;gap:8px;" role="group" aria-label="Filter FAQ category">
             <button class="ctrl-btn" type="button" data-cat="all" aria-pressed="true">All Topics</button>
@@ -71,7 +71,49 @@
           </div>
         </div>
 
-        <div id="faq-list" class="faq-list"></div>
+        <div id="faq-list" class="faq-list">
+          <details class="faq-item" data-cat="inputs" open>
+            <summary class="faq-trigger">Which videos and telemetry files work?</summary>
+            <p class="faq-body">MP4 and MOV drone video in H.264 or HEVC works best. AV1 does not open in {{release.version}}; convert it first. SRT telemetry from DJI and Autel drones is read, and each frame gets the position closest in time, within 1.5 seconds.</p>
+          </details>
+          <details class="faq-item" data-cat="inputs">
+            <summary class="faq-trigger">How should I fly?</summary>
+            <p class="faq-body">Fly slowly, circle or cross the subject, and keep plenty of overlap between views. One fast, straight pass can leave holes and broken areas, especially beside water.</p>
+          </details>
+          <details class="faq-item" data-cat="inputs">
+            <summary class="faq-trigger">How are blurred and repeated frames removed?</summary>
+            <p class="faq-body">posEye scores the sharpness of every sampled frame and drops the blurred ones, then drops frames that are nearly the same as the last one kept. If too few would be left, it keeps the sharpest.</p>
+          </details>
+          <details class="faq-item" data-cat="georeferencing">
+            <summary class="faq-trigger">Do I need GPS telemetry?</summary>
+            <p class="faq-body">No. With an SRT file the model gets an approximate real-world scale and position. Without one posEye still reconstructs the scene, but at relative scale, and distances are shown in model units instead of metres.</p>
+          </details>
+          <details class="faq-item" data-cat="georeferencing">
+            <summary class="faq-trigger">How accurate are the measurements?</summary>
+            <p class="faq-body">They are approximate. Ordinary drone GPS is typically off by metres, and posEye has not been tested against independently surveyed points. Do not use the results for surveying, boundaries or engineering sign-off.</p>
+          </details>
+          <details class="faq-item" data-cat="georeferencing">
+            <summary class="faq-trigger">What do the exports keep of the position?</summary>
+            <p class="faq-body">The LAZ point cloud and the GeoTIFF orthophoto carry map coordinates when telemetry was supplied. The GLB mesh is moved to a local origin so it displays smoothly.</p>
+          </details>
+          <details class="faq-item" data-cat="runtime">
+            <summary class="faq-trigger">Is my footage uploaded anywhere?</summary>
+            <p class="faq-body">No. Frames are extracted, reconstructed and viewed on your PC, and the parts of posEye talk to each other over 127.0.0.1. Internet is needed once, to download the engine.</p>
+          </details>
+          <details class="faq-item" data-cat="runtime">
+            <summary class="faq-trigger">Do I need an NVIDIA GPU?</summary>
+            <p class="faq-body">No. Everything can run on the CPU. If Docker can use an NVIDIA GPU, posEye uses it for feature extraction.</p>
+          </details>
+          <details class="faq-item" data-cat="runtime">
+            <summary class="faq-trigger">Why does Windows warn me about the installer?</summary>
+            <p class="faq-body">The installer is not signed, so Windows shows an unknown publisher. Compare its SHA-256 with the one on the <a href="../download/#verify">download page</a> before you run it. PCs with Smart App Control turned on may block posEye completely.</p>
+          </details>
+          <details class="faq-item" data-cat="runtime">
+            <summary class="faq-trigger">Which release should I use?</summary>
+            <p class="faq-body">{{release.tag}} is the latest stable release. Pre-releases with newer features are listed on <a href="https://github.com/Atharv3142M/posEye/releases" target="_blank" rel="noreferrer">GitHub Releases</a>; expect rough edges.</p>
+          </details>
+        </div>
+        <p id="faq-empty" class="empty-state" role="status" hidden>No question matches. Clear the search or choose All Topics.</p>
       </div>
     </section>
   </main>
@@ -79,7 +121,7 @@
   <footer class="site-footer">
     <div class="footer-inner">
       <a class="brand" href="../" aria-label="posEye home">
-        <img src="../posEye-logo.png" alt="posEye logo" width="105" height="28">
+        <img src="../posEye-logo.png" alt="posEye logo" width="117" height="28">
       </a>
       <nav class="footer-links" aria-label="Footer navigation">
         <a href="../">Overview</a>
