@@ -89,7 +89,7 @@ Get-FileHash -Algorithm SHA256 .\posEye.Setup.1.1.0.exe
 
 ## Testing
 
-- Python pipeline and orchestrator tests, desktop tests and build, and the installer checks passed in hosted CI. [Results and the commit are recorded here when the release is built.]
+- Python pipeline and orchestrator tests, desktop tests and build, and the installer checks run in hosted CI on the tagged commit. The CI run is linked from the release's commit.
 - Real engine, CPU only: the first 20 seconds of the Path5 flight at Fast, with NodeODM 3.6.2 (digest `sha256:fcd99eb…`). 48 of 48 frames aligned, engine exit 0, GPS RMSE 0.71 m. Run from source on Linux.
 - Packaged app with the real engine: resume and queue passed on hosted Windows Server 2025 (Docker Engine in WSL 2).
 - Upgrade over 1.0.0 and 1.0.1 with a saved project passed in hosted CI. Not run on a clean PC.
