@@ -77,7 +77,9 @@ jobs:
           # The repeat-build gate must have passed for this commit (unpacked app files identical).
           jobs=$(gh api --paginate "repos/$REPO/actions/runs/$RUN_ID/jobs" --jq '.jobs[] | select(.name | test("Repeat")) | .conclusion')
           echo "repeat-build job conclusion(s): $jobs"
-          test -n "$jobs" && ! echo "$jobs" | grep -qv '^success$' || { echo "Repeat-build check did not pass. Stop."; exit 1; }
+          if [ -z "$jobs" ] || echo "$jobs" | grep -qv '^success$'; then
+            echo "Repeat-build check did not pass. Stop."; exit 1
+          fi
 
       - name: Download the installer and checksums from that run
         run: |
