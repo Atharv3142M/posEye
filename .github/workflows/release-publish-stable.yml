@@ -97,10 +97,15 @@ jobs:
       - name: Download the installer and checksums from that run
         run: |
           gh run download "$RUN_ID" -R "$REPO" -n "posEye-Windows-Installer-v$VERSION" -D checked
-          test -f "checked/posEye.Setup.$VERSION.exe" || { echo "Installer not found in the run artifact. Stop."; exit 1; }
-          test -f checked/SHA256SUMS.txt || { echo "SHA256SUMS.txt not found. Stop."; exit 1; }
-          sum=$(sha256sum "checked/posEye.Setup.$VERSION.exe" | cut -d' ' -f1)
-          grep -q "$sum" checked/SHA256SUMS.txt || { echo "SHA256SUMS.txt does not list the installer's hash. Stop."; exit 1; }
+          # upload-artifact keeps the path from the repository root, so the files sit in subfolders of checked/.
+          inst=$(find checked -type f -name "posEye.Setup.$VERSION.exe" | head -1)
+          sums=$(find checked -type f -name "SHA256SUMS.txt" | head -1)
+          test -n "$inst" || { echo "Installer not found in the run artifact. Stop."; exit 1; }
+          test -n "$sums" || { echo "SHA256SUMS.txt not found in the run artifact. Stop."; exit 1; }
+          echo "INSTALLER_FILE=$inst" >> "$GITHUB_ENV"
+          echo "SUMS_FILE=$sums" >> "$GITHUB_ENV"
+          sum=$(sha256sum "$inst" | cut -d' ' -f1)
+          grep -q "$sum" "$sums" || { echo "SHA256SUMS.txt does not list the installer's hash. Stop."; exit 1; }
           echo "installer sha256: $sum"
 
       - name: Fetch and verify the FFmpeg and zlib sources offered with the release
@@ -160,7 +165,7 @@ jobs:
               "https://uploads.github.com/repos/$REPO/releases/$rel_id/assets?name=$name" >/dev/null
             echo "uploaded $name"
           }
-          for f in checked/posEye.Setup.$VERSION.exe checked/SHA256SUMS.txt sources/*; do upload "$f"; done
+          for f in "$INSTALLER_FILE" "$SUMS_FILE" sources/*; do upload "$f"; done
 
       - name: Verify the public release
         if: env.DRY_RUN == 'false'
@@ -168,7 +173,7 @@ jobs:
           gh api "repos/$REPO/releases/tags/$TAG" --jq '"\(.tag_name) draft=\(.draft) prerelease=\(.prerelease) \(.html_url)"'
           latest=$(gh api "repos/$REPO/releases/latest" --jq .tag_name)
           test "$latest" = "$TAG" || { echo "Latest release is $latest, not $TAG. Check the flags."; exit 1; }
-          sum=$(sha256sum "checked/posEye.Setup.$VERSION.exe" | cut -d' ' -f1)
+          sum=$(sha256sum "$INSTALLER_FILE" | cut -d' ' -f1)
           digest=$(gh api "repos/$REPO/releases/tags/$TAG" --jq ".assets[] | select(.name == \"posEye.Setup.$VERSION.exe\") | .digest")
           echo "local sha256:$sum, GitHub digest: ${digest:-not reported}"
           if [ -n "$digest" ] && [ "$digest" != "sha256:$sum" ]; then echo "Digest mismatch. Stop."; exit 1; fi
