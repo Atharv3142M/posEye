@@ -515,6 +515,14 @@ jobs:
           New-Item -ItemType Directory -Force -Path sbom | Out-Null
           python scripts/make_python_sbom.py scripts/requirements-windows.lock sbom/sbom-python.cdx.json
 
+      - name: Record the checksum of the installer that is uploaded
+        # The repeat-build step rebuilds the installer, and the uploaded file is that second build.
+        # SHA256SUMS.txt was written from the first build, so it is rewritten here from the uploaded file.
+        run: |
+          $h = (Get-FileHash -Path "${{ steps.verify_installer.outputs.installer_path }}" -Algorithm SHA256).Hash
+          "$h *${{ steps.verify_installer.outputs.installer_name }}" | Set-Content -Path "apps/desktop/release/SHA256SUMS.txt" -Encoding ascii
+          Get-Content "apps/desktop/release/SHA256SUMS.txt"
+
       - name: Upload NSIS Installer Artifact
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
