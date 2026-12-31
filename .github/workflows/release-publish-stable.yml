@@ -105,7 +105,8 @@ jobs:
           echo "INSTALLER_FILE=$inst" >> "$GITHUB_ENV"
           echo "SUMS_FILE=$sums" >> "$GITHUB_ENV"
           sum=$(sha256sum "$inst" | cut -d' ' -f1)
-          grep -q "$sum" "$sums" || { echo "SHA256SUMS.txt does not list the installer's hash. Stop."; exit 1; }
+          # CI writes the hash in uppercase (Get-FileHash); compare without case, and check the file name too.
+          grep -i -q -F "$sum *$(basename "$inst")" "$sums" || { echo "SHA256SUMS.txt does not list this installer's hash and name. Stop."; exit 1; }
           echo "installer sha256: $sum"
 
       - name: Fetch and verify the FFmpeg and zlib sources offered with the release
