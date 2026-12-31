@@ -493,8 +493,9 @@ jobs:
         run: powershell -ExecutionPolicy Bypass -File ../../scripts/fetch-ffmpeg-source.ps1 -Destination release
 
       - name: Fetch and hash the linked library sources, then bundle with FFmpeg
-        # Release tags, plus a weekly and a manual run: a 600 MB+ download that must not break unnoticed.
-        if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+        # Weekly and manual runs only: a 600 MB+ download that must not break unnoticed. Not on tags: the
+        # stable 1.1.0 ships the minimal LGPL FFmpeg build, which this GPL library list does not describe.
+        if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
         # Every archive must match its SHA-256 pinned in third_party/ffmpeg-notices/LIBRARY_SOURCES.tsv.
         # Libraries whose exact source could not be fetched are listed in NOT_OBTAINED.txt in the bundle.
         working-directory: apps/desktop
@@ -502,7 +503,7 @@ jobs:
         run: bash ../../scripts/fetch-library-sources.sh release
 
       - name: Probe x264, x265 and xvidcore sources (report only)
-        if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+        if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
         # Prints hashes and version checks for the three GPL libraries the bundle cannot pin yet.
         # Never fails the job; a reviewed follow-up pins the results.
         working-directory: apps/desktop
