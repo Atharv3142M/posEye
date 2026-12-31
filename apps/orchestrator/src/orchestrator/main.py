@@ -53,7 +53,7 @@ from orchestrator.system import jobs_root, system_status
 
 
 
-ORCHESTRATOR_VERSION = "1.1.0-beta.1"
+ORCHESTRATOR_VERSION = "1.1.0"
 
 
 

@@ -7,14 +7,13 @@ posEye incorporates, bundles, or interfaces with several open-source and third-p
 ## 1. Bundled Binary Distributions
 
 ### FFmpeg (Static Windows x64 Binary)
-- **Component:** `ffmpeg.exe` (bundled in application `resources/`)
-- **License:** GNU General Public License v3.0. The bundled gyan.dev "essentials" build is configured with `--enable-gpl --enable-version3`, so the LGPL does not apply to it.
-- **Origin / Source:** Compiled from official sources via [gyan.dev](https://www.gyan.dev/ffmpeg/builds/) / [FFmpeg Project](https://ffmpeg.org).
-- **Notice:** FFmpeg is a trademark of Fabrice Bellard, originator of the FFmpeg project. Source code and compilation scripts for the distributed build are available at the links below.
-- **Exact build:** [`ffmpeg-9.1-essentials_build.zip`](https://www.gyan.dev/ffmpeg/builds/packages/ffmpeg-9.1-essentials_build.zip) (SHA-256 `B9BBBB3ACECE000CBEEC994F856649354E52C773807841E78908374B24D658FD`), `ffmpeg.exe` SHA-256 `ED8F66CB877087A96F5BBB40A2944F0E764F2AD8870D5CB647360D912E62BC07`. The same `ffmpeg.exe` is in the [`.7z` package](https://www.gyan.dev/ffmpeg/builds/packages/ffmpeg-9.1-essentials_build.7z) (SHA-256 `835B9A733445BA7A56A37A26CF7BDE84E2F3CE7DA2A8EC984276BB2ABB1B922C`). Only the `.7z` contains `README.txt`, which gives the build's configuration, its libraries and their versions. The `.zip` has no README. The builder's README names the source as [FFmpeg commit 74e4393595](https://github.com/FFmpeg/FFmpeg/commit/74e4393595); that commit was not checked from here. The full library list with versions, source links and SHA-256 values is in [`third_party/ffmpeg-notices/LIBRARY_SOURCES.tsv`](third_party/ffmpeg-notices/LIBRARY_SOURCES.tsv).
+- **Component:** `ffmpeg.exe` (bundled in application `resources/`). ffprobe is built but not shipped.
+- **License:** GNU Lesser General Public License v2.1 or later, for FFmpeg. The build has no GPL component: it is configured with `--disable-everything`, and zlib (zlib licence) is the only external library. The GPL build from gyan.dev is no longer shipped; it was used by v1.0.0 and earlier, see `Docs/FFMPEG_SOURCE_GAP.md`.
+- **Origin / Source:** Built by posEye from the FFmpeg 9.1 source archive with `scripts/build-ffmpeg-windows.sh` (mingw-w64 cross-compile in CI). The `ffmpeg.exe` SHA-256 is recorded in the installer as `resources/ffmpeg-notices/ffmpeg-binary.txt`.
 - **FFmpeg 9.1 source archive:** [`ffmpeg-9.1.tar.xz`](https://ffmpeg.org/releases/ffmpeg-9.1.tar.xz) (SHA-256 `1A4D394AE63D190A526CD052EB4415C156B5C5E2DF37EFAB41A7DE0B8FDE2433`), with its [signature](https://ffmpeg.org/releases/ffmpeg-9.1.tar.xz.asc) checked against the FFmpeg release key `FCF986EA15E6E293A5644F10B4322F04D67658D8`.
-- **Licence text, build configuration and source offer:** packaged as `resources/ffmpeg-notices/` (`README.txt`, `COPYING.GPLv3`, `ffmpeg-buildconf.txt`). See `third_party/ffmpeg-notices/README.txt`.
-- **When the build changes:** update this entry together with `FFMPEG_VERSION` and `FFMPEG_SHA256` in `.github/workflows/ci.yml`.
+- **zlib 1.3.1 source:** `https://codeload.github.com/madler/zlib/tar.gz/refs/tags/v1.3.1` (SHA-256 `17e88863f3600672ab49182f217281b6fc4d3c762bde361935e436a95214d05c`).
+- **Licence text, build configuration and source offer:** packaged as `resources/ffmpeg-notices/` (`README.txt`, `LGPL-2.1.txt`, `ZLIB-LICENCE.txt`, `ffmpeg-buildconf.txt`, `ffmpeg-binary.txt`). See `third_party/ffmpeg-notices/README.txt`.
+- **When the build changes:** update this entry together with `scripts/build-ffmpeg-windows.sh`, `third_party/ffmpeg-notices/README.txt` and the FFmpeg pins in `.github/workflows/ci.yml`.
 
 ### PyInstaller Bootloader (Compiled Orchestrator)
 - **Component:** `posEye.Orchestrator.exe` (bundled in application `resources/`)
