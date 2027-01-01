@@ -136,11 +136,22 @@ fix(viewer): preserve double-sided material rendering on camera reset
 
 ## 7. Submitting a Pull Request
 
-1. Create a feature branch: `git checkout -b feat/my-improvement`.
+1. Create a short-lived branch from `main` named for the change: `feat/`, `fix/`, `docs/`, `chore/`, `test/`, `hotfix/` plus a short name (for example `fix/export-button-safari`). One branch per coherent task.
 2. Commit your changes with descriptive messages.
-3. Push to your fork: `git push origin feat/my-improvement`.
-4. Open a Pull Request against the `main` branch of `Atharv3142M/posEye`.
+3. Push the branch: `git push -u origin fix/export-button-safari`.
+4. Open a Pull Request against the `main` branch of `Atharv3142M/posEye`. Fill in the checklist, including the branch deletion item.
 5. Ensure all GitHub Actions CI checks are green.
+6. Merge, then delete the branch (see Branch lifecycle below).
+
+### Branch lifecycle
+
+- Long-lived branches are `main` (the next version), `website` (the public site; a merge publishes it) and `release/1.0` (maintenance for 1.0.x). Nothing else is long-lived. Do not create a new long-lived branch without a reason written in an issue.
+- Every other branch is temporary. Delete its remote head branch as soon as its pull request is merged. GitHub's "Automatically delete head branches" setting does this for you once it is on; if a branch survives a merge, delete it by hand.
+- Do not stack pull requests on other feature branches. Target `main` (or `website` or `release/1.0` for those branches) so each merge lands where it is used.
+- Never force-push or rewrite a shared branch. Published tags and releases are immutable.
+- Before deleting an abandoned, unmerged branch, check its commits are either merged elsewhere or recorded in an issue. Ask the maintainer if unsure.
+- Prune stale local references regularly: `git fetch --prune`, then delete local branches whose remote is gone and whose commits are merged.
+- Reuse an existing issue instead of opening a duplicate.
 
 ### What CI runs
 
