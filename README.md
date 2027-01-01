@@ -5,7 +5,7 @@
   <p><strong>Offline Drone Video Photogrammetry & 3D Reconstruction System for Windows</strong></p>
 
   [![CI Pipeline](https://github.com/Atharv3142M/posEye/actions/workflows/ci.yml/badge.svg)](https://github.com/Atharv3142M/posEye/actions/workflows/ci.yml)
-  [![Release](https://img.shields.io/badge/release-v1.0.1-blue.svg)](https://github.com/Atharv3142M/posEye/releases/tag/v1.0.1)
+  [![Release](https://img.shields.io/badge/release-v1.1.0-blue.svg)](https://github.com/Atharv3142M/posEye/releases/tag/v1.1.0)
   [![Platform](https://img.shields.io/badge/platform-Windows%2010%20%7C%2011%20x64-lightgrey.svg)](https://github.com/Atharv3142M/posEye)
   [![License](https://img.shields.io/badge/license-GPLv3-blue.svg)](LICENSE)
   [![Python](https://img.shields.io/badge/python-3.11%2B-blue.svg)](https://www.python.org/)
@@ -90,14 +90,14 @@ flowchart TD
 
 ---
 
-## Stable release v1.0.1: Distribution & Verification
+## Stable release v1.1.0: Distribution & Verification
 
-The current stable release is **posEye v1.0.1**, packaged as a Windows x64 NSIS installer. [v1.1.0-beta.1](https://github.com/Atharv3142M/posEye/releases/tag/v1.1.0-beta.1) is a pre-release for testing; `main` may contain features that no stable release has yet.
+The current stable release is **posEye v1.1.0**, packaged as a Windows x64 NSIS installer. Earlier stable release: [v1.0.1](https://github.com/Atharv3142M/posEye/releases/tag/v1.0.1). `main` may contain features that no stable release has yet.
 
-- **Installer Executable:** `posEye.Setup.1.0.1.exe` (SHA-256 `fba54f458053dbf7ea18a3c5a44fde6a22034cec23dae5ff3e4f9b81a7d2d44e`, as published on the [v1.0.1 release](https://github.com/Atharv3142M/posEye/releases/tag/v1.0.1))
+- **Installer Executable:** `posEye.Setup.1.1.0.exe` (SHA-256 `1b9b32c85666f73ddd96af40ee41ee0189d887ca98753e53febf510c468fc0ac`, as published on the [v1.1.0 release](https://github.com/Atharv3142M/posEye/releases/tag/v1.1.0))
 - **Architecture:** Windows x64 (Electron 45 + Python 3.11 standalone runtime)
 - **Signing:** unsigned. Windows Smart App Control or SmartScreen may warn on first run. The clean Windows 11 install test was waived by the maintainer and has not been run. See the release notes.
-- **Release Documentation:** [v1.0.1 release notes](https://github.com/Atharv3142M/posEye/blob/v1.0.1/Docs/RELEASE_NOTES_v1.0.1.md). AV1 video does not open in this version.
+- **Release Documentation:** [v1.1.0 release notes](https://github.com/Atharv3142M/posEye/blob/v1.1.0/Docs/RELEASE_NOTES_v1.1.0.md). AV1 video does not open in this version. The clean Windows 11 install and the real-engine Windows run are not yet tested; see the release notes.
 - **Engineering log and release matrix:** [Docs/ENGINEERING_LOG.md](Docs/ENGINEERING_LOG.md)
 - **Earlier releases:** [v1.0.0](Docs/RELEASE_NOTES_v1.0.0.md) | [v0.1.9](Docs/RELEASE_NOTES_v0.1.9.md) | [v0.1.8](Docs/RELEASE_NOTES_v0.1.8.md) | [v0.1.7](Docs/RELEASE_NOTES_v0.1.7.md)
 
@@ -109,8 +109,8 @@ The current stable release is **posEye v1.0.1**, packaged as a Windows x64 NSIS 
 Prior to executing the installer, verify the integrity of the binary using PowerShell:
 
 ```powershell
-$expectedHash = "fba54f458053dbf7ea18a3c5a44fde6a22034cec23dae5ff3e4f9b81a7d2d44e"
-$actualHash = (Get-FileHash -Path .\posEye.Setup.1.0.1.exe -Algorithm SHA256).Hash
+$expectedHash = "1b9b32c85666f73ddd96af40ee41ee0189d887ca98753e53febf510c468fc0ac"
+$actualHash = (Get-FileHash -Path .\posEye.Setup.1.1.0.exe -Algorithm SHA256).Hash
 if ($actualHash -eq $expectedHash) {
     Write-Host "[OK] Cryptographic verification passed: $actualHash" -ForegroundColor Green
 } else {
@@ -203,7 +203,7 @@ docker pull opendronemap/nodeodm:3.6.2
 
 ### Step 3: Run the posEye Setup Wizard
 
-1. Download `posEye.Setup.1.0.1.exe` from the [v1.0.1 release](https://github.com/Atharv3142M/posEye/releases/tag/v1.0.1) and check its SHA-256 as shown above.
+1. Download `posEye.Setup.1.1.0.exe` from the [v1.1.0 release](https://github.com/Atharv3142M/posEye/releases/tag/v1.1.0) and check its SHA-256 as shown above.
 2. Run the installer and complete the setup wizard.
 3. Launch **posEye** from the Start Menu or desktop shortcut.
 4. On startup, posEye completes background engine discovery (< 300ms) and verifies loopback API endpoints.
@@ -372,7 +372,8 @@ posEye/
 | [Docs/VIEWER_ARCHITECTURE.md](Docs/VIEWER_ARCHITECTURE.md) | Technical design of the Three.js viewport, geometry centering, and measurement HUD. |
 | [Docs/ENGINEERING_LOG.md](Docs/ENGINEERING_LOG.md) | Engineering execution log, baseline checks and release matrix. |
 | [Docs/REPOSITORY_INVENTORY_2026-12-28.md](Docs/REPOSITORY_INVENTORY_2026-12-28.md) | Branches, pull requests, tags and tracked-file inventory. |
-| [Release notes v1.0.1](https://github.com/Atharv3142M/posEye/blob/v1.0.1/Docs/RELEASE_NOTES_v1.0.1.md) | Release notes for the current stable release. |
+| [Release notes v1.1.0](https://github.com/Atharv3142M/posEye/blob/v1.1.0/Docs/RELEASE_NOTES_v1.1.0.md) | Release notes for the current stable release. |
+| [Release notes v1.0.1](https://github.com/Atharv3142M/posEye/blob/v1.0.1/Docs/RELEASE_NOTES_v1.0.1.md) | Release notes for the previous stable release. |
 | [Docs/RELEASE_NOTES_v1.0.0.md](Docs/RELEASE_NOTES_v1.0.0.md) | Release notes for v1.0.0. |
 | [Docs/RELEASE_NOTES_v0.1.9.md](Docs/RELEASE_NOTES_v0.1.9.md) | Full changelog, bug fixes, and upgrade notes for release v0.1.9. |
 | [Docs/RELEASE_NOTES_v0.1.8.md](Docs/RELEASE_NOTES_v0.1.8.md) | Full changelog, bug fixes, and upgrade notes for release v0.1.8. |
