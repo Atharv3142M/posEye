@@ -7,9 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
-## [1.1.0-beta.1] - not released
+## [1.1.0] - 2026-12-31
 
-Development beta built from main after 1.0.0. Not a release and not tagged. It is not the same as 1.0.0: it adds the v1.1 and v1.2 work listed here.
+Latest stable release, unsigned Windows installer. Notes: [Docs/RELEASE_NOTES_v1.1.0.md](Docs/RELEASE_NOTES_v1.1.0.md). This entry is a pointer; the notes are the record. Nothing in this changelog was re-published or changed for the repository cleanup.
+
+## [1.0.1] - 2026-12-29
+
+Patch release on the 1.0 line (`release/1.0`), unsigned Windows installer. Notes: [release-bundles/1.0.1/RELEASE_NOTES_v1.0.1.md](release-bundles/1.0.1/RELEASE_NOTES_v1.0.1.md).
+
+## [1.1.0-beta.1] - 2026-12-29 (pre-release)
+
+Published as a GitHub pre-release, not marked latest. Notes: [Docs/RELEASE_NOTES_v1.1.0-beta.1.md](Docs/RELEASE_NOTES_v1.1.0-beta.1.md). It adds the v1.1 and v1.2 work listed here.
 
 ### Added
 - **Map.** A finished project with a position on Earth can be shown as a flat map with the orthophoto, the flight path and the frames, in the project's own coordinate system, without an internet connection. Click a frame to compare its GPS position with where the engine placed the camera. The 3D view then looks from that camera, and double-clicking the model marks the place on the map. See [what each layer rests on](Docs/MAP_VIEW.md). The installer grows because it now carries GDAL and PROJ.
