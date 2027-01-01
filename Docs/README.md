@@ -39,7 +39,8 @@ Start here. Pages are grouped by what you need. Dated pages record the state on 
 |---|---|
 | [RELEASE_PROCEDURE.md](RELEASE_PROCEDURE.md) | How a release is built, checked and published. |
 | [RELEASE_PLAN_1.0.md](RELEASE_PLAN_1.0.md) | The 1.0 plan, gates and execution record. |
-| [RELEASE_NOTES_v1.0.0.md](RELEASE_NOTES_v1.0.0.md) | Stable release v1.0.0. Current. |
+| [RELEASE_NOTES_v1.1.0.md](RELEASE_NOTES_v1.1.0.md) | Stable release v1.1.0. Current. |
+| [RELEASE_NOTES_v1.0.0.md](RELEASE_NOTES_v1.0.0.md) | Stable release v1.0.0. Superseded by 1.0.1 and 1.1.0. |
 | [QUALIFICATION_v1.1.md](QUALIFICATION_v1.1.md) | Test results for the 1.1 beta line. |
 | [RELEASE_QUALIFICATION_v0.2.0.md](RELEASE_QUALIFICATION_v0.2.0.md) | Earlier qualification evidence (0.2.0). Historical. |
 | [QUALITY_REPORT.md](QUALITY_REPORT.md) | Quality report for a sample project. |
