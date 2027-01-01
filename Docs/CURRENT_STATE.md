@@ -1,5 +1,7 @@
 # posEye — Current State
 
+> **Historical snapshot (v0.1.9, 2026-11-15).** Kept for the record. For the current state see the [README](../README.md), the [v1.1.0 release notes](RELEASE_NOTES_v1.1.0.md) and [QUALIFICATION_v1.1.md](QUALIFICATION_v1.1.md).
+
 **Date:** 2026-11-15  
 **Product version:** 0.1.9  
 **Product name:** posEye  
