@@ -150,6 +150,15 @@ Take the first option that fully works:
 - Bug fix: before you edit, grep every caller of the function you touch, then fix the root cause once in the shared code.
 - Code you move or merge keeps its error handling and validation.
 - Between options of equal size, take the one that is correct on edge cases.
+## Branch lifecycle (humans and AI agents)
+
+- Work on a short-lived branch from `main` named `feat/`, `fix/`, `docs/`, `chore/`, `test/` or `hotfix/` plus a short descriptive name. Do not create `claude/...` or other session-named branches.
+- Long-lived branches are only `main`, `website` and `release/1.0`. Never delete them, force-push them, or target temporary work at them unless the task says so.
+- One PR per coherent task. Every finished task has a tested, reviewed PR. Docs change in the same PR as the behaviour they describe.
+- After a PR merges, its head branch is deleted (automatic once enabled; by hand otherwise), then `git fetch --prune` and delete the matching local branch.
+- Before deleting a branch that was never merged, check its commits are merged elsewhere or recorded in an issue.
+- Published releases and tags are immutable. Update an issue rather than opening a duplicate.
+
 - Lazy code without its check is unfinished: new non-trivial logic (a branch, a loop, a parser, money or security, or a whole new script or app) leaves one small test or an assert-based self-check. Trivial changes need none.
 - A shortcut with a known limit gets a code comment in this form: `shortcut: <the limit>, <when to upgrade>`.
 
